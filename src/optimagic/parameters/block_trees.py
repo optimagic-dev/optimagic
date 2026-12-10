@@ -11,6 +11,30 @@ from optimagic.pytree import (
 from optimagic.typing import PyTreeNamespace
 
 
+def _is_block_leaf(node):
+    """Keep flat array/pandas objects as blocks while expanding nested ones."""
+    if isinstance(node, np.ndarray):
+        return node.dtype != object
+    if isinstance(node, pd.Series):
+        return node.dtype != object or all(np.isscalar(v) for v in node)
+    if isinstance(node, pd.DataFrame):
+        values = (
+            node["value"].to_numpy()
+            if "value" in node.columns
+            else node.to_numpy().ravel()
+        )
+        return values.dtype != object or all(np.isscalar(v) for v in values)
+    return type(node).__module__.startswith("jax")
+
+
+def _flatten_blocks(tree):
+    return tree_flatten(tree, is_leaf=_is_block_leaf, namespace=PyTreeNamespace.VALUE)
+
+
+def _block_leaves(tree):
+    return tree_leaves(tree, is_leaf=_is_block_leaf, namespace=PyTreeNamespace.VALUE)
+
+
 def matrix_to_block_tree(matrix, outer_tree, inner_tree):
     """Convert a matrix (2-dimensional array) to block-tree.
 
@@ -31,8 +55,8 @@ def matrix_to_block_tree(matrix, outer_tree, inner_tree):
     """
     _check_dimensions_matrix(matrix, outer_tree, inner_tree)
 
-    flat_outer, treedef_outer = tree_flatten(outer_tree)
-    flat_inner, treedef_inner = tree_flatten(inner_tree)
+    flat_outer, treedef_outer = _flatten_blocks(outer_tree)
+    flat_inner, treedef_inner = _flatten_blocks(inner_tree)
 
     flat_outer_np = [_convert_to_numpy(leaf, only_pandas=True) for leaf in flat_outer]
     flat_inner_np = [_convert_to_numpy(leaf, only_pandas=True) for leaf in flat_inner]
@@ -94,8 +118,8 @@ def hessian_to_block_tree(hessian, f_tree, params_tree):
     if hessian.ndim == 2:
         hessian = hessian[np.newaxis]
 
-    flat_f, treedef_f = tree_flatten(f_tree)
-    flat_p, treedef_p = tree_flatten(params_tree)
+    flat_f, treedef_f = _flatten_blocks(f_tree)
+    flat_p, treedef_p = _flatten_blocks(params_tree)
 
     flat_f_np = [_convert_to_numpy(leaf, only_pandas=True) for leaf in flat_f]
     flat_p_np = [_convert_to_numpy(leaf, only_pandas=True) for leaf in flat_p]
@@ -149,9 +173,9 @@ def block_tree_to_matrix(block_tree, outer_tree, inner_tree):
         matrix (np.ndarray): 2d array containing information stored in block_tree.
 
     """
-    flat_outer = tree_leaves(outer_tree)
-    flat_inner = tree_leaves(inner_tree)
-    flat_block_tree = tree_leaves(block_tree)
+    flat_outer = _block_leaves(outer_tree)
+    flat_inner = _block_leaves(inner_tree)
+    flat_block_tree = _block_leaves(block_tree)
 
     flat_outer_np = [_convert_to_numpy(leaf, only_pandas=True) for leaf in flat_outer]
     flat_inner_np = [_convert_to_numpy(leaf, only_pandas=True) for leaf in flat_inner]
@@ -199,9 +223,9 @@ def block_tree_to_hessian(block_hessian, f_tree, params_tree):
         matrix (np.ndarray): 2d array containing information stored in block_tree.
 
     """
-    flat_f = tree_leaves(f_tree)
-    flat_p = tree_leaves(params_tree)
-    flat_block_tree = tree_leaves(block_hessian)
+    flat_f = _block_leaves(f_tree)
+    flat_p = _block_leaves(params_tree)
+    flat_block_tree = _block_leaves(block_hessian)
 
     flat_f_np = [_convert_to_numpy(leaf, only_pandas=True) for leaf in flat_f]
     flat_p_np = [_convert_to_numpy(leaf, only_pandas=True) for leaf in flat_p]
