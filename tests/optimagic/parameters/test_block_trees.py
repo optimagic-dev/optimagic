@@ -158,6 +158,45 @@ def test_block_tree_to_matrix_valueerror():
         block_tree_to_matrix(block_tree, inner, outer)
 
 
+def test_nested_series_block_tree_roundtrips():
+    nested = pd.Series([-np.ones(3), 1.0])
+    outer = np.ones(3)
+    mat = np.arange(12, dtype=float).reshape(3, 4)
+
+    blocks = matrix_to_block_tree(mat, outer, nested)
+    assert isinstance(blocks, pd.Series)
+    assert blocks.iloc[0].shape == (3, 3)
+    assert blocks.iloc[1].shape == (3,)
+    assert_array_equal(block_tree_to_matrix(blocks, outer, nested), mat)
+
+    hess = np.arange(48, dtype=float).reshape(3, 4, 4)
+    hess_blocks = hessian_to_block_tree(hess, outer, nested)
+    assert_array_equal(block_tree_to_hessian(hess_blocks, outer, nested), hess)
+
+
+def test_minimize_nonlinear_constraint_with_nested_series():
+    from optimagic import NonlinearConstraint, minimize
+
+    def constraint_function(x, y):
+        return np.array(x.iloc[0] ** 2 - y.iloc[0])
+
+    def criterion(x):
+        return float(np.sum((x.iloc[0] - 1) ** 2))
+
+    y_values = pd.Series([pd.Series([1.0, 2.0, 3.0]), 3.0])
+    res = minimize(
+        fun=criterion,
+        params=pd.Series([-np.ones(3), 1.0]),
+        algorithm="scipy_slsqp",
+        constraints=NonlinearConstraint(
+            func=lambda x: constraint_function(x, y_values),
+            value=0.0,
+        ),
+    )
+    assert res.success
+    np.testing.assert_allclose(res.params.iloc[0], -np.sqrt([1.0, 2.0, 3.0]), rtol=1e-4)
+
+
 def _tree_equal_up_to_dtype(left, right):
     # does not compare dtypes for pandas.DataFrame
     return tree_equal(left, right, equality_checkers={pd.DataFrame: _frame_equal})
