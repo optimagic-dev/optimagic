@@ -302,3 +302,40 @@ def test_vector_as_list_of_scalar_constraints():
     constraints = [constr, constr]
     got = vector_as_list_of_scalar_constraints(constraints)
     assert len(got) == 4
+
+
+def test_process_nonlinear_constraints_respects_partial_bounds():
+    from optimagic.differentiation.numdiff_options import NumdiffOptions
+    from optimagic.parameters.bounds import Bounds
+    from optimagic.parameters.conversion import get_converter
+    from optimagic.parameters.nonlinear_constraints import process_nonlinear_constraints
+
+    params = {"a": 0.0, "b": 1.0}
+    bounds = Bounds(lower={"a": 0.0})
+    converter, _ = get_converter(
+        params,
+        constraints=[],
+        bounds=bounds,
+        func_eval=0.0,
+        solver_type="value",
+    )
+
+    def constr_func(p):
+        if p["a"] < 0:
+            raise ValueError("violated lower bound")
+        return p["a"] ** 2 + p["b"]
+
+    processed = process_nonlinear_constraints(
+        nonlinear_constraints=[
+            {"func": constr_func, "selector": lambda p: p, "value": 1.0}
+        ],
+        params=params,
+        bounds=bounds,
+        converter=converter,
+        numdiff_options=NumdiffOptions(method="central"),
+        skip_checks=True,
+    )
+    x = converter.params_to_internal(params)
+    jac = processed[0]["jac"](x)
+    assert jac.shape == (1, 2)
+    assert np.all(np.isfinite(jac))
