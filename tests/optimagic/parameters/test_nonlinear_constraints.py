@@ -302,3 +302,93 @@ def test_vector_as_list_of_scalar_constraints():
     constraints = [constr, constr]
     got = vector_as_list_of_scalar_constraints(constraints)
     assert len(got) == 4
+
+
+def test_process_nonlinear_constraints_respects_partial_bounds():
+    from optimagic.differentiation.numdiff_options import NumdiffOptions
+    from optimagic.parameters.bounds import Bounds
+    from optimagic.parameters.conversion import get_converter
+    from optimagic.parameters.nonlinear_constraints import process_nonlinear_constraints
+
+    params = {"a": 0.0, "b": 1.0}
+    bounds = Bounds(lower={"a": 0.0})
+    converter, _ = get_converter(
+        params,
+        constraints=[],
+        bounds=bounds,
+        func_eval=0.0,
+        solver_type="value",
+    )
+
+    def constr_func(p):
+        if p["a"] < 0:
+            raise ValueError("violated lower bound")
+        return p["a"] ** 2 + p["b"]
+
+    processed = process_nonlinear_constraints(
+        nonlinear_constraints=[
+            {"func": constr_func, "selector": lambda p: p, "value": 1.0}
+        ],
+        params=params,
+        bounds=bounds,
+        converter=converter,
+        numdiff_options=NumdiffOptions(method="central"),
+        skip_checks=True,
+    )
+    x = converter.params_to_internal(params)
+    jac = processed[0]["jac"](x)
+    assert jac.shape == (1, 2)
+    assert np.all(np.isfinite(jac))
+
+
+def test_process_nonlinear_constraints_array_and_nested_array_bounds():
+    from optimagic.differentiation.numdiff_options import NumdiffOptions
+    from optimagic.parameters.bounds import Bounds
+    from optimagic.parameters.conversion import get_converter
+    from optimagic.parameters.nonlinear_constraints import process_nonlinear_constraints
+
+    # Flat array params and bounds.
+    params = np.array([1.0, 2.0])
+    bounds = Bounds(lower=np.array([0.0, 0.0]))
+    converter, _ = get_converter(
+        params, constraints=[], bounds=bounds, func_eval=0.0, solver_type="value"
+    )
+    processed = process_nonlinear_constraints(
+        nonlinear_constraints=[{"func": np.sum, "value": 3.0}],
+        params=params,
+        bounds=bounds,
+        converter=converter,
+        numdiff_options=NumdiffOptions(method="central"),
+        skip_checks=True,
+    )
+    jac = processed[0]["jac"](converter.params_to_internal(params))
+    assert np.allclose(jac, np.array([[1.0, 1.0]]))
+
+    # Nested array with partial bounds.
+    nested = {"x": np.array([0.0, 1.0]), "y": 2.0}
+    nested_bounds = Bounds(lower={"x": np.array([0.0, -1.0])})
+    conv2, _ = get_converter(
+        nested,
+        constraints=[],
+        bounds=nested_bounds,
+        func_eval=0.0,
+        solver_type="value",
+    )
+
+    def nested_constr(x):
+        if x[0] < 0:
+            raise ValueError("violated lower bound")
+        return x[0] + x[1]
+
+    proc2 = process_nonlinear_constraints(
+        nonlinear_constraints=[
+            {"func": nested_constr, "selector": lambda p: p["x"], "value": 1.0}
+        ],
+        params=nested,
+        bounds=nested_bounds,
+        converter=conv2,
+        numdiff_options=NumdiffOptions(method="central"),
+        skip_checks=True,
+    )
+    jac2 = proc2[0]["jac"](conv2.params_to_internal(nested))
+    assert np.allclose(jac2, np.array([[1.0, 1.0, 0.0]]))

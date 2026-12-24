@@ -9,6 +9,7 @@ from optimagic.differentiation.derivatives import first_derivative
 from optimagic.exceptions import InvalidConstraintError, InvalidFunctionError
 from optimagic.optimization.algo_options import CONSTRAINTS_ABSOLUTE_TOLERANCE
 from optimagic.parameters.block_trees import block_tree_to_matrix
+from optimagic.parameters.bounds import Bounds, get_internal_bounds
 from optimagic.pytree import (
     tree_flatten,
     tree_leaves,
@@ -111,16 +112,25 @@ def _process_nonlinear_constraint(
         constraint_eval = constraint_func(selected)
 
     if bounds is not None:
-        # TODO: use bounds for numerical derivative; For this to work we need to
-        # extend bounds to the full params pytree before passing them to
-        # process_nonlinear_constraints.
-
-        # constraint_bounds = replace(
-        #     bounds,
-        #     lower=external_selector(bounds.lower),
-        #     upper=external_selector(bounds.upper),
-        # )
-        constraint_bounds = None
+        lower_flat, upper_flat = get_internal_bounds(params, bounds)
+        if lower_flat is None and upper_flat is None:
+            constraint_bounds = None
+        else:
+            _, treedef = tree_flatten(params, namespace=PyTreeNamespace.VALUE)
+            lower_tree = (
+                tree_unflatten(treedef, lower_flat) if lower_flat is not None else None
+            )
+            upper_tree = (
+                tree_unflatten(treedef, upper_flat) if upper_flat is not None else None
+            )
+            constraint_bounds = Bounds(
+                lower=(
+                    external_selector(lower_tree) if lower_tree is not None else None
+                ),
+                upper=(
+                    external_selector(upper_tree) if upper_tree is not None else None
+                ),
+            )
     else:
         constraint_bounds = None
 
