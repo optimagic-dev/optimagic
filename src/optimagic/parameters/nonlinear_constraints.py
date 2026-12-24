@@ -116,7 +116,7 @@ def _process_nonlinear_constraint(
         if lower_flat is None and upper_flat is None:
             constraint_bounds = None
         else:
-            _, treedef = tree_flatten(params)
+            _, treedef = tree_flatten(params, namespace=PyTreeNamespace.VALUE)
             lower_tree = (
                 tree_unflatten(treedef, lower_flat) if lower_flat is not None else None
             )
