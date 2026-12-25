@@ -118,8 +118,7 @@ def hessian_to_block_tree(hessian, f_tree, params_tree):
             for leaf_inner, s2, block_values in zip(
                 flat_p, shapes_p, np.split(submat, block_bounds_p, axis=2), strict=False
             ):
-                _shape = [k for k in (*s0, *s1, *s2) if k != 1]
-                raw_block = block_values.reshape(_shape)
+                raw_block = block_values.reshape((*s0, *s1, *s2))
                 block = _convert_raw_block_to_pandas(raw_block, leaf_outer, leaf_inner)
                 row.append(block)
             blocks.append(row)
@@ -276,16 +275,21 @@ def _convert_raw_block_to_pandas(raw_block, leaf_outer, leaf_inner):
     if np.ndim(raw_block) == 1:
         out = pd.Series(raw_block, index=_select_non_none(index1, index2))
 
-    # can happen in two cases
+    # can happen in three cases
     elif np.ndim(raw_block) == 2:
-        # case 1: one leaf is scalar and the other is a DataFrame
-        # without value column. We want to convert the block to a DataFrame
-        # with same index and columns as original DataFrame
-        if np.isscalar(leaf_outer) or np.isscalar(leaf_inner):
-            if np.isscalar(leaf_outer):
-                index, columns = leaf_inner.index, leaf_inner.columns
-            elif np.isscalar(leaf_inner):
-                index, columns = leaf_outer.index, leaf_outer.columns
+        if np.ndim(leaf_outer) == 0 or np.ndim(leaf_inner) == 0:
+            pd_leaf = leaf_inner if np.ndim(leaf_outer) == 0 else leaf_outer
+            # case 1a: one leaf is scalar and the other is a pandas object that is
+            # interpreted as one-dimensional. This only happens for Hessians of
+            # functions with vector output, where the first axis is the output. We
+            # want to convert the block to a DataFrame with one row per output.
+            if np.ndim(_convert_to_numpy(pd_leaf)) == 1:
+                index, columns = None, pd_leaf.index
+            # case 1b: one leaf is scalar and the other is a DataFrame
+            # without value column. We want to convert the block to a DataFrame
+            # with same index and columns as original DataFrame
+            else:
+                index, columns = pd_leaf.index, pd_leaf.columns
             out = pd.DataFrame(raw_block, index=index, columns=columns)
         # case 2: both 1d Data structures and at least one of them is
         # a pandas object. We want to convert the result to a DataFrame
