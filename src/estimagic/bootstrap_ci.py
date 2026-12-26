@@ -99,8 +99,8 @@ def _ci_bc(estimates, base_outcome, alpha):
 
         # Bias correction
         z_naught = norm.ppf(np.mean(params <= base_outcome[k]))
-        z_low = norm.ppf(alpha)
-        z_high = norm.ppf(1 - alpha)
+        z_low = norm.ppf(alpha / 2)
+        z_high = norm.ppf(1 - alpha / 2)
 
         p1 = norm.cdf(z_naught + (z_naught + z_low))
         p2 = norm.cdf(z_naught + (z_naught + z_high))
