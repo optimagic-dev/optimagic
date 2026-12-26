@@ -5,6 +5,8 @@ import seaborn as sns
 import statsmodels.api as sm
 
 from estimagic import bootstrap
+from optimagic.pytree import tree_leaves
+from optimagic.typing import PyTreeNamespace
 
 
 def aaae(obj1, obj2, decimal=6):
@@ -183,6 +185,56 @@ def test_bootstrap_from_outcomes_single_outcome(setup, expected):
 
     aaae(ci_lower, expected["ci_lower_x1"])
     aaae(ci_upper, expected["ci_upper_x1"])
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        lambda df: df["x1"].mean(),
+        lambda df: {"x1": df["x1"].mean()},
+        lambda df: df[["x1"]].mean(),
+        lambda df: df[["x1"]].mean().to_numpy(),
+    ],
+    ids=["scalar", "dict", "series", "array"],
+)
+def test_bootstrap_inference_with_one_outcome(outcome, setup):
+    result = bootstrap(outcome=outcome, data=setup["df"], seed=1234)
+    # The seed determines the drawn rows, so x1 is resampled in the same way here.
+    two_outcomes = bootstrap(outcome=_outcome_func, data=setup["df"], seed=1234)
+
+    expected_se = two_outcomes.se()["x1"]
+    summary = result.summary()
+    if isinstance(summary, dict):
+        summary = summary["x1"]
+
+    aaae(tree_leaves(result.se(), namespace=PyTreeNamespace.VALUE), [expected_se])
+    aaae(result.cov(return_type="array"), [[expected_se**2]])
+    aaae(result.cov(return_type="dataframe"), [[expected_se**2]])
+    aaae(tree_leaves(result.cov(), namespace=PyTreeNamespace.VALUE), [expected_se**2])
+    aaae(summary["standard_error"], [expected_se])
+
+
+def test_bootstrap_summary_with_nested_outcome(setup):
+    def outcome(df):
+        return {"mean": df.mean(), "min": df.min()}
+
+    summary = bootstrap(outcome=outcome, data=setup["df"], seed=1234).summary()
+
+    assert list(summary) == ["mean", "min"]
+    for name, df in summary.items():
+        assert df.index.tolist() == ["x1", "x2"]
+        aaae(df["value"], outcome(setup["df"])[name])
+        assert df["p_value"].isna().all()
+
+
+def test_bootstrap_summary_with_2d_outcome(setup):
+    def outcome(df):
+        return df.cov().to_numpy()
+
+    summary = bootstrap(outcome=outcome, data=setup["df"], seed=1234).summary()
+
+    assert summary.index.tolist() == [(0, 0), (0, 1), (1, 0), (1, 1)]
+    aaae(summary["value"], outcome(setup["df"]).flatten())
 
 
 def test_outcome_not_callable(setup):
