@@ -191,8 +191,6 @@ def test_cartis_roberts_function_at_solution_x(name, problem):  # noqa: ARG001
 def test_gradient_is_zero_at_solution(name, problem):
     if problem.solution.params is None:
         pytest.skip("The parameters at the solution are not known or not unique.")
-    if name == "chemrctb":
-        pytest.skip("The stored parameters are not precise enough.")
     gradient = problem.function.jac(AggregationLevel.SCALAR)
     at_solution = np.abs(gradient(problem.solution.params)).max()
     at_start = np.abs(gradient(problem.start_params)).max()
