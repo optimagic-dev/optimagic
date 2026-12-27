@@ -65,8 +65,10 @@ def run_benchmark(
             class (``om.algos.scipy_lbfgsb``), a configured algorithm
             (``om.algos.scipy_lbfgsb(stopping_maxfun=50)``) or ``om.OptimizeOptions``
             if you want to set more than the algorithm, e.g. options for numerical
-            derivatives. Passing a list of algorithms or dictionaries with keyword
-            arguments for ``minimize`` as values is deprecated.
+            derivatives. Closed form derivatives of the problems are used by default.
+            Set ``use_closed_form_jac=False`` in ``om.OptimizeOptions`` to use numerical
+            derivatives instead. Passing a list of algorithms or dictionaries with
+            keyword arguments for ``minimize`` as values is deprecated.
         batch_evaluator: See :ref:`batch_evaluators`.
         n_cores: Number of optimizations that is run in parallel. Note that in
             addition to that an optimizer might parallelize.
@@ -140,7 +142,9 @@ def _process_optimize_options(
     Returns:
         Dictionary that maps the names of the optimize options to keyword arguments
         for minimize. The keyword arguments do not contain the entries that depend on
-        the benchmark problem.
+        the benchmark problem. The additional entry "use_closed_form_jac" is not an
+        argument of minimize. It determines whether the closed form derivatives of the
+        benchmark problems are used.
 
     """
     dict_options: dict[str, Any]
@@ -197,6 +201,7 @@ def _process_optimize_options(
             "numdiff_options": options.numdiff_options,
             "scaling": options.scaling,
             "multistart": options.multistart,
+            "use_closed_form_jac": options.use_closed_form_jac,
             **extra_kwargs,
         }
 
@@ -244,8 +249,14 @@ def _get_optimization_arguments_and_keys(
         for option_name, options in minimize_options.items():
             algorithm = cast(Algorithm, options["algorithm"])
             constraints = list(problem.constraints or ())
+            if options["use_closed_form_jac"]:
+                # The derivative depends on the type of the optimizer, e.g. scalar
+                # optimizers need a gradient and least-squares optimizers a jacobian.
+                jac = problem.jac(algorithm.algo_info.solver_type)
+            else:
+                jac = None
             kwargs = {
-                **options,
+                **{k: v for k, v in options.items() if k != "use_closed_form_jac"},
                 # Each optimization gets a new function such that all optimizers see
                 # the same noise if the problem has a seed.
                 "fun": problem.fun,
@@ -253,9 +264,7 @@ def _get_optimization_arguments_and_keys(
                 "params": problem.start_params.copy(),
                 "bounds": problem.bounds,
                 "constraints": constraints if constraints else None,
-                # The derivative depends on the type of the optimizer, e.g. scalar
-                # optimizers need a gradient and least-squares optimizers a jacobian.
-                "jac": problem.jac(algorithm.algo_info.solver_type),
+                "jac": jac,
             }
             kwargs_list.append(kwargs)
             names.append((problem_name, option_name))

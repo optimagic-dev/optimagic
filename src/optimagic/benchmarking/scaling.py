@@ -18,7 +18,9 @@ class BenchmarkScaler(ABC):
     solution.
 
     Subclasses implement ``scale`` and ``unscale``. Both have to work element by element
-    and be strictly increasing, such that bounds can be scaled like parameters.
+    and be strictly increasing, such that bounds can be scaled like parameters. If they
+    also implement ``unscale_derivative``, closed form derivatives of benchmark
+    functions can be used for scaled problems.
 
     """
 
@@ -45,6 +47,27 @@ class BenchmarkScaler(ABC):
             Parameters of the original problem, shape (n_params,).
 
         """
+
+    def unscale_derivative(
+        self,
+        params: NDArray[np.float64],  # noqa: ARG002
+    ) -> NDArray[np.float64] | None:
+        """Calculate the derivative of ``unscale``.
+
+        Since ``unscale`` works element by element, its derivative consists of one
+        number per parameter. By the chain rule, the derivative of the scaled problem is
+        the derivative of the original problem multiplied by these numbers.
+
+        Args:
+            params: Scaled parameters, shape (n_params,).
+
+        Returns:
+            The derivative of each unscaled parameter with respect to the scaled
+            parameter, shape (n_params,). None if the derivative is not implemented;
+            optimizers then use numerical derivatives for scaled problems.
+
+        """
+        return None
 
 
 @dataclass(frozen=True)
@@ -76,6 +99,9 @@ class LinspaceBenchmarkScaler(BenchmarkScaler):
 
     def unscale(self, params: NDArray[np.float64]) -> NDArray[np.float64]:
         return params / self._get_scaling_factor(len(params))
+
+    def unscale_derivative(self, params: NDArray[np.float64]) -> NDArray[np.float64]:
+        return 1 / self._get_scaling_factor(len(params))
 
     def _get_scaling_factor(self, n_params: int) -> NDArray[np.float64]:
         return np.linspace(self.min_scale, self.max_scale, n_params)

@@ -3,6 +3,7 @@ import pytest
 from numpy.testing import assert_array_almost_equal as aaae
 
 from optimagic.benchmarking.scaling import (
+    BenchmarkScaler,
     LinspaceBenchmarkScaler,
     pre_process_scaling,
 )
@@ -17,6 +18,22 @@ def test_linspace_scaler_unscale_inverts_scale():
     scaler = LinspaceBenchmarkScaler()
     params = np.array([-1.0, 0.5, 2.0, 7.0])
     aaae(scaler.unscale(scaler.scale(params)), params)
+
+
+def test_linspace_scaler_unscale_derivative():
+    scaler = LinspaceBenchmarkScaler(min_scale=0.1, max_scale=10)
+    aaae(scaler.unscale_derivative(np.array([0.3, 30.0])), np.array([10.0, 0.1]))
+
+
+def test_unscale_derivative_is_optional():
+    class ShiftScaler(BenchmarkScaler):
+        def scale(self, params):
+            return params + 1
+
+        def unscale(self, params):
+            return params - 1
+
+    assert ShiftScaler().unscale_derivative(np.ones(2)) is None
 
 
 def test_linspace_scaler_keeps_infinite_values():

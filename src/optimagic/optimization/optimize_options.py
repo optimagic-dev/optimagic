@@ -37,6 +37,12 @@ class OptimizeOptions:
     multistart: bool | MultistartOptions = False
     """Whether and how a multistart optimization is done."""
 
+    use_closed_form_jac: bool = True
+    """Whether closed form derivatives are used if they are available. If False, the
+    optimizer uses numerical derivatives. This is only relevant in ``run_benchmark``,
+    where the derivatives are part of the benchmark problems. It has no effect on
+    optimizers that do not use derivatives."""
+
     def __post_init__(self) -> None:
         is_algorithm_class = isinstance(self.algorithm, type) and issubclass(
             self.algorithm, Algorithm
@@ -49,4 +55,9 @@ class OptimizeOptions:
         if not isinstance(self.algo_options, dict | None):
             raise TypeError(
                 f"algo_options must be a dict or None, not {type(self.algo_options)}."
+            )
+        if not isinstance(self.use_closed_form_jac, bool):
+            raise TypeError(
+                "use_closed_form_jac must be a bool, not "
+                f"{type(self.use_closed_form_jac)}."
             )

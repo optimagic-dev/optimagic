@@ -13,7 +13,7 @@ from optimagic.benchmarking.benchmark_problem import (
     aggregate_function_value,
 )
 from optimagic.benchmarking.noise import AdditiveBenchmarkNoise
-from optimagic.benchmarking.scaling import LinspaceBenchmarkScaler
+from optimagic.benchmarking.scaling import BenchmarkScaler, LinspaceBenchmarkScaler
 from optimagic.shared.process_user_function import infer_aggregation_level
 from optimagic.typing import AggregationLevel
 
@@ -679,11 +679,97 @@ def test_jac_of_problem_is_none_without_derivative_for_solver_type():
     assert problem.jac(SCALAR) is None
 
 
-def test_jac_of_problem_is_none_with_noise_or_scaling():
+def test_jac_of_problem_is_none_with_noise():
     problem = BenchmarkProblem(function=Sphere(), start_params=np.ones(2))
     assert problem.jac(SCALAR) is not None
     assert problem.with_noise(AdditiveBenchmarkNoise()).jac(SCALAR) is None
-    assert problem.with_scaling(LinspaceBenchmarkScaler()).jac(SCALAR) is None
+
+    scaled = problem.with_scaling(LinspaceBenchmarkScaler())
+    assert scaled.with_noise(AdditiveBenchmarkNoise()).jac(SCALAR) is None
+
+
+class ExpScaler(BenchmarkScaler):
+    """Nonlinear scaler without derivative."""
+
+    def scale(self, params):
+        return np.exp(params)
+
+    def unscale(self, params):
+        return np.log(params)
+
+
+class ExpScalerWithDerivative(ExpScaler):
+    def unscale_derivative(self, params):
+        return 1 / params
+
+
+def test_jac_of_scaled_problem_is_none_if_scaler_has_no_derivative():
+    problem = BenchmarkProblem(function=Sphere(), start_params=np.ones(2))
+    assert problem.with_scaling(ExpScaler()).jac(SCALAR) is None
+    assert problem.with_scaling(ExpScalerWithDerivative()).jac(SCALAR) is not None
+
+
+@pytest.mark.parametrize(
+    "scaler", [LinspaceBenchmarkScaler(), ExpScalerWithDerivative()]
+)
+@pytest.mark.parametrize(
+    "function, solver_type",
+    [
+        (Sphere(), SCALAR),
+        (ShiftedResiduals(), SCALAR),
+        (ShiftedResiduals(), LEAST_SQUARES),
+        (Contributions(), LIKELIHOOD),
+    ],
+)
+def test_jac_of_scaled_problem_matches_numerical_derivative(
+    function, solver_type, scaler
+):
+    problem = BenchmarkProblem(
+        function=function, start_params=np.array([0.7, -1.3])
+    ).with_scaling(scaler)
+
+    derivative = problem.jac(solver_type)
+    assert derivative is not None
+    assert infer_aggregation_level(derivative) == solver_type
+
+    def scaled_fun(x):
+        raw = problem.fun(x)
+        if solver_type == function.problem_type:
+            return raw
+        return aggregate_function_value(raw, function.problem_type)
+
+    expected = om.first_derivative(scaled_fun, problem.start_params).derivative
+    aaae(derivative(problem.start_params), expected, decimal=5)
+
+
+def test_jac_of_scaled_problem_with_known_values():
+    """At x = (3, 3) the residuals x - 1 are (2, 2) and their jacobian is the identity.
+
+    In the scaled space, a step in the first parameter is ten times as large.
+
+    """
+
+    @om.mark.least_squares
+    class Residuals(BenchmarkFunction):
+        def fun(self, x):
+            return x - 1
+
+        def jac(self, solver_type):
+            if solver_type == LEAST_SQUARES:
+                return lambda x: np.eye(len(x))
+            return lambda x: 2 * (x - 1)
+
+    problem = BenchmarkProblem(
+        function=Residuals(), start_params=np.array([3.0, 3.0])
+    ).with_scaling(LinspaceBenchmarkScaler(min_scale=0.1, max_scale=10))
+    aaae(problem.start_params, np.array([0.3, 30.0]))
+
+    jacobian = problem.jac(LEAST_SQUARES)
+    gradient = problem.jac(SCALAR)
+    assert jacobian is not None
+    assert gradient is not None
+    aaae(jacobian(problem.start_params), np.diag([10.0, 0.1]))
+    aaae(gradient(problem.start_params), np.array([40.0, 0.4]))
 
 
 def test_marking_the_jac_of_a_problem_does_not_modify_the_function():

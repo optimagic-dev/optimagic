@@ -206,6 +206,44 @@ def test_run_benchmark_uses_the_derivative_for_the_solver_type():
         aaae(res.optimize_result.params, np.ones(3), decimal=5)
 
 
+def test_run_benchmark_without_closed_form_derivatives():
+    called = []
+
+    class Sphere(BenchmarkFunction):
+        def fun(self, x):
+            return float(x @ x)
+
+        def jac(self, solver_type):
+            def gradient(x):
+                called.append("gradient")
+                return 2 * x
+
+            return gradient if solver_type == AggregationLevel.SCALAR else None
+
+    problems = {"sphere": BenchmarkProblem(function=Sphere(), start_params=np.ones(2))}
+    algorithm = om.algos.scipy_lbfgsb
+
+    numerical = run_benchmark(
+        problems,
+        {"numerical": om.OptimizeOptions(algorithm, use_closed_form_jac=False)},
+        error_handling="raise",
+        batch_evaluator="threading",
+    )
+    assert called == []
+
+    closed_form = run_benchmark(
+        problems,
+        {"closed_form": om.OptimizeOptions(algorithm)},
+        error_handling="raise",
+        batch_evaluator="threading",
+    )
+    assert len(called) > 0
+
+    for res in (numerical | closed_form).values():
+        assert res.optimize_result is not None
+        aaae(res.optimize_result.params, np.zeros(2), decimal=5)
+
+
 def test_run_benchmark_passes_constraints():
     class ConstrainedSphere(BenchmarkFunction):
         def fun(self, x):
@@ -343,6 +381,7 @@ def test_process_optimize_options_passes_on_optimize_options():
     assert processed["numdiff_options"] == om.NumdiffOptions(method="central")
     assert processed["scaling"] is True
     assert processed["multistart"] is False
+    assert processed["use_closed_form_jac"] is True
 
 
 def test_process_optimize_options_with_deprecated_dict_keeps_other_entries():

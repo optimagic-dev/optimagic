@@ -431,17 +431,26 @@ class BenchmarkProblem:
 
         Returns:
             A function that is marked with the solver type and can be passed to
-            ``minimize`` as ``jac``. None if the benchmark function has no closed form
-            derivative for this type of optimizer or if the problem is noisy or scaled.
-            Optimizers then use numerical derivatives.
+            ``minimize`` as ``jac``. If the problem is scaled, it is the derivative with
+            respect to the scaled parameters. None if the benchmark function has no
+            closed form derivative for this type of optimizer, if the problem is noisy
+            or if the scaler does not implement ``unscale_derivative``. Optimizers then
+            use numerical derivatives.
 
         """
-        if self.noise is not None or self.scaler is not None:
+        if self.noise is not None:
+            return None
+        if (
+            self.scaler is not None
+            and self.scaler.unscale_derivative(self.start_params) is None
+        ):
             return None
         derivative = self.function.jac(solver_type)
         if derivative is None:
             return None
-        return _mark_problem_type(_ProblemDerivative(derivative), solver_type)
+        return _mark_problem_type(
+            _ProblemDerivative(derivative, scaler=self.scaler), solver_type
+        )
 
     @cached_property
     def start_fun(self) -> float:
@@ -547,16 +556,29 @@ class _ProblemFunction:
 class _ProblemDerivative:
     """Derivative of a benchmark problem for one type of optimizer.
 
-    The wrapper makes sure that marking the derivative with the solver type does not
-    modify the function that was returned by ``BenchmarkFunction.jac``.
+    The wrapper converts the derivative to the scaled parameters. It also makes sure
+    that marking the derivative with the solver type does not modify the function that
+    was returned by ``BenchmarkFunction.jac``.
 
     """
 
-    def __init__(self, derivative: DerivativeFunction) -> None:
+    def __init__(
+        self, derivative: DerivativeFunction, scaler: BenchmarkScaler | None
+    ) -> None:
         self._derivative = derivative
+        self._scaler = scaler
 
     def __call__(self, params: NDArray[np.float64]) -> NDArray[np.float64]:
-        return self._derivative(params)
+        if self._scaler is None:
+            return self._derivative(params)
+        # Chain rule: The last dimension of gradients and jacobians are the parameters.
+        inner_derivative = self._scaler.unscale_derivative(params)
+        if inner_derivative is None:
+            raise ValueError(
+                f"unscale_derivative of {type(self._scaler).__name__} must not return "
+                "None for some parameters only."
+            )
+        return self._derivative(self._scaler.unscale(params)) * inner_derivative
 
 
 def _mark_problem_type(func: FuncT, problem_type: AggregationLevel) -> FuncT:
