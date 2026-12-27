@@ -185,10 +185,10 @@
 ```{eval-rst}
 .. dropdown:: Benchmark problems
 
-    .. autoclass:: BenchmarkProblem
+    .. autoclass:: benchmarking.BenchmarkProblem
         :members:
 
-    .. autoclass:: BenchmarkSolution
+    .. autoclass:: benchmarking.BenchmarkSolution
         :members:
 
 ```
@@ -196,7 +196,7 @@
 ```{eval-rst}
 .. dropdown:: Benchmark functions
 
-    .. autoclass:: BenchmarkFunction
+    .. autoclass:: benchmarking.BenchmarkFunction
         :members:
 
 ```
@@ -204,24 +204,24 @@
 ```{eval-rst}
 .. dropdown:: Noise and scaling of benchmark problems
 
-    .. autoclass:: BenchmarkNoise
+    .. autoclass:: benchmarking.BenchmarkNoise
         :members:
 
-    .. autoclass:: AdditiveBenchmarkNoise
+    .. autoclass:: benchmarking.AdditiveBenchmarkNoise
 
-    .. autoclass:: MultiplicativeBenchmarkNoise
+    .. autoclass:: benchmarking.MultiplicativeBenchmarkNoise
 
-    .. autoclass:: BenchmarkScaler
+    .. autoclass:: benchmarking.BenchmarkScaler
         :members:
 
-    .. autoclass:: LinspaceBenchmarkScaler
+    .. autoclass:: benchmarking.LinspaceBenchmarkScaler
 
 ```
 
 ```{eval-rst}
 .. dropdown:: BenchmarkResult
 
-    .. autoclass:: BenchmarkResult
+    .. autoclass:: benchmarking.BenchmarkResult
         :members:
 
 ```

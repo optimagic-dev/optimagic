@@ -1,26 +1,14 @@
 from __future__ import annotations
 
-from optimagic import constraints, mark, sandbox, timing, utilities
+from optimagic import benchmarking, constraints, mark, sandbox, timing, utilities
 from optimagic.algorithms import algos
-from optimagic.benchmarking.benchmark_problem import (
-    BenchmarkFunction,
-    BenchmarkProblem,
-    BenchmarkSolution,
-)
 from optimagic.benchmarking.benchmark_reports import (
     convergence_report,
     rank_report,
     traceback_report,
 )
-from optimagic.benchmarking.benchmark_result import BenchmarkResult
 from optimagic.benchmarking.get_benchmark_problems import get_benchmark_problems
-from optimagic.benchmarking.noise import (
-    AdditiveBenchmarkNoise,
-    BenchmarkNoise,
-    MultiplicativeBenchmarkNoise,
-)
 from optimagic.benchmarking.run_benchmark import run_benchmark
-from optimagic.benchmarking.scaling import BenchmarkScaler, LinspaceBenchmarkScaler
 from optimagic.constraints import (
     DecreasingConstraint,
     EqualityConstraint,
@@ -81,15 +69,7 @@ __all__ = [
     "second_derivative",
     "run_benchmark",
     "get_benchmark_problems",
-    "BenchmarkFunction",
-    "BenchmarkProblem",
-    "BenchmarkSolution",
-    "BenchmarkResult",
-    "BenchmarkNoise",
-    "AdditiveBenchmarkNoise",
-    "MultiplicativeBenchmarkNoise",
-    "BenchmarkScaler",
-    "LinspaceBenchmarkScaler",
+    "benchmarking",
     "OptimizeOptions",
     "profile_plot",
     "convergence_plot",

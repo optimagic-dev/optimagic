@@ -64,7 +64,7 @@ class BenchmarkFunction(ABC):
 
             @om.mark.least_squares
             @dataclass(frozen=True)
-            class ShiftedSphere(om.BenchmarkFunction):
+            class ShiftedSphere(om.benchmarking.BenchmarkFunction):
                 shift: float = 1.0
 
                 differentiable = True

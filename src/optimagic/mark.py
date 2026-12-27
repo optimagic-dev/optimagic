@@ -22,7 +22,7 @@ FuncT = TypeVar("FuncT", bound=Callable[..., Any])
 def scalar(func: ScalarFuncT) -> ScalarFuncT:
     """Mark a function as a scalar function.
 
-    Can also be applied to a subclass of ``om.BenchmarkFunction``.
+    Can also be applied to a subclass of ``om.benchmarking.BenchmarkFunction``.
 
     """
     return _mark_problem_type(func, AggregationLevel.SCALAR)
@@ -31,7 +31,7 @@ def scalar(func: ScalarFuncT) -> ScalarFuncT:
 def least_squares(func: VectorFuncT) -> VectorFuncT:
     """Mark a function as a least squares function.
 
-    Can also be applied to a subclass of ``om.BenchmarkFunction``.
+    Can also be applied to a subclass of ``om.benchmarking.BenchmarkFunction``.
 
     """
     return _mark_problem_type(func, AggregationLevel.LEAST_SQUARES)
@@ -40,7 +40,7 @@ def least_squares(func: VectorFuncT) -> VectorFuncT:
 def likelihood(func: VectorFuncT) -> VectorFuncT:
     """Mark a function as a likelihood function.
 
-    Can also be applied to a subclass of ``om.BenchmarkFunction``.
+    Can also be applied to a subclass of ``om.benchmarking.BenchmarkFunction``.
 
     """
     return _mark_problem_type(func, AggregationLevel.LIKELIHOOD)

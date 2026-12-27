@@ -1499,6 +1499,9 @@ The implementation in version `0.6.0` follows this section with a few changes:
 - The solution of a `BenchmarkProblem` is optional and states whether it is exact or
   only the best known value. Without an exact solution, plots and reports use the best
   function value any of the compared optimizers found.
+- The new classes for benchmarking are in the namespace `om.benchmarking`, e.g.
+  `om.benchmarking.BenchmarkProblem`. Functions like `om.get_benchmark_problems` and
+  `om.run_benchmark` stay at the top level.
 - `draw_noise` has no `size` argument because the size follows from `fval`.
 - The result of the optimization is stored as `optimize_result` instead of `solution`
   in `BenchmarkResult`, because `solution` is the known solution of a

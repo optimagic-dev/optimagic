@@ -264,8 +264,9 @@ def _replace_deprecated_noise_arguments(
     msg = (
         f"The arguments {used} of `get_benchmark_problems` are deprecated and will be "
         "removed in optimagic version 0.7.0. Use the `noise` argument instead, e.g. "
-        "`noise=om.AdditiveBenchmarkNoise(std=0.1)` or "
-        "`noise=om.AdditiveBenchmarkNoise() + om.MultiplicativeBenchmarkNoise()`."
+        "`noise=om.benchmarking.AdditiveBenchmarkNoise(std=0.1)` or "
+        "`noise=om.benchmarking.AdditiveBenchmarkNoise() + "
+        "om.benchmarking.MultiplicativeBenchmarkNoise()`."
     )
     warnings.warn(msg, FutureWarning)
 
@@ -301,8 +302,8 @@ def _replace_deprecated_scaling_options(
     msg = (
         "The argument `scaling_options` of `get_benchmark_problems` is deprecated and "
         "will be removed in optimagic version 0.7.0. Pass a scaler as `scaling` "
-        "instead, e.g. `scaling=om.LinspaceBenchmarkScaler(min_scale=0.1, "
-        "max_scale=10)`."
+        "instead, e.g. `scaling=om.benchmarking.LinspaceBenchmarkScaler("
+        "min_scale=0.1, max_scale=10)`."
     )
     warnings.warn(msg, FutureWarning)
 
