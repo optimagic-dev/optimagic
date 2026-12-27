@@ -185,10 +185,10 @@
 ```{eval-rst}
 .. dropdown:: Benchmark problems
 
-    .. autoclass:: benchmarking.BenchmarkProblem
+    .. autoclass:: optimagic.benchmarking.BenchmarkProblem
         :members:
 
-    .. autoclass:: benchmarking.BenchmarkSolution
+    .. autoclass:: optimagic.benchmarking.BenchmarkSolution
         :members:
 
 ```
@@ -196,7 +196,7 @@
 ```{eval-rst}
 .. dropdown:: Benchmark functions
 
-    .. autoclass:: benchmarking.BenchmarkFunction
+    .. autoclass:: optimagic.benchmarking.BenchmarkFunction
         :members:
 
 ```
@@ -204,24 +204,24 @@
 ```{eval-rst}
 .. dropdown:: Noise and scaling of benchmark problems
 
-    .. autoclass:: benchmarking.BenchmarkNoise
+    .. autoclass:: optimagic.benchmarking.BenchmarkNoise
         :members:
 
-    .. autoclass:: benchmarking.AdditiveBenchmarkNoise
+    .. autoclass:: optimagic.benchmarking.AdditiveBenchmarkNoise
 
-    .. autoclass:: benchmarking.MultiplicativeBenchmarkNoise
+    .. autoclass:: optimagic.benchmarking.MultiplicativeBenchmarkNoise
 
-    .. autoclass:: benchmarking.BenchmarkScaler
+    .. autoclass:: optimagic.benchmarking.BenchmarkScaler
         :members:
 
-    .. autoclass:: benchmarking.LinspaceBenchmarkScaler
+    .. autoclass:: optimagic.benchmarking.LinspaceBenchmarkScaler
 
 ```
 
 ```{eval-rst}
 .. dropdown:: BenchmarkResult
 
-    .. autoclass:: benchmarking.BenchmarkResult
+    .. autoclass:: optimagic.benchmarking.BenchmarkResult
         :members:
 
 ```
