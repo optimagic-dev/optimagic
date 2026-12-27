@@ -46,7 +46,7 @@ def get_start_points_mancino(n, a=1):
                 (np.sin(np.log(np.sqrt(i / j)))) ** 5
                 + (np.cos(np.log(np.sqrt(i / j)))) ** 5
             )
-        x[i - 1] = -8.7110e-04 * ((i - 50) ** 3 + sm)
+        x[i - 1] = -8.710996e-04 * ((i - 50) ** 3 + sm)
     return (x * a).tolist()
 
 

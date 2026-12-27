@@ -13,6 +13,18 @@ Implementation is based on
 - where available, on AMPL implementaions available here:
 - https://vanderbei.princeton.edu/ampl/nlmodels/cute/index.html
 
+In a few cases, a SIF file contradicts the source it cites or its own description. We
+then follow the source. This is the case for the following problems:
+- broydn_bd: Squares and cubes are interchanged in some residuals.
+- brownale: The product only contains the first ten parameters.
+- luksan22: The last parameter is missing in the last residual because of a wrong
+  indentation.
+- morebvne: The last residual contains the second to last parameter instead of the last.
+- penalty_1: The scaling factor is 1e-5 instead of its square root.
+- watsonne: The squared sum only contains the first twelve parameters and the value
+  of 1 / 29 is wrong.
+- yatpsq_1 and yatpsq_2: The multiplier of the row is used for the column.
+
 """
 
 import math
@@ -238,8 +250,8 @@ class Luksan13(BenchmarkFunction):
 
     differentiable = True
     convex = False
-    # There is a local minimum with a function value of about 27003.6 and a better one
-    # with 24949.7.
+    # There is a local minimum with a function value of about 25395.2 and a better one
+    # with 25188.9.
     multimodal = True
 
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -268,7 +280,7 @@ def _luksan13(x: NDArray[np.float64]) -> NDArray[np.float64]:
     fvec[k + 3] = (x[3 * i + 3] - x[3 * i + 4]) ** 2
     fvec[k + 4] = x[3 * i] + x[3 * i + 1] ** 2 + x[3 * i + 2] - 30
     fvec[k + 5] = x[3 * i + 1] - x[3 * i + 2] ** 2 + x[3 * i + 3] - 10
-    fvec[k + 6] = x[3 * i + 1] * x[3 * i + 4] - 10
+    fvec[k + 6] = x[3 * i] * x[3 * i + 4] - 10
 
     return fvec
 
@@ -292,8 +304,8 @@ def _luksan13_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
     jac[k + 5, i + 1] = 1
     jac[k + 5, i + 2] = -2 * x[i + 2]
     jac[k + 5, i + 3] = 1
-    jac[k + 6, i + 1] = x[i + 4]
-    jac[k + 6, i + 4] = x[i + 1]
+    jac[k + 6, i] = x[i + 4]
+    jac[k + 6, i + 4] = x[i]
     return jac
 
 
@@ -304,13 +316,11 @@ def _luksan13_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
     temp_1 = 2 * (x[i + 2] - x[i + 3]) * f2
     temp_2 = 2 * (x[i + 3] - x[i + 4]) * f3
     gradient = np.zeros(len(x))
-    gradient[i] += 20 * x[i] * f0 + f4
-    gradient[i + 1] += (
-        -10 * f0 + 20 * x[i + 1] * f1 + 2 * x[i + 1] * f4 + f5 + x[i + 4] * f6
-    )
+    gradient[i] += 20 * x[i] * f0 + f4 + x[i + 4] * f6
+    gradient[i + 1] += -10 * f0 + 20 * x[i + 1] * f1 + 2 * x[i + 1] * f4 + f5
     gradient[i + 2] += -10 * f1 + temp_1 + f4 - 2 * x[i + 2] * f5
     gradient[i + 3] += -temp_1 + temp_2 + f5
-    gradient[i + 4] += -temp_2 + x[i + 1] * f6
+    gradient[i + 4] += -temp_2 + x[i] * f6
     return 2 * gradient
 
 
@@ -777,6 +787,9 @@ class Luksan22(BenchmarkFunction):
 
     differentiable = True
     convex = False
+    # There is a local minimum with a function value of about 873.9 and points with very
+    # large parameters and values below 840.
+    multimodal = True
     min_n_params = 3
 
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -798,7 +811,7 @@ def _luksan22(x: NDArray[np.float64]) -> NDArray[np.float64]:
     fvec[2:-1:2] = 2 * np.exp(-((x[:-2] - x[1:-1]) ** 2)) + np.exp(
         -2 * (x[1:-1] - x[2:]) ** 2
     )
-    fvec[-1] = -10 * (x[-2] ** 2)
+    fvec[-1] = 10 * (x[-2] ** 2 - x[-1])
     return fvec
 
 
@@ -816,7 +829,8 @@ def _luksan22_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
     jac[2 * i + 2, i] = -temp_1
     jac[2 * i + 2, i + 1] = temp_1 - temp_2
     jac[2 * i + 2, i + 2] = temp_2
-    jac[-1, -2] = -20 * x[-2]
+    jac[-1, -2] = 20 * x[-2]
+    jac[-1, -1] = -10
     return jac
 
 
@@ -832,7 +846,8 @@ def _luksan22_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
     gradient[:-2] += 20 * x[:-2] * odd - temp_1
     gradient[1:-1] += -10 * odd + temp_1 - temp_2
     gradient[2:] += temp_2
-    gradient[-2] -= 20 * x[-2] * fvec[-1]
+    gradient[-2] += 20 * x[-2] * fvec[-1]
+    gradient[-1] -= 10 * fvec[-1]
     return 2 * gradient
 
 
@@ -869,25 +884,21 @@ def _morebvne(x: NDArray[np.float64]) -> NDArray[np.float64]:
     fvec[1:-1] = (
         2 * x[1:-1] - x[:-2] - x[2:] + h**2 / 2 * (x[1:-1] + i[1:-1] * h + 1) ** 3
     )
-    fvec[-1] = 2 * x[-2] - x[-2] + h**2 / 2 * (x[-1] + i[-1] * h + 1) ** 3
+    fvec[-1] = 2 * x[-1] - x[-2] + h**2 / 2 * (x[-1] + i[-1] * h + 1) ** 3
 
     return fvec
 
 
 def _morebvne_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
-    dim_in = len(x)
     diagonal = _calculate_morebvne_jac_diagonal(x)
-    jac = _create_tridiagonal_matrix(-1, diagonal, -1, dim=dim_in)
-    jac[-1, -2] = 1
-    return jac
+    return _create_tridiagonal_matrix(-1, diagonal, -1, dim=len(x))
 
 
 def _morebvne_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
     fvec = _morebvne(x)
     gradient = _calculate_morebvne_jac_diagonal(x) * fvec
     gradient[1:] -= fvec[:-1]
-    gradient[:-2] -= fvec[1:-1]
-    gradient[-2] += fvec[-1]
+    gradient[:-1] -= fvec[1:]
     return 2 * gradient
 
 
@@ -895,10 +906,7 @@ def _calculate_morebvne_jac_diagonal(x: NDArray[np.float64]) -> NDArray[np.float
     """Calculate the derivative of each residual with respect to its own parameter."""
     h = 1 / (len(x) + 1)
     i = np.arange(1, len(x) + 1)
-    diagonal = 2 + 1.5 * h**2 * (x + i * h + 1) ** 2
-    # the last residual only contains its own parameter in the cubic term
-    diagonal[-1] -= 2
-    return diagonal
+    return 2 + 1.5 * h**2 * (x + i * h + 1) ** 2
 
 
 @mark.least_squares
@@ -907,10 +915,13 @@ class Flosp2(BenchmarkFunction):
     """The FLOSP2 function from the CUTEst collection."""
 
     a: tuple[float, float, float]
-    """Coefficients of the boundary conditions."""
+    """Boundary condition of the temperature at the upper boundary. The first entry
+    times the derivative plus the second entry times the temperature is the third
+    entry."""
 
     b: tuple[float, float, float]
-    """Coefficients of the boundary conditions."""
+    """Boundary condition of the temperature at the lower boundary, in the same format
+    as ``a``."""
 
     ra: float = 1.0e7
     """The Rayleigh number."""
@@ -1013,8 +1024,8 @@ def _flosp2(
 
     temp = np.zeros((n, n), dtype=np.float64)
     for k in range(n):
-        temp[k, -1] = a[2]
-        temp[k, 0] = b[2]
+        temp[k, -1] = -a[2]
+        temp[k, 0] = -b[2]
         temp[0, k] = 0
     temp[-1, -1] = 0
 
@@ -1143,12 +1154,19 @@ def _flosp2_gradient(
 @mark.least_squares
 @dataclass(frozen=True)
 class Oscigrne(BenchmarkFunction):
-    """The OSCIGRNE function from the CUTEst collection."""
+    """The OSCIGRNE function from the CUTEst collection.
+
+    According to CUTEst, the residuals are the gradient of the "oscillating path"
+    function by Nesterov. However, the factor of the second term in each residual is
+    ``-4 * rho`` in CUTEst and here, whereas it is ``-8 * rho`` in the gradient. Both
+    versions have the same solution.
+
+    """
 
     differentiable = True
     convex = False
-    # There is a local minimum with a function value of about 35.8; the global minimum
-    # is zero.
+    # There is a local minimum with a function value of about 285582; the global
+    # minimum is zero.
     multimodal = True
     min_n_params = 2
 
@@ -1171,7 +1189,7 @@ def _oscigrne(x: NDArray[np.float64]) -> NDArray[np.float64]:
     fvec[0] = 0.5 * x[0] - 0.5 - 4 * rho * (x[1] - 2.0 * x[0] ** 2 + 1.0) * x[0]
     fvec[1:-1] = (
         2 * rho * (x[1:-1] - 2.0 * x[:-2] ** 2 + 1.0)
-        - 4 * rho * (x[2:] - 2.0 * x[:-2] ** 2 + 1.0) * x[2:]
+        - 4 * rho * (x[2:] - 2.0 * x[1:-1] ** 2 + 1.0) * x[1:-1]
     )
     fvec[-1] = 2 * rho * (x[-1] - 2.0 * x[-2] ** 2 + 1.0)
 
@@ -1179,32 +1197,31 @@ def _oscigrne(x: NDArray[np.float64]) -> NDArray[np.float64]:
 
 
 def _oscigrne_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
-    dim_in = len(x)
     rho = 500
-    i = np.arange(1, dim_in - 1)
-    jac = np.zeros((dim_in, dim_in))
-    jac[0, 0] = 0.5 - 4 * rho * (x[1] - 6 * x[0] ** 2 + 1)
-    jac[0, 1] = -4 * rho * x[0]
-    jac[i, i - 1] = 8 * rho * x[:-2] * (2 * x[2:] - 1)
-    jac[i, i] = 2 * rho
-    jac[i, i + 1] = -4 * rho * (2 * x[2:] - 2 * x[:-2] ** 2 + 1)
-    jac[-1, -2] = -8 * rho * x[-2]
-    jac[-1, -1] = 2 * rho
-    return jac
+    return _create_tridiagonal_matrix(
+        lower=-8 * rho * x[:-1],
+        diagonal=_calculate_oscigrne_jac_diagonal(x),
+        upper=-4 * rho * x[:-1],
+        dim=len(x),
+    )
 
 
 def _oscigrne_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
     rho = 500
     fvec = _oscigrne(x)
-    gradient = np.zeros(len(x))
-    gradient[0] = (0.5 - 4 * rho * (x[1] - 6 * x[0] ** 2 + 1)) * fvec[0]
-    gradient[1] = -4 * rho * x[0] * fvec[0]
-    gradient[:-2] += 8 * rho * x[:-2] * (2 * x[2:] - 1) * fvec[1:-1]
-    gradient[1:-1] += 2 * rho * fvec[1:-1]
-    gradient[2:] -= 4 * rho * (2 * x[2:] - 2 * x[:-2] ** 2 + 1) * fvec[1:-1]
-    gradient[-2] -= 8 * rho * x[-2] * fvec[-1]
-    gradient[-1] += 2 * rho * fvec[-1]
+    gradient = _calculate_oscigrne_jac_diagonal(x) * fvec
+    gradient[:-1] -= 8 * rho * x[:-1] * fvec[1:]
+    gradient[1:] -= 4 * rho * x[:-1] * fvec[:-1]
     return 2 * gradient
+
+
+def _calculate_oscigrne_jac_diagonal(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Calculate the derivative of each residual with respect to its own parameter."""
+    rho = 500
+    diagonal = np.full(len(x), 2.0 * rho)
+    diagonal[0] = 0.5
+    diagonal[:-1] -= 4 * rho * (x[1:] - 6 * x[:-1] ** 2 + 1)
+    return diagonal
 
 
 @mark.least_squares
@@ -1233,92 +1250,38 @@ class Spmsqrt(BenchmarkFunction):
 
 
 def _spmsqrt(x: NDArray[np.float64]) -> NDArray[np.float64]:
-    m = (len(x) + 2) // 3
-    xmat = np.diag(x[2:-1:3], -1) + np.diag(x[::3], 0) + np.diag(x[1:-2:3], 1)
-
-    b = np.zeros((m, m), dtype=np.float64)
-    b[0, 0] = np.sin(1)
-    b[0, 1] = np.sin(4)
-    k = 2
-    for i in range(1, m - 1):
-        k += 1
-        b[i, i - 1] = np.sin(k**2)
-        k += 1
-        b[i, i] = np.sin(k**2)
-        k += 1
-        b[i, i + 1] = np.sin(k**2)
-    k += 1
-    b[-1, -2] = np.sin(k**2)
-    k += 1
-    b[-1, -1] = np.sin(k**2)
-
-    fmat = np.zeros((m, m), dtype=np.float64)
-    fmat[0, 0] = xmat[0, 0] ** 2 + xmat[0, 1] * xmat[1, 0]
-    fmat[0, 1] = xmat[0, 0] * xmat[0, 1] + xmat[0, 1] * xmat[1, 1]
-    fmat[0, 2] = xmat[0, 1] * xmat[1, 2]
-
-    fmat[1, 0] = xmat[1, 0] * xmat[0, 0] + xmat[1, 1] * xmat[1, 0]
-    fmat[1, 1] = xmat[1, 0] * xmat[0, 1] + xmat[1, 1] ** 2 + xmat[1, 2] * xmat[2, 1]
-    fmat[1, 2] = xmat[1, 1] * xmat[1, 2] + xmat[1, 2] * xmat[2, 2]
-    fmat[1, 3] = xmat[1, 2] * xmat[2, 3]
-
-    for i in range(2, m - 2):
-        fmat[i, i - 2] = xmat[i, i - 1] * xmat[i - 1, i - 2]
-        fmat[i, i - 1] = (
-            xmat[i, i - 1] * xmat[i - 1, i - 1] + xmat[i, i] * xmat[i, i - 1]
-        )
-        fmat[i, i] = (
-            xmat[i, i - 1] * xmat[i - 1, i]
-            + xmat[i, i] ** 2
-            + xmat[i, i + 1] * xmat[i + 1, i]
-        )
-        fmat[i, i + 1] = (
-            xmat[i, i] * xmat[i, i + 1] + xmat[i, i + 1] * xmat[i + 1, i + 1]
-        )
-        fmat[i, i + 2] = xmat[i, i + 1] * xmat[i + 1, i + 2]
-
-    fmat[-2, -4] = xmat[-2, -3] * xmat[-3, -4]
-    fmat[-2, -3] = xmat[-2, -3] * xmat[-3, -3] + xmat[-2, -2] * xmat[-2, -3]
-    fmat[-2, -2] = (
-        xmat[-2, -3] * xmat[-3, -2] + xmat[-2, -2] ** 2 + xmat[-2, -1] * xmat[-1, -2]
-    )
-    fmat[-2, -1] = xmat[-2, -2] * xmat[-2, -1] + xmat[-2, -1] * xmat[-1, -1]
-
-    fmat[-1, -3] = xmat[-1, -2] * xmat[-2, -3]
-    fmat[-1, -2] = xmat[-1, -2] * xmat[-2, -2] + xmat[-1, -1] * xmat[-1, -2]
-    fmat[-1, -1] = xmat[-1, -2] * xmat[-2, -1] + xmat[-1, -1] ** 2
-
-    fmat[0, 0] -= b[0, 0] ** 2 + b[0, 1] * b[1, 0]
-    for i in range(1, m - 1):
-        fmat[i, i] -= (
-            b[i, i] ** 2 + b[i - 1, i] * b[i, i - 1] + b[i + 1, i] * b[i, i + 1]
-        )
-    fmat[-1, -1] -= b[-1, -1] ** 2 + b[-2, -1] * b[-1, -2]
-    for i in range(m - 1):
-        fmat[i + 1, i] -= b[i + 1, i] * b[i, i] + b[i + 1, i + 1] * b[i + 1, i]
-    for i in range(1, m):
-        fmat[i - 1, i] -= b[i - 1, i] * b[i, i] + b[i - 1, i - 1] * b[i - 1, i]
-    for i in range(1, m - 1):
-        fmat[i + 1, i - 1] -= b[i + 1, i] * b[i, i - 1]
-    for i in range(1, m - 1):
-        fmat[i - 1, i + 1] -= b[i - 1, i] * b[i, i + 1]
-
-    return fmat.flatten()
+    rows, columns = _get_spmsqrt_positions(len(x))
+    dim = rows[-1] + 1
+    xmat = np.zeros((dim, dim))
+    xmat[rows, columns] = x
+    root = np.zeros((dim, dim))
+    root[rows, columns] = np.sin(np.arange(1, len(x) + 1) ** 2)
+    return (xmat @ xmat - root @ root)[_is_in_spmsqrt_band(dim)]
 
 
 def _spmsqrt_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
     rows, columns = _get_spmsqrt_positions(len(x))
-    xmat = np.zeros((rows[-1] + 1, rows[-1] + 1))
+    dim = rows[-1] + 1
+    xmat = np.zeros((dim, dim))
     xmat[rows, columns] = x
-    return _calculate_jac_of_matrix_products(xmat, xmat, rows, columns)
+    jac = _calculate_jac_of_matrix_products(xmat, xmat, rows, columns)
+    return jac[_is_in_spmsqrt_band(dim).flatten()]
 
 
 def _spmsqrt_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
     rows, columns = _get_spmsqrt_positions(len(x))
-    xmat = np.zeros((rows[-1] + 1, rows[-1] + 1))
+    dim = rows[-1] + 1
+    xmat = np.zeros((dim, dim))
     xmat[rows, columns] = x
-    fmat = _spmsqrt(x).reshape(xmat.shape)
+    fmat = np.zeros((dim, dim))
+    fmat[_is_in_spmsqrt_band(dim)] = _spmsqrt(x)
     return 2 * (fmat @ xmat.T + xmat.T @ fmat)[rows, columns]
+
+
+def _is_in_spmsqrt_band(dim: int) -> NDArray[np.bool_]:
+    """Check which entries of the square of a tridiagonal matrix can be nonzero."""
+    rows, columns = np.indices((dim, dim))
+    return np.abs(rows - columns) <= 2
 
 
 def _get_spmsqrt_positions(
@@ -1694,9 +1657,6 @@ class Eigen(BenchmarkFunction):
 
     differentiable = True
     convex = False
-    # With the matrix of the eigenb problem, there is a local minimum with a function
-    # value of about 1.557 and points with values below 0.44.
-    multimodal = True
 
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _eigen(x, matrix=self.matrix)
@@ -1713,12 +1673,14 @@ class Eigen(BenchmarkFunction):
 
 
 def _eigen(x: NDArray[np.float64], matrix: NDArray[np.float64]) -> NDArray[np.float64]:
-    dim_in = int(np.sqrt(len(x) + 0.25))
-    dvec = x[:dim_in]
-    qmat = x[dim_in:].reshape(dim_in, dim_in)
-    emat = qmat @ np.diag(dvec) @ qmat - matrix
-    omat = qmat @ qmat - np.eye(dim_in)
-    return np.concatenate((emat.flatten(), omat.flatten()))
+    dim = len(matrix)
+    dvec = x[:dim]
+    qmat = x[dim:].reshape(dim, dim)
+    emat = qmat.T @ np.diag(dvec) @ qmat - matrix
+    omat = qmat.T @ qmat - np.eye(dim)
+    # Both matrices are symmetric.
+    upper = np.triu_indices(dim)
+    return np.concatenate((emat[upper], omat[upper]))
 
 
 def _eigen_jac(
@@ -1727,13 +1689,18 @@ def _eigen_jac(
     dim = len(matrix)
     dvec = x[:dim]
     qmat = x[dim:].reshape(dim, dim)
-    rows, columns = (arr.flatten() for arr in np.indices((dim, dim)))
-    jac = np.zeros((2 * dim**2, len(x)))
-    jac[: dim**2, :dim] = np.einsum("ik,kj->ijk", qmat, qmat).reshape(dim**2, dim)
-    jac[: dim**2, dim:] = _calculate_jac_of_matrix_products(
-        qmat * dvec, dvec.reshape(-1, 1) * qmat, rows, columns
-    )
-    jac[dim**2 :, dim:] = _calculate_jac_of_matrix_products(qmat, qmat, rows, columns)
+    scaled_qmat = dvec.reshape(-1, 1) * qmat
+    rows, columns = np.triu_indices(dim)
+    n_entries = len(rows)
+    jac = np.zeros((2 * n_entries, len(x)))
+    jac[:n_entries, :dim] = (qmat[:, rows] * qmat[:, columns]).T
+    for offset, other in [(0, scaled_qmat), (n_entries, qmat)]:
+        # The entry in row i and column j is a product of columns i and j of qmat.
+        wrt_qmat = np.zeros((n_entries, dim, dim))
+        entry = np.arange(n_entries)
+        wrt_qmat[entry, :, rows] += other[:, columns].T
+        wrt_qmat[entry, :, columns] += other[:, rows].T
+        jac[offset : offset + n_entries, dim:] = wrt_qmat.reshape(n_entries, dim**2)
     return jac
 
 
@@ -1743,14 +1710,11 @@ def _eigen_gradient(
     dim = len(matrix)
     dvec = x[:dim]
     qmat = x[dim:].reshape(dim, dim)
-    emat, omat = _eigen(x, matrix=matrix).reshape(2, dim, dim)
-    wrt_dvec = ((qmat.T @ emat) * qmat).sum(axis=1)
-    wrt_qmat = (
-        emat @ (dvec.reshape(-1, 1) * qmat).T
-        + (qmat * dvec).T @ emat
-        + omat @ qmat.T
-        + qmat.T @ omat
-    )
+    emat, omat = np.zeros((2, dim, dim))
+    upper = np.triu_indices(dim)
+    emat[upper], omat[upper] = _eigen(x, matrix=matrix).reshape(2, -1)
+    wrt_dvec = ((qmat @ emat) * qmat).sum(axis=1)
+    wrt_qmat = dvec.reshape(-1, 1) * qmat @ (emat + emat.T) + qmat @ (omat + omat.T)
     return 2 * np.concatenate([wrt_dvec, wrt_qmat.flatten()])
 
 
@@ -1937,7 +1901,7 @@ def _hydcar(x_in: NDArray[np.float64], n: int, m: int, k: int) -> NDArray[np.flo
             fvec9[i - 1] += 1 * x[i, j] * (v[i - 1] + b) * (alp[j] * t[i])
             fvec9[i - 1] += (-1) * x[i + 1, j] * (v[i] + b) * (alp[j] * t[i + 1])
 
-        fvec9[k - 1] += 1 * x[k, j] * (v[k - 1] + b) * (alp[j] * t[i])
+        fvec9[k - 1] += 1 * x[k, j] * (v[k - 1] + b) * (alp[j] * t[k])
         fvec9[k - 1] += (-1) * x[k + 1, j] * (v[k] - d) * (alp[j] * t[k + 1])
 
         for i in range(k + 1, n - 1):
@@ -1996,17 +1960,6 @@ def _hydcar_jac(
         t_index=t_index,
         v_index=v_index,
     )
-
-    # In the energy balance of the feed plate, _hydcar evaluates the enthalpy of the
-    # incoming liquid at the temperature of the plate below.
-    t_diff = (t[k - 1] - t[k]).item()
-    liquid_flow = v[k - 1] + flow_difference[k - 1]
-    enthalpy_slope = liquid_flow * (x[k] @ alp)
-    feed_plate = jacs.energy_middle[k - 1]
-    feed_plate[x_index[k]] += liquid_flow * alp * t_diff
-    feed_plate[v_index[k - 1]] += (x[k] @ alp) * t_diff
-    feed_plate[t_index[k - 1]] += enthalpy_slope
-    feed_plate[t_index[k]] -= enthalpy_slope
 
     return np.vstack(
         [
@@ -2915,6 +2868,9 @@ class Bratu3d(BenchmarkFunction):
 
     differentiable = True
     convex = False
+    # There is a local minimum with a function value of about 0.515; the global minimum
+    # is zero.
+    multimodal = True
 
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _bratu_3d(x, alpha=self.alpha)
@@ -2931,7 +2887,7 @@ class Bratu3d(BenchmarkFunction):
 
 
 def _bratu_3d(x: NDArray[np.float64], alpha: float) -> NDArray[np.float64]:
-    n = int(np.cbrt(len(x)))
+    n = round(np.cbrt(len(x)))
     x = x.reshape((n, n, n))
     p = x.shape[0] + 2
     h = 1 / (p - 1)
@@ -2950,7 +2906,7 @@ def _bratu_3d(x: NDArray[np.float64], alpha: float) -> NDArray[np.float64]:
                     - xvec[i - 1, j - 2, k - 1]
                     - xvec[i - 1, j - 1, k]
                     - xvec[i - 1, j - 1, k - 2]
-                    - c * np.exp(xvec[i, j, k])
+                    - c * np.exp(xvec[i - 1, j - 1, k - 1])
                 )
     return fvec.flatten()
 
@@ -2958,23 +2914,15 @@ def _bratu_3d(x: NDArray[np.float64], alpha: float) -> NDArray[np.float64]:
 def _bratu_3d_jac(x: NDArray[np.float64], alpha: float) -> NDArray[np.float64]:
     n = round(np.cbrt(len(x)))
     c = alpha / (n + 1) ** 2
-    jac = _create_laplace_matrix(n, n_dims=3)
-    # The exponential function is evaluated at the next grid point in all dimensions.
-    index = np.arange(len(x)).reshape(n, n, n)
-    rows = index[:-1, :-1, :-1].flatten()
-    columns = index[1:, 1:, 1:].flatten()
-    jac[rows, columns] -= c * np.exp(x[columns])
-    return jac
+    return _create_laplace_matrix(n, n_dims=3) - np.diag(c * np.exp(x))
 
 
 def _bratu_3d_gradient(x: NDArray[np.float64], alpha: float) -> NDArray[np.float64]:
     n = round(np.cbrt(len(x)))
     c = alpha / (n + 1) ** 2
-    fvec = _bratu_3d(x, alpha=alpha).reshape(n, n, n)
-    gradient = _apply_laplace_matrix(fvec)
-    exp_x = np.exp(x.reshape(n, n, n)[1:, 1:, 1:])
-    gradient[1:, 1:, 1:] -= c * exp_x * fvec[:-1, :-1, :-1]
-    return 2 * gradient.flatten()
+    fvec = _bratu_3d(x, alpha=alpha)
+    laplace_part = _apply_laplace_matrix(fvec.reshape(n, n, n)).flatten()
+    return 2 * (laplace_part - c * np.exp(x) * fvec)
 
 
 @mark.least_squares
@@ -3027,7 +2975,13 @@ def _broydn_3d_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class BroydnBd(BenchmarkFunction):
-    """The BROYDNBD function from the CUTEst collection."""
+    """The BROYDNBD function from the CUTEst collection.
+
+    Squares and cubes are not interchanged in the middle part, as they are in CUTEst. As
+    in CUTEst, the residuals do not contain the constant 1 of the function in the
+    cited source. Therefore, all residuals are zero if all parameters are zero.
+
+    """
 
     differentiable = True
     convex = False
@@ -3087,9 +3041,6 @@ class Cbratu2d(BenchmarkFunction):
 
     differentiable = True
     convex = False
-    # There is a local minimum with a function value of about 0.687; the global minimum
-    # is zero.
-    multimodal = True
 
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _cbratu_2d(x)
@@ -3124,7 +3075,7 @@ def _cbratu_2d(x: NDArray[np.float64]) -> NDArray[np.float64]:
                 - xvec[0, i - 2, j - 1]
                 - xvec[0, i - 1, j]
                 - xvec[0, i - 1, j - 2]
-                - c * np.exp(xvec[0, i - 1, j - 1]) * np.cos(xvec[0, i - 1, j - 1])
+                - c * np.exp(xvec[0, i - 1, j - 1]) * np.cos(xvec[1, i - 1, j - 1])
             )
             fvec[1, i - 2, j - 2] = (
                 4 * xvec[1, i - 1, j - 1]
@@ -3132,38 +3083,43 @@ def _cbratu_2d(x: NDArray[np.float64]) -> NDArray[np.float64]:
                 - xvec[1, i - 2, j - 1]
                 - xvec[1, i - 1, j]
                 - xvec[1, i - 1, j - 2]
-                - c * np.exp(xvec[1, i - 1, j - 1]) * np.sin(xvec[1, i - 1, j - 1])
+                - c * np.exp(xvec[0, i - 1, j - 1]) * np.sin(xvec[1, i - 1, j - 1])
             )
     return fvec.flatten()
 
 
 def _cbratu_2d_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
     n = math.isqrt(len(x) // 2)
-    jac = np.kron(np.eye(2), _create_laplace_matrix(n, n_dims=2))
-    return jac - np.diag(_calculate_cbratu_2d_exp_derivative(x))
+    real, imaginary = _calculate_cbratu_2d_exponential(x)
+    diagonal_block = _create_laplace_matrix(n, n_dims=2) - np.diag(real)
+    return np.block(
+        [
+            [diagonal_block, np.diag(imaginary)],
+            [-np.diag(imaginary), diagonal_block],
+        ]
+    )
 
 
 def _cbratu_2d_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
     n = math.isqrt(len(x) // 2)
-    fvec = _cbratu_2d(x)
-    laplace_part = [_apply_laplace_matrix(part) for part in fvec.reshape(2, n, n)]
-    return 2 * (
-        np.array(laplace_part).flatten() - _calculate_cbratu_2d_exp_derivative(x) * fvec
-    )
+    real, imaginary = _calculate_cbratu_2d_exponential(x)
+    f1, f2 = _cbratu_2d(x).reshape(2, n**2)
+    laplace_1 = _apply_laplace_matrix(f1.reshape(n, n)).flatten()
+    laplace_2 = _apply_laplace_matrix(f2.reshape(n, n)).flatten()
+    wrt_real = laplace_1 - real * f1 - imaginary * f2
+    wrt_imaginary = laplace_2 + imaginary * f1 - real * f2
+    return 2 * np.concatenate([wrt_real, wrt_imaginary])
 
 
-def _calculate_cbratu_2d_exp_derivative(x: NDArray[np.float64]) -> NDArray[np.float64]:
-    """Calculate the derivative of the exponential term of each residual."""
+def _calculate_cbratu_2d_exponential(
+    x: NDArray[np.float64],
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Calculate the real and imaginary part of the exponential term at each point."""
     alpha = 5
     n = math.isqrt(len(x) // 2)
     x1, x2 = x.reshape(2, n**2)
-    out = np.concatenate(
-        [
-            np.exp(x1) * (np.cos(x1) - np.sin(x1)),
-            np.exp(x2) * (np.sin(x2) + np.cos(x2)),
-        ]
-    )
-    return alpha / (n + 1) ** 2 * out
+    c = alpha / (n + 1) ** 2
+    return c * np.exp(x1) * np.cos(x2), c * np.exp(x1) * np.sin(x2)
 
 
 @mark.least_squares
@@ -3186,24 +3142,29 @@ class Chandheq(BenchmarkFunction):
 
 
 def _chandheq(x: NDArray[np.float64]) -> NDArray[np.float64]:
-    dim_in = len(x)
-    constant = 1
-    w = np.ones(dim_in, dtype=np.int64) / dim_in
-    h = np.ones(dim_in, dtype=np.int64)
-    fvec = np.zeros(dim_in, dtype=np.float64)
-    for i in range(dim_in):
-        fvec[i] = (-0.5 * constant * w * x[i] / (x[i] + x) * h[i] * h + h[i] - 1).sum()
-    return fvec
+    return x - 1 - x * (_create_chandheq_kernel(len(x)) @ x)
 
 
 def _chandheq_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
-    squared_sums = (x.reshape(-1, 1) + x) ** 2
-    own = np.diag((x / squared_sums).sum(axis=1))
-    return 0.5 / len(x) * (x.reshape(-1, 1) / squared_sums - own)
+    kernel = _create_chandheq_kernel(len(x))
+    return np.diag(1 - kernel @ x) - x.reshape(-1, 1) * kernel
 
 
 def _chandheq_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
-    return 2 * _chandheq(x) @ _chandheq_jac(x)
+    kernel = _create_chandheq_kernel(len(x))
+    fvec = _chandheq(x)
+    return 2 * ((1 - kernel @ x) * fvec - (x * fvec) @ kernel)
+
+
+def _create_chandheq_kernel(dim: int) -> NDArray[np.float64]:
+    """Create the matrix that approximates the integral in the Chandrasekhar equation.
+
+    The parameters are the values of the unknown function on an equally spaced grid.
+    The constant in the original problem, which can be between zero and one, is one.
+
+    """
+    grid = np.arange(1, dim + 1) / dim
+    return 0.5 / dim * grid.reshape(-1, 1) / (grid.reshape(-1, 1) + grid)
 
 
 @mark.least_squares
@@ -3449,8 +3410,8 @@ class Drcavty(BenchmarkFunction):
 
     differentiable = True
     convex = False
-    # There is a local minimum with a function value of about 0.216; the global minimum
-    # is zero.
+    # With a Reynolds number of 1000, there is a local minimum with a function value of
+    # about 0.00545; the global minimum is zero.
     multimodal = True
 
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -3486,7 +3447,7 @@ def _drcavty(x: NDArray[np.float64], r: float) -> NDArray[np.float64]:
                 - 8 * xvec[i + 2, j + 1]
                 - 8 * xvec[i + 2, j + 3]
                 + 2 * xvec[i + 1, j + 3]
-                + 2 * xvec[i + 3, j + 2]
+                + 2 * xvec[i + 3, j + 1]
                 + 2 * xvec[i + 1, j + 1]
                 + 2 * xvec[i + 3, j + 3]
                 + xvec[i, j + 2]
@@ -3500,8 +3461,8 @@ def _drcavty(x: NDArray[np.float64], r: float) -> NDArray[np.float64]:
                     + xvec[i + 1, j + 1]
                     + xvec[i + 1, j + 3]
                     - 4 * xvec[i + 1, j + 2]
-                    - 4 * xvec[i + 3, j + 2]
-                    - xvec[i + 3, j + 2]
+                    + 4 * xvec[i + 3, j + 2]
+                    - xvec[i + 3, j + 1]
                     - xvec[i + 3, j + 3]
                     - xvec[i + 4, j + 2]
                 )
@@ -3512,7 +3473,7 @@ def _drcavty(x: NDArray[np.float64], r: float) -> NDArray[np.float64]:
                     + xvec[i + 1, j + 1]
                     + xvec[i + 3, j + 1]
                     - 4 * xvec[i + 2, j + 1]
-                    - 4 * xvec[i + 2, j + 3]
+                    + 4 * xvec[i + 2, j + 3]
                     - xvec[i + 1, j + 3]
                     - xvec[i + 3, j + 3]
                     - xvec[i + 2, j + 4]
@@ -3542,11 +3503,12 @@ def _drcavty_jac(x: NDArray[np.float64], r: float) -> NDArray[np.float64]:
     linear = {
         (0, 0): 20,
         (-1, 0): -8,
-        (1, 0): -6,
+        (1, 0): -8,
         (0, -1): -8,
         (0, 1): -8,
         (-1, -1): 2,
         (-1, 1): 2,
+        (1, -1): 2,
         (1, 1): 2,
         (-2, 0): 1,
         (2, 0): 1,
@@ -3559,7 +3521,8 @@ def _drcavty_jac(x: NDArray[np.float64], r: float) -> NDArray[np.float64]:
         (-1, -1): 1,
         (-1, 1): 1,
         (-1, 0): -4,
-        (1, 0): -5,
+        (1, 0): 4,
+        (1, -1): -1,
         (1, 1): -1,
         (2, 0): -1,
     }
@@ -3569,7 +3532,7 @@ def _drcavty_jac(x: NDArray[np.float64], r: float) -> NDArray[np.float64]:
         (-1, -1): 1,
         (1, -1): 1,
         (0, -1): -4,
-        (0, 1): -4,
+        (0, 1): 4,
         (-1, 1): -1,
         (1, 1): -1,
         (0, 2): -1,
@@ -3735,32 +3698,9 @@ class Integreq(BenchmarkFunction):
 
 
 def _integreq(x: NDArray[np.float64]) -> NDArray[np.float64]:
-    dim_in = len(x)
-    h = 1 / (dim_in + 1)
-    t = np.arange(1, dim_in + 1) * h
-    xvec = np.zeros(dim_in + 2, dtype=np.float64)
-    xvec[1:-1] = x
-    fvec = np.zeros_like(x)
-    for i in range(1, dim_in):
-        fvec[i - 1] = (
-            xvec[i]
-            + h
-            * (
-                (1 - t[i - 1]) * (t[:i] * (xvec[1 : i + 1] + t[:i] + 1) ** 3).sum()
-                + t[i - 1] * ((1 - t[i:]) * (xvec[i + 1 : -1] + t[i:] + 1) ** 3).sum()
-            )
-            / 2
-        )
-    fvec[-1] = (
-        xvec[-2]
-        + h
-        * (
-            (1 - t[-1]) * (t * (xvec[1:-1] + t + 1) ** 3).sum()
-            + t[-1] * ((1 - t[-1]) * (xvec[-2] + t[-1] + 1) ** 3)
-        )
-        / 2
-    )
-    return fvec
+    h = 1 / (len(x) + 1)
+    t = np.arange(1, len(x) + 1) * h
+    return x + h / 2 * _create_integreq_kernel(len(x)) @ (x + t + 1) ** 3
 
 
 def _integreq_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -3786,68 +3726,61 @@ def _calculate_integreq_integral_derivative(
     """
     h = 1 / (len(x) + 1)
     t = np.arange(1, len(x) + 1) * h
+    return 1.5 * h * _create_integreq_kernel(len(x)) * (x + t + 1) ** 2
+
+
+def _create_integreq_kernel(dim: int) -> NDArray[np.float64]:
+    """Create the weights of the discretized integral, shape (dim, dim)."""
+    t = np.arange(1, dim + 1) / (dim + 1)
     row_t = t.reshape(-1, 1)
-    kernel = np.where(t <= row_t, (1 - row_t) * t, row_t * (1 - t))
-    # the last residual contains the term of the last parameter twice
-    kernel[-1, -1] *= 2
-    return 1.5 * h * kernel * (x + t + 1) ** 2
+    return np.where(t <= row_t, (1 - row_t) * t, row_t * (1 - t))
 
 
 @mark.least_squares
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Msqrta(BenchmarkFunction):
     """The MSQRTA function from the CUTEst collection."""
 
+    matrix: NDArray[np.float64]
+    """The matrix whose square root is searched, shape (m, m). The number of parameters
+    is m**2."""
+
     differentiable = True
     convex = False
-    # The residuals are homogeneous of degree two. Therefore, the gradient can only be
-    # zero where all residuals are zero.
-    multimodal = False
 
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
-        return _msqrta(x)
+        return _msqrta(x, matrix=self.matrix)
 
     def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
         if solver_type == AggregationLevel.LEAST_SQUARES:
-            return _msqrta_jac
+            return partial(_msqrta_jac, matrix=self.matrix)
         if solver_type == AggregationLevel.SCALAR:
-            return _msqrta_gradient
+            return partial(_msqrta_gradient, matrix=self.matrix)
         return None
 
     def supports_n_params(self, n_params: int) -> bool:
-        return math.isqrt(n_params) ** 2 == n_params
+        return n_params == self.matrix.size
 
 
-def _msqrta(x: NDArray[np.float64]) -> NDArray[np.float64]:
-    dim_in = int(np.sqrt(len(x)))
-    xmat = x.reshape((dim_in, dim_in))
-    bmat = 5 * xmat
-    amat = np.zeros((dim_in, dim_in), dtype=np.float64)
-    for i in range(1, dim_in + 1):
-        for j in range(1, dim_in + 1):
-            amat[i - 1, j - 1] = (bmat[i - 1, :] * bmat[:, j - 1]).sum()
-    fmat = np.zeros((dim_in, dim_in))
-    for i in range(1, dim_in + 1):
-        for j in range(1, dim_in + 1):
-            fmat[i - 1, j - 1] = (xmat[i - 1, :] * xmat[:, j - 1]).sum() - amat[
-                i - 1, j - 1
-            ]
-    return fmat.flatten()
+def _msqrta(x: NDArray[np.float64], matrix: NDArray[np.float64]) -> NDArray[np.float64]:
+    xmat = x.reshape(matrix.shape)
+    return (xmat @ xmat - matrix).flatten()
 
 
-def _msqrta_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
-    # The residuals are X @ X - (5 * X) @ (5 * X) = -24 * X @ X.
-    dim = math.isqrt(len(x))
-    xmat = x.reshape(dim, dim)
-    rows, columns = (arr.flatten() for arr in np.indices((dim, dim)))
-    return -24 * _calculate_jac_of_matrix_products(xmat, xmat, rows, columns)
+def _msqrta_jac(
+    x: NDArray[np.float64], matrix: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    xmat = x.reshape(matrix.shape)
+    rows, columns = (arr.flatten() for arr in np.indices(matrix.shape))
+    return _calculate_jac_of_matrix_products(xmat, xmat, rows, columns)
 
 
-def _msqrta_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
-    dim = math.isqrt(len(x))
-    xmat = x.reshape(dim, dim)
-    fmat = _msqrta(x).reshape(dim, dim)
-    return -48 * (fmat @ xmat.T + xmat.T @ fmat).flatten()
+def _msqrta_gradient(
+    x: NDArray[np.float64], matrix: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    xmat = x.reshape(matrix.shape)
+    fmat = xmat @ xmat - matrix
+    return 2 * (fmat @ xmat.T + xmat.T @ fmat).flatten()
 
 
 @mark.least_squares
@@ -3878,7 +3811,7 @@ class Penalty1(BenchmarkFunction):
 
 
 def _penalty_1(x: NDArray[np.float64], a: float) -> NDArray[np.float64]:
-    fvec = np.sqrt(a) * (x - 2)
+    fvec = np.sqrt(a) * (x - 1)
     fvec = np.concatenate([fvec, [x @ x - 1 / 4]])
     return fvec
 
@@ -3888,7 +3821,7 @@ def _penalty_1_jac(x: NDArray[np.float64], a: float) -> NDArray[np.float64]:
 
 
 def _penalty_1_gradient(x: NDArray[np.float64], a: float) -> NDArray[np.float64]:
-    return 2 * a * (x - 2) + 4 * (x @ x - 1 / 4) * x
+    return 2 * a * (x - 1) + 4 * (x @ x - 1 / 4) * x
 
 
 @mark.least_squares
@@ -3994,7 +3927,12 @@ def _vardimne_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class Yatpsq1(BenchmarkFunction):
-    """The YATP1SQ function from the CUTEst collection."""
+    """The YATP1SQ function from the CUTEst collection.
+
+    The multipliers belong to the rows and columns of the matrix, as in the corrected
+    version of the problem, YATP1CNE.
+
+    """
 
     dim_in: int
     """The number of rows and columns of the matrix in the parameters. The number of
@@ -4137,7 +4075,12 @@ def _calculate_yatpsq_gradient(
 @mark.least_squares
 @dataclass(frozen=True)
 class Yatpsq2(BenchmarkFunction):
-    """The YATP2SQ function from the CUTEst collection."""
+    """The YATP2SQ function from the CUTEst collection.
+
+    The multipliers belong to the rows and columns of the matrix, as in the corrected
+    version of the problem, YATP2CNE.
+
+    """
 
     dim_in: int
     """The number of rows and columns of the matrix in the parameters. The number of
@@ -4204,15 +4147,27 @@ def _calculate_yatpsq_2_derivatives(
     return wrt_entry, wrt_multiplier, wrt_entry_in_sums
 
 
-def get_start_points_msqrta(dim_in, flag=1):
-    bmat = np.zeros((dim_in, dim_in))
-    for i in range(1, dim_in + 1):
-        for j in range(1, dim_in + 1):
-            bmat[i - 1, j - 1] = np.sin(((i - 1) * dim_in + j) ** 2)
+def get_solution_msqrta(dim_in: int, flag: int = 1) -> NDArray[np.float64]:
+    """Get the matrix whose square is the target matrix of the MSQRT problems.
+
+    Args:
+        dim_in: The number of rows and columns.
+        flag: 1 for the problem MSQRTA, 2 for MSQRTB, where one entry is zero.
+
+    Returns:
+        The matrix, shape (dim_in, dim_in).
+
+    """
+    out = np.sin(np.arange(1, dim_in**2 + 1) ** 2).reshape(dim_in, dim_in)
     if flag == 2:
-        bmat[2, 0] = 0
-    xmat = 0.2 * bmat
-    return xmat.flatten().tolist()
+        out[2, 0] = 0
+    return out
+
+
+def get_start_points_msqrta(dim_in, flag=1):
+    # The subtracted part does not contain the zero of MSQRTB.
+    start = get_solution_msqrta(dim_in, flag) - 0.8 * get_solution_msqrta(dim_in)
+    return start.flatten().tolist()
 
 
 def get_start_points_bdvalues(n, a=1):
@@ -4669,33 +4624,33 @@ solution_x_bratu_2d_t = [
 
 
 solution_x_bratu_3d = [
-    0.24431369,
-    0.27785366,
-    0.19682155,
-    0.27785366,
-    0.32761664,
-    0.23878408,
-    0.19682155,
-    0.23878408,
-    0.18908409,
-    0.27785366,
-    0.32761664,
-    0.23878408,
-    0.32761664,
-    0.39611483,
-    0.29367471,
-    0.23878408,
-    0.29367471,
-    0.2314289,
-    0.19682155,
-    0.23878408,
-    0.18908409,
-    0.23878408,
-    0.29367471,
-    0.2314289,
-    0.18908409,
-    0.2314289,
-    0.18663237,
+    0.247621786828177,
+    0.31355536616003,
+    0.247621786828177,
+    0.31355536616003,
+    0.401937351650493,
+    0.31355536616003,
+    0.247621786828177,
+    0.31355536616003,
+    0.247621786828177,
+    0.31355536616003,
+    0.401937351650493,
+    0.31355536616003,
+    0.401937351650493,
+    0.521389058573803,
+    0.401937351650493,
+    0.31355536616003,
+    0.401937351650493,
+    0.31355536616003,
+    0.247621786828177,
+    0.31355536616003,
+    0.247621786828177,
+    0.31355536616003,
+    0.401937351650493,
+    0.31355536616003,
+    0.247621786828177,
+    0.31355536616003,
+    0.247621786828177,
 ]
 
 solution_x_broydn_3d = [
@@ -4801,36 +4756,6 @@ solution_x_broydn_3d = [
     -0.4164123,
 ]
 
-
-solution_x_cbratu_2d = [
-    0.16692195,
-    0.2529246,
-    0.2796211,
-    0.2529246,
-    0.16692195,
-    0.2529246,
-    0.39198662,
-    0.43607163,
-    0.39198662,
-    0.2529246,
-    0.2796211,
-    0.43607163,
-    0.48598608,
-    0.43607163,
-    0.2796211,
-    0.2529246,
-    0.39198662,
-    0.43607163,
-    0.39198662,
-    0.2529246,
-    0.16692195,
-    0.2529246,
-    0.2796211,
-    0.2529246,
-    0.16692195,
-]
-
-solution_x_cbratu_2d = solution_x_cbratu_2d + [0] * 25
 
 solution_x_broydn_bd = [
     -0.00000000e00,
@@ -5039,624 +4964,211 @@ solution_x_chemrctb = [
 ]
 
 
-solution_x_drcavty3 = [
-    6.90580000e-06,
-    -3.04054000e-05,
-    -1.34595400e-04,
-    -2.98301400e-04,
-    -3.97564800e-04,
-    -2.82615200e-04,
-    -1.00791500e-04,
-    1.18693000e-05,
-    4.83418000e-05,
-    3.86272000e-05,
-    -3.61169000e-05,
-    -1.56090300e-04,
-    -3.44522400e-04,
-    -5.22159200e-04,
-    -5.02848100e-04,
-    -1.96532500e-04,
-    4.01814000e-05,
-    1.66926300e-04,
-    1.64254200e-04,
-    9.75942000e-05,
-    -1.53179900e-04,
-    -3.26999400e-04,
-    -5.35655500e-04,
-    -5.17594800e-04,
-    -2.45473400e-04,
-    2.11398200e-04,
-    3.85544900e-04,
-    4.70161600e-04,
-    3.19836200e-04,
-    1.48115900e-04,
-    -3.44263800e-04,
-    -3.05706200e-04,
-    -6.07866500e-04,
-    -1.40639000e-04,
-    3.54345200e-04,
-    1.17906180e-03,
-    1.27587890e-03,
-    6.46781700e-04,
-    2.97807400e-04,
-    9.77706000e-05,
-    -3.80139500e-04,
-    5.85784900e-04,
-    -4.34699000e-04,
-    1.15040270e-03,
-    2.93253490e-03,
-    5.19921130e-03,
-    3.26982700e-03,
-    -1.15543100e-03,
-    -3.31632400e-04,
-    -9.65743000e-05,
-    8.88011200e-04,
-    4.55121760e-03,
-    1.59257740e-03,
-    4.02608170e-03,
-    5.27395750e-03,
-    -2.05009960e-03,
-    -7.90681200e-04,
-    1.29072190e-03,
-    3.92764700e-04,
-    -7.23810000e-05,
-    1.10527329e-02,
-    1.14289463e-02,
-    1.01554380e-03,
-    -4.10803130e-03,
-    -1.39518580e-03,
-    1.43680550e-03,
-    -2.32410100e-04,
-    3.02444440e-03,
-    1.54672000e-04,
-    -3.88632200e-04,
-    4.87177720e-03,
-    -1.17441400e-03,
-    6.05647400e-04,
-    -6.18932200e-04,
-    -1.81334350e-03,
-    5.15906690e-03,
-    1.41277700e-04,
-    6.31930020e-03,
-    8.67670500e-04,
-    1.30191470e-03,
-    2.96133460e-03,
-    3.64054300e-03,
-    2.00721890e-03,
-    5.74324870e-03,
-    2.01317600e-04,
-    5.60508670e-03,
-    1.15676060e-03,
-    8.20725550e-03,
-    -9.88774500e-04,
-    1.46054681e-02,
-    4.93810300e-04,
-    3.65006800e-04,
-    6.47333900e-04,
-    7.25182800e-04,
-    1.71821900e-04,
-    2.96466900e-04,
-    -7.95212300e-04,
-    1.80194150e-03,
-    8.79835000e-04,
-    1.17217338e-02,
-]
-
-solution_x_drcavty2 = [
-    -8.30500000e-07,
-    1.79025100e-04,
-    4.69755400e-04,
-    6.91706100e-04,
-    7.63680500e-04,
-    6.99211100e-04,
-    5.59898000e-04,
-    4.13496000e-04,
-    2.89295400e-04,
-    1.58674600e-04,
-    1.44396300e-04,
-    6.45348200e-04,
-    1.19393250e-03,
-    1.48581000e-03,
-    1.49174680e-03,
-    1.30666740e-03,
-    1.04594130e-03,
-    7.90114600e-04,
-    5.54089300e-04,
-    2.86541200e-04,
-    4.86092200e-04,
-    1.31996230e-03,
-    1.90360630e-03,
-    2.06459340e-03,
-    1.95310610e-03,
-    1.71807210e-03,
-    1.41349750e-03,
-    1.06405470e-03,
-    6.90019300e-04,
-    2.91278200e-04,
-    1.00536400e-03,
-    1.98412810e-03,
-    2.39879170e-03,
-    2.47713040e-03,
-    2.38995890e-03,
-    2.11023730e-03,
-    1.58275540e-03,
-    9.59023300e-04,
-    3.65828300e-04,
-    -2.52386000e-05,
-    1.70639510e-03,
-    2.47798200e-03,
-    2.96272640e-03,
-    3.23424450e-03,
-    2.92194380e-03,
-    1.83925430e-03,
-    5.17510800e-04,
-    -2.72294500e-04,
-    -8.42981300e-04,
-    -6.44882600e-04,
-    3.47563010e-03,
-    3.68554070e-03,
-    4.85243520e-03,
-    4.30556650e-03,
-    2.59563830e-03,
-    1.23414300e-04,
-    -1.12148630e-03,
-    -1.16433340e-03,
-    -1.76218150e-03,
-    -5.08449600e-04,
-    1.02089465e-02,
-    9.19876750e-03,
-    7.38832940e-03,
-    8.91347900e-04,
-    -2.02918160e-03,
-    -4.35306900e-04,
-    1.74552680e-03,
-    -3.82299000e-04,
-    -1.89595900e-03,
-    1.44318390e-03,
-    8.39182720e-03,
-    2.10036430e-03,
-    -2.07708990e-03,
-    -7.15986500e-04,
-    -1.22269490e-03,
-    2.85020860e-03,
-    1.86361079e-02,
-    -1.85665600e-04,
-    5.77159200e-04,
-    1.16139361e-02,
-    7.12641800e-03,
-    2.28174230e-03,
-    -4.41730960e-03,
-    1.19527564e-02,
-    2.02136034e-02,
-    1.78591365e-02,
-    1.06707580e-01,
-    3.00444810e-03,
-    1.98001460e-02,
-    1.37005246e-01,
-    2.73846000e-03,
-    7.47556450e-03,
-    1.07964128e-02,
-    1.81864591e-02,
-    -1.19626975e-02,
-    -5.17858661e-02,
-    -2.97147410e-02,
-    -5.84116800e-03,
-    1.62672675e-01,
-    9.02415668e-01,
-]
-
 solution_x_freurone = [
-    12.26912153,
-    -0.83186186,
-    -1.50692279,
-    -1.53467102,
-    -1.53579843,
-    -1.53584421,
-    -1.53584607,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584616,
-    -1.53584616,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584616,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584616,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584616,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584616,
-    -1.53584615,
-    -1.53584616,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584617,
-    -1.53584665,
-    -1.53585846,
-    -1.53614941,
-    -1.54330584,
+    4.98310044308101,
+    4.0010560132142,
+    4.01770428394153,
+    4.01742485251699,
+    4.01742954339276,
+    4.01742946464624,
+    4.01742946596817,
+    4.01742946594598,
+    4.01742946594635,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594635,
+    4.01742946594633,
+    4.01742946594732,
+    4.01742946588807,
+    4.0174294694176,
+    4.01742925916582,
+    4.01744178368682,
+    4.01669559755661,
 ]
 
 
 solution_x_integreq = [
-    -0.0049257,
-    -0.00980164,
-    -0.01462709,
-    -0.01940127,
-    -0.02412341,
-    -0.0287927,
-    -0.03340834,
-    -0.03796949,
-    -0.04247531,
-    -0.04692493,
-    -0.05131748,
-    -0.05565204,
-    -0.0599277,
-    -0.06414352,
-    -0.06829854,
-    -0.07239178,
-    -0.07642224,
-    -0.08038888,
-    -0.08429068,
-    -0.08812655,
-    -0.09189541,
-    -0.09559613,
-    -0.09922759,
-    -0.1027886,
-    -0.10627797,
-    -0.10969449,
-    -0.11303691,
-    -0.11630394,
-    -0.11949428,
-    -0.1226066,
-    -0.12563951,
-    -0.12859164,
-    -0.13146152,
-    -0.13424771,
-    -0.1369487,
-    -0.13956294,
-    -0.14208886,
-    -0.14452484,
-    -0.14686924,
-    -0.14912034,
-    -0.15127642,
-    -0.15333569,
-    -0.15529633,
-    -0.15715646,
-    -0.15891416,
-    -0.16056747,
-    -0.16211435,
-    -0.16355275,
-    -0.16488053,
-    -0.16609551,
-    -0.16719544,
-    -0.16817804,
-    -0.16904092,
-    -0.16978168,
-    -0.17039781,
-    -0.17088676,
-    -0.17124589,
-    -0.17147249,
-    -0.1715638,
-    -0.17151695,
-    -0.171329,
-    -0.17099693,
-    -0.17051763,
-    -0.16988789,
-    -0.16910442,
-    -0.16816384,
-    -0.16706265,
-    -0.16579725,
-    -0.16436394,
-    -0.16275891,
-    -0.16097822,
-    -0.15901783,
-    -0.15687354,
-    -0.15454105,
-    -0.15201592,
-    -0.14929355,
-    -0.14636922,
-    -0.14323804,
-    -0.13989497,
-    -0.13633479,
-    -0.13255212,
-    -0.1285414,
-    -0.12429688,
-    -0.11981262,
-    -0.11508247,
-    -0.11010007,
-    -0.10485884,
-    -0.09935198,
-    -0.09357242,
-    -0.08751287,
-    -0.08116576,
-    -0.07452324,
-    -0.06757719,
-    -0.06031917,
-    -0.05274045,
-    -0.04483194,
-    -0.03658422,
-    -0.02798751,
-    -0.01903165,
-    -0.01008278,
-]
-
-solution_x_msqrta = [
-    8.0e-10,
-    -5.0e-10,
-    -2.0e-10,
-    -1.0e-10,
-    1.0e-10,
-    -5.0e-10,
-    -1.0e-10,
-    -4.0e-10,
-    -2.0e-10,
-    2.0e-10,
-    2.1e-09,
-    -1.0e-09,
-    -7.0e-10,
-    -4.0e-10,
-    7.0e-10,
-    -1.4e-09,
-    -3.0e-10,
-    -8.0e-10,
-    4.0e-10,
-    6.0e-10,
-    2.2e-09,
-    -1.6e-09,
-    8.0e-10,
-    -5.0e-10,
-    -1.2e-09,
-    -5.0e-10,
-    -7.0e-10,
-    -1.7e-09,
-    -2.1e-09,
-    2.0e-10,
-    -1.2e-09,
-    -3.0e-10,
-    1.4e-09,
-    -1.0e-10,
-    -1.7e-09,
-    1.4e-09,
-    1.0e-10,
-    -9.0e-10,
-    -2.1e-09,
-    -5.0e-10,
-    -2.7e-09,
-    6.0e-10,
-    -1.0e-09,
-    2.0e-10,
-    1.2e-09,
-    -4.0e-10,
-    2.1e-09,
-    8.0e-10,
-    6.0e-10,
-    4.0e-10,
-    -2.9e-09,
-    1.0e-09,
-    -4.0e-10,
-    3.0e-10,
-    5.0e-10,
-    6.0e-10,
-    1.5e-09,
-    9.0e-10,
-    4.0e-10,
-    -1.0e-10,
-    2.9e-09,
-    -1.4e-09,
-    5.0e-10,
-    -4.0e-10,
-    -7.0e-10,
-    -7.0e-10,
-    -1.2e-09,
-    -1.4e-09,
-    -1.2e-09,
-    2.0e-10,
-    -1.3e-09,
-    9.0e-10,
-    -4.0e-10,
-    3.0e-10,
-    6.0e-10,
-    2.0e-10,
-    5.0e-10,
-    1.1e-09,
-    1.0e-09,
-    -1.0e-10,
-    2.5e-09,
-    -1.1e-09,
-    1.3e-09,
-    -3.0e-10,
-    -1.6e-09,
-    3.0e-10,
-    -1.6e-09,
-    -1.4e-09,
-    -1.7e-09,
-    -3.0e-10,
-    -3.1e-09,
-    7.0e-10,
-    4.0e-10,
-    3.0e-10,
-    -6.0e-10,
-    1.4e-09,
-    1.3e-09,
-    2.0e-10,
-    -8.0e-10,
-    -5.0e-10,
-]
-
-
-solution_x_msqrtb = [
-    1.2e-09,
-    -3.0e-10,
-    2.0e-10,
-    -4.0e-10,
-    -3.0e-10,
-    6.0e-10,
-    -2.0e-10,
-    -8.0e-10,
-    -6.0e-10,
-    -0.0e00,
-    8.0e-10,
-    -1.6e-09,
-    -1.3e-09,
-    -5.0e-10,
-    -0.0e00,
-    -2.0e-09,
-    3.0e-10,
-    -9.0e-10,
-    -1.0e-10,
-    1.0e-09,
-    2.3e-09,
-    -0.0e00,
-    1.3e-09,
-    -6.0e-10,
-    -1.3e-09,
-    1.1e-09,
-    -1.0e-09,
-    -1.2e-09,
-    -1.9e-09,
-    0.0e00,
-    -1.1e-09,
-    1.9e-09,
-    1.9e-09,
-    7.0e-10,
-    -5.0e-10,
-    1.0e-09,
-    -8.0e-10,
-    1.3e-09,
-    -4.0e-10,
-    -6.0e-10,
-    -3.1e-09,
-    -1.0e-10,
-    -2.2e-09,
-    7.0e-10,
-    2.2e-09,
-    -7.0e-10,
-    1.8e-09,
-    1.3e-09,
-    3.1e-09,
-    -4.0e-10,
-    -1.6e-09,
-    1.7e-09,
-    1.3e-09,
-    8.0e-10,
-    -0.0e00,
-    1.0e-09,
-    -3.0e-10,
-    1.5e-09,
-    3.0e-10,
-    -7.0e-10,
-    4.2e-09,
-    -1.0e-09,
-    5.0e-10,
-    -1.4e-09,
-    -9.0e-10,
-    2.7e-09,
-    -7.0e-10,
-    -2.7e-09,
-    -2.0e-09,
-    -3.0e-10,
-    -8.0e-10,
-    5.0e-10,
-    -4.0e-10,
-    2.0e-10,
-    1.2e-09,
-    2.2e-09,
-    7.0e-10,
-    3.0e-10,
-    1.3e-09,
-    -1.1e-09,
-    2.7e-09,
-    4.0e-10,
-    2.6e-09,
-    -5.0e-10,
-    -2.8e-09,
-    -6.0e-10,
-    -2.2e-09,
-    -9.0e-10,
-    -3.6e-09,
-    8.0e-10,
-    -2.4e-09,
-    3.1e-09,
-    2.9e-09,
-    1.4e-09,
-    -8.0e-10,
-    1.1e-09,
-    -1.1e-09,
-    2.5e-09,
-    -4.0e-10,
-    -9.0e-10,
+    -0.00492569804815453,
+    -0.00980164605906263,
+    -0.0146270940198499,
+    -0.0194012767663716,
+    -0.0241234135986762,
+    -0.0287927078846965,
+    -0.033408346651749,
+    -0.037969500165398,
+    -0.0424753214952294,
+    -0.0469249460670544,
+    -0.051317491201048,
+    -0.0556520556353019,
+    -0.0599277190342542,
+    -0.06414354148143,
+    -0.068298562955908,
+    -0.0723918027918994,
+    -0.076422259120801,
+    -0.080388908295054,
+    -0.0842907042931155,
+    -0.0881265781048134,
+    -0.0918954370963283,
+    -0.0955961643540083,
+    -0.0992276180061908,
+    -0.102788630522165,
+    -0.106278007987373,
+    -0.109694529353899,
+    -0.113036945665269,
+    -0.116303979254518,
+    -0.11949432291444,
+    -0.122606639038908,
+    -0.125639558734052,
+    -0.128591680898084,
+    -0.131461571268438,
+    -0.134247761434901,
+    -0.136948747817272,
+    -0.139562990606087,
+    -0.142088912664811,
+    -0.144524898391885,
+    -0.146869292540878,
+    -0.149120398996946,
+    -0.151276479507694,
+    -0.153335752366458,
+    -0.15529639104589,
+    -0.157156522779665,
+    -0.15891422708999,
+    -0.16056753425848,
+    -0.162114423737849,
+    -0.163552822501718,
+    -0.164880603329724,
+    -0.166095583024931,
+    -0.167195520560423,
+    -0.168178115151761,
+    -0.169041004251832,
+    -0.16978176146441,
+    -0.170397894372567,
+    -0.170886842277846,
+    -0.171245973845891,
+    -0.171472584653989,
+    -0.171563894635716,
+    -0.171517045417624,
+    -0.171329097542604,
+    -0.170997027574264,
+    -0.170517725076324,
+    -0.169887989460693,
+    -0.169104526697525,
+    -0.168163945880136,
+    -0.167062755637273,
+    -0.165797360384754,
+    -0.164364056408018,
+    -0.162759027766641,
+    -0.160978342011285,
+    -0.159017945702989,
+    -0.156873659724079,
+    -0.154541174369305,
+    -0.152016044205087,
+    -0.14929368268399,
+    -0.146369356500728,
+    -0.143238179675104,
+    -0.139895107346345,
+    -0.136334929262284,
+    -0.13255226294573,
+    -0.128541546519198,
+    -0.124297031167916,
+    -0.119812773219639,
+    -0.11508262581836,
+    -0.110100230167413,
+    -0.104859006315751,
+    -0.099352143459373,
+    -0.0935725897278517,
+    -0.0875130414237946,
+    -0.0811659316807461,
+    -0.0745234185025253,
+    -0.067577372144285,
+    -0.0603193617926325,
+    -0.0527406414989671,
+    -0.0448321353167252,
+    -0.0365844215894749,
+    -0.0279877163327132,
+    -0.0190318556477896,
+    -0.00970627710154508,
 ]
 
 solution_x_penalty2 = [
@@ -5798,7 +5310,9 @@ solution_x_watson = [
 ]
 
 
-solution_x_yatpsq_1 = [7.06817436] * 100 + [4011.71977601] * 10 + [-4045.83698215] * 10
+solution_x_yatpsq_1 = (
+    [7.068174358095818] * 100 + [4011.71977601] * 10 + [-4045.836982156094] * 10
+)
 
 solution_x_yatpsq_2 = [0.0500104219] * 100 + [31.74567612] * 10 + [-32.22096803] * 10
 
@@ -5907,209 +5421,106 @@ solution_x_arglble = [
 
 
 solution_x_morebvne = [
-    -0.00480171244711894,
-    -0.009553656441466189,
-    -0.014255063178091082,
-    -0.018905148312847776,
-    -0.02350311156607665,
-    -0.028048136314090373,
-    -0.03253938916802462,
-    -0.03697601953959521,
-    -0.04135715919328434,
-    -0.04568192178445848,
-    -0.04994940238289979,
-    -0.054158676981210775,
-    -0.058308801987528955,
-    -0.06239881370196436,
-    -0.06642772777614718,
-    -0.07039453865524663,
-    -0.07429821900179416,
-    -0.07813771910061508,
-    -0.08191196624414197,
-    -0.0856198640973513,
-    -0.08926029204153081,
-    -0.09283210449604987,
-    -0.09633413021726782,
-    -0.09976517157367622,
-    -0.10312400379632972,
-    -0.10640937420357734,
-    -0.10962000139906009,
-    -0.11275457444189355,
-    -0.11581175198790325,
-    -0.11879016140072804,
-    -0.12168839783155079,
-    -0.12450502326615709,
-    -0.12723856553796054,
-    -0.12988751730556838,
-    -0.13245033499339215,
-    -0.13492543769373558,
-    -0.13731120602871583,
-    -0.13960598097029298,
-    -0.14180806261659795,
-    -0.1439157089226587,
-    -0.14592713438352983,
-    -0.14784050866773057,
-    -0.1496539551987893,
-    -0.15136554968258126,
-    -0.1529733185780274,
-    -0.15447523750859646,
-    -0.15586922961191965,
-    -0.15715316382468714,
-    -0.15832485309984537,
-    -0.1593820525529578,
-    -0.16032245753442315,
-    -0.1611437016240685,
-    -0.16184335454444554,
-    -0.16241891998896002,
-    -0.16286783336074998,
-    -0.16318745941800578,
-    -0.16337508982118337,
-    -0.16342794057730933,
-    -0.1633431493763049,
-    -0.16311777281396858,
-    -0.16274878349595126,
-    -0.16223306701673054,
-    -0.1615674188072447,
-    -0.16074854084447576,
-    -0.15977303821587704,
-    -0.15863741553111918,
-    -0.15733807317317933,
-    -0.15587130338031904,
-    -0.15423328614998352,
-    -0.15242008495510762,
-    -0.15042764226272823,
-    -0.14825177484417715,
-    -0.145888168865457,
-    -0.14333237474568616,
-    -0.14057980177072898,
-    -0.13762571244830293,
-    -0.13446521658997057,
-    -0.13109326510447508,
-    -0.12750464348585883,
-    -0.12369396497871003,
-    -0.11965566340170586,
-    -0.11538398560935402,
-    -0.11087298357047293,
-    -0.10611650604048345,
-    -0.1011081898030038,
-    -0.09584145045453528,
-    -0.09030947270418657,
-    -0.08450520015839938,
-    -0.07842132455849246,
-    -0.07205027443652223,
-    -0.06538420315244962,
-    -0.058414976272886505,
-    -0.05113415824875308,
-    -0.04353299834598826,
-    -0.03560241577999431,
-    -0.027332984000740478,
-    -0.018714914071368417,
-    -0.009738037078703543,
-    -0.00039178550924665913,
-    0.009334826481040273,
-]
-
-solution_x_oscigrne = [
-    -0.999903551150572,
-    1.000114247321587,
-    0.9998642692032601,
-    1.0001606899137698,
-    0.9998089690015318,
-    1.00022598434592,
-    0.999731099815014,
-    1.0003177559633685,
-    0.9996214137443762,
-    1.000446688078944,
-    0.9994668378325214,
-    1.0006277224039304,
-    0.999248858409288,
-    1.000881705203141,
-    0.9989411926230166,
-    1.0012376192059906,
-    0.998506407461758,
-    1.0017355588402022,
-    0.9978909678746266,
-    1.0024305943941474,
-    0.9970179188459485,
-    1.0033975851656824,
-    0.9957759910544586,
-    1.0047367560724156,
-    0.9940033482196368,
-    1.0065792892561265,
-    0.991463576275275,
-    1.0090910440981682,
-    0.9878113950447263,
-    1.0124704597271386,
-    0.9825476906558169,
-    1.016933474160337,
-    0.97497223558056,
-    1.0226745117037057,
-    0.9641665140655163,
-    1.0297915464178238,
-    0.949087499582646,
-    1.0381739331985491,
-    0.9289092394703534,
-    1.0473881814350956,
-    0.9037032879438561,
-    1.0566576332592028,
-    0.8751912025461293,
-    1.0650493325263044,
-    0.8467346025073008,
-    1.071836505625808,
-    0.8219637719978666,
-    1.0767742560792348,
-    0.8030052123113574,
-    1.0800668731949534,
-    0.7899438210393462,
-    1.0821271313195384,
-    0.781606186399683,
-    1.0833627968298138,
-    0.7765461227304188,
-    1.0840845613674477,
-    0.7735701654509769,
-    1.0844995317623756,
-    0.7718524469999704,
-    1.0847359223290596,
-    0.7708717537908896,
-    1.084869871714956,
-    0.7703153481248035,
-    1.0849455446733298,
-    0.770000790359205,
-    1.084988222260974,
-    0.7698233176390366,
-    1.0850122686562047,
-    0.7697233024137095,
-    1.0850258120070317,
-    0.7696669756983013,
-    1.0850334441314584,
-    0.7696352680150108,
-    1.0850377667549869,
-    0.7696174327289053,
-    1.0850402906360344,
-    0.769607435938671,
-    1.0850420199210213,
-    0.7696019492096186,
-    1.0850440403901882,
-    0.7695993333871978,
-    1.085048727912368,
-    0.7695994609478275,
-    1.0850634025349974,
-    0.769604955537232,
-    1.0851124682328854,
-    0.7696264320469576,
-    1.0852784437585632,
-    0.7697008512420949,
-    1.0858411700848751,
-    0.7699541437010324,
-    1.0877518530579322,
-    0.7708145141755096,
-    1.0942649130343773,
-    0.7737450447320231,
-    1.1167550385396223,
-    0.7838340360674543,
-    1.197692695917145,
-    0.8197587877734469,
-    0.34400894026358253,
+    -0.00492569804815446,
+    -0.0098016460590625,
+    -0.0146270940198497,
+    -0.0194012767663714,
+    -0.0241234135986759,
+    -0.0287927078846962,
+    -0.0334083466517486,
+    -0.0379695001653975,
+    -0.0424753214952289,
+    -0.0469249460670538,
+    -0.0513174912010473,
+    -0.0556520556353012,
+    -0.0599277190342534,
+    -0.0641435414814291,
+    -0.068298562955907,
+    -0.0723918027918985,
+    -0.0764222591207999,
+    -0.0803889082950529,
+    -0.0842907042931143,
+    -0.0881265781048122,
+    -0.091895437096327,
+    -0.095596164354007,
+    -0.0992276180061894,
+    -0.102788630522164,
+    -0.106278007987371,
+    -0.109694529353897,
+    -0.113036945665268,
+    -0.116303979254516,
+    -0.119494322914438,
+    -0.122606639038906,
+    -0.125639558734051,
+    -0.128591680898082,
+    -0.131461571268436,
+    -0.134247761434899,
+    -0.13694874781727,
+    -0.139562990606085,
+    -0.142088912664809,
+    -0.144524898391883,
+    -0.146869292540876,
+    -0.149120398996944,
+    -0.151276479507692,
+    -0.153335752366456,
+    -0.155296391045888,
+    -0.157156522779662,
+    -0.158914227089988,
+    -0.160567534258478,
+    -0.162114423737847,
+    -0.163552822501716,
+    -0.164880603329722,
+    -0.166095583024929,
+    -0.167195520560421,
+    -0.168178115151759,
+    -0.16904100425183,
+    -0.169781761464408,
+    -0.170397894372565,
+    -0.170886842277844,
+    -0.171245973845889,
+    -0.171472584653987,
+    -0.171563894635714,
+    -0.171517045417622,
+    -0.171329097542602,
+    -0.170997027574262,
+    -0.170517725076322,
+    -0.169887989460691,
+    -0.169104526697523,
+    -0.168163945880134,
+    -0.167062755637272,
+    -0.165797360384752,
+    -0.164364056408016,
+    -0.16275902776664,
+    -0.160978342011284,
+    -0.159017945702987,
+    -0.156873659724077,
+    -0.154541174369303,
+    -0.152016044205085,
+    -0.149293682683988,
+    -0.146369356500727,
+    -0.143238179675102,
+    -0.139895107346344,
+    -0.136334929262283,
+    -0.132552262945729,
+    -0.128541546519197,
+    -0.124297031167915,
+    -0.119812773219638,
+    -0.115082625818359,
+    -0.110100230167412,
+    -0.10485900631575,
+    -0.0993521434593723,
+    -0.0935725897278511,
+    -0.0875130414237941,
+    -0.0811659316807456,
+    -0.0745234185025249,
+    -0.0675773721442846,
+    -0.0603193617926322,
+    -0.0527406414989667,
+    -0.0448321353167249,
+    -0.0365844215894746,
+    -0.027987716332713,
+    -0.0190318556477895,
+    -0.00970627710154501,
 ]
 
 solution_x_spmsqrt = [
@@ -6404,320 +5815,206 @@ solution_x_qr3dbd = [
 ]
 
 
-solution_x_eigenb = [
-    2.1880343004416827,
-    2.433369037415534,
-    2.4128467655642227,
-    2.4143168471412966,
-    2.4142066676219205,
-    2.414206682597956,
-    2.4143168514760567,
-    2.4128467763690584,
-    2.433369040912926,
-    2.1880343004587717,
-    0.963618832502572,
-    -0.19358332415060756,
-    -0.020571030789440843,
-    -0.0042978748491313435,
-    -0.0011189543814576976,
-    -0.0003256602342870186,
-    -0.00010143977363046447,
-    -3.309302901033653e-05,
-    -1.1092507161708885e-05,
-    -4.10236648587512e-06,
-    -9.758954956834986e-05,
-    0.9208420627147608,
-    -0.19113674746578155,
-    -0.019750356974082468,
-    -0.004087291838641473,
-    -0.0010576174015411869,
-    -0.00030654777315460436,
-    -9.524470464093356e-05,
-    -3.082138926676854e-05,
-    -1.1092450516891782e-05,
-    -2.1507171255294457e-05,
-    3.236210199985498e-05,
-    0.9240994322190695,
-    -0.19135572211934757,
-    -0.019818514674832036,
-    -0.004104765871306482,
-    -0.0010626629889412406,
-    -0.0003082323428087962,
-    -9.524506106163913e-05,
-    -3.30929923080829e-05,
-    -5.86920342958478e-06,
-    8.343154992559033e-06,
-    -1.7090950629164782e-06,
-    0.9238630466026214,
-    -0.19134060715511186,
-    -0.019813760575551793,
-    -0.004103453696629484,
-    -0.0010626616637818649,
-    -0.0003065476688168684,
-    -0.0001014390007803748,
-    -1.7629336348662287e-06,
-    2.414698832828228e-06,
-    -4.1012794468935585e-07,
-    1.7073395190219743e-07,
-    0.9238806428059877,
-    -0.19134186729883576,
-    -0.019813762593004474,
-    -0.004104766449316578,
-    -0.001057618179089577,
-    -0.00032566103285368623,
-    -5.617848676115081e-07,
-    7.498487330424776e-07,
-    -1.1366246620226694e-07,
-    4.233248357697225e-08,
-    -1.8184553525805125e-08,
-    0.9238806405230912,
-    -0.19134060742073378,
-    -0.019818514337183922,
-    -0.004087292358165013,
-    -0.001118954298914211,
-    -1.8565094044360727e-07,
-    2.461558460853512e-07,
-    -2.9698560165568933e-08,
-    2.5691549193155624e-08,
-    4.188439547971367e-08,
-    1.7091126942261566e-07,
-    0.9238630462038411,
-    -0.19135572096178424,
-    -0.019750357283584624,
-    -0.004297874115889032,
-    -6.452367583021426e-08,
-    7.874956290802419e-08,
-    -2.175478191008932e-08,
-    -2.9611984365300305e-08,
-    -1.125976562800656e-07,
-    -4.101727958716196e-07,
-    -1.7068431405865914e-06,
-    0.9240994307748498,
-    -0.19113674668992328,
-    -0.020571030343105964,
-    -1.2720088883591045e-08,
-    5.7045828447717434e-08,
-    7.924431455583827e-08,
-    2.4584027025267894e-07,
-    7.494896735776724e-07,
-    2.41326518080458e-06,
-    8.34418638100877e-06,
-    3.236121345356557e-05,
-    0.9208420621116469,
-    -0.19358332383274754,
-    -9.410619198170363e-09,
-    -1.324699653531768e-08,
-    -6.476508265084364e-08,
-    -1.8558263456164044e-07,
-    -5.618026820278632e-07,
-    -1.7630007182357942e-06,
-    -5.868582984643352e-06,
-    -2.1506490807524302e-05,
-    -9.758904294524118e-05,
-    0.9636188326077207,
-]
-
-
 solution_x_luksan12 = [
-    -2.6260067987163516,
-    6.896065319147662,
-    1.527892692614362,
-    1.5497440503992346,
-    2.2933547979396463,
-    1.6306208450523716,
-    1.5819176730889628,
-    2.32812470715209,
-    1.6291935486837537,
-    1.5831335363873629,
-    2.3316182375355337,
-    1.6290901468343557,
-    1.5831778731783577,
-    2.331746894500055,
-    1.6290866339965575,
-    1.5831791924745884,
-    2.3317508225088055,
-    1.6290863289641941,
-    1.5831794312419505,
-    2.3317513366797806,
-    1.6290862573533014,
-    1.5831793883878833,
-    2.3317513422592953,
-    1.629086261632123,
-    1.5831793726762426,
-    2.3317512664646154,
-    1.6290862864991247,
-    1.5831794068996972,
-    2.331751192772075,
-    1.629086292750654,
-    1.5831793960520542,
-    2.331751254872966,
-    1.6290863143562366,
-    1.5831794727104964,
-    2.331751220286205,
-    1.6290863278083665,
-    1.5831794601591884,
-    2.3317513895695736,
-    1.6290862215089341,
-    1.583179580563746,
-    2.3317517718530487,
-    1.629086273471926,
-    1.5831794517394973,
-    2.3317514742466026,
-    1.629086326246853,
-    1.5831793647918584,
-    2.3317510961040324,
-    1.6290862893642488,
-    1.583179357650647,
-    2.3317509213902934,
-    1.629086379389047,
-    1.5831793466774813,
-    2.331751016773598,
-    1.6290862487394557,
-    1.5831795060981861,
-    2.331751350596469,
-    1.629086344775534,
-    1.583179237092884,
-    2.331750704884059,
-    1.6290861760511046,
-    1.583180031048655,
-    2.3317524781223806,
-    1.6290862227638085,
-    1.583179320520067,
-    2.3317511883963484,
-    1.62908615550431,
-    1.5831794393651841,
-    2.33175167156419,
-    1.6290861496589093,
-    1.583179491480598,
-    2.3317514438297446,
-    1.6290867286777644,
-    1.5831787218028068,
-    2.331749775035503,
-    1.629086341296889,
-    1.5831793785655173,
-    2.331751379257171,
-    1.6290862955034657,
-    1.5831794896813611,
-    2.331751501905547,
-    1.6290857775369425,
-    1.583179220493569,
-    2.331751008922027,
-    1.6290872482674832,
-    1.5831776309272405,
-    2.331747114910226,
-    1.6291104318632341,
-    1.5831327312118264,
-    2.3316489547138564,
-    1.629748307506696,
-    1.5818970811223332,
-    2.3289347056739356,
-    1.6468612471308757,
-    1.5492871064990756,
-    2.2555720960782186,
-    -1.2840500262457888,
-    2.551876632332705,
-    0.9810837136085581,
+    -2.62600588030018,
+    6.89606094238629,
+    1.52789231561081,
+    1.54974411355406,
+    2.29335517877171,
+    1.63062088754005,
+    1.58191762855584,
+    2.32812447309556,
+    1.62919356225225,
+    1.58313350580239,
+    2.33161810535617,
+    1.62909020903071,
+    1.58317776222877,
+    2.33174650852734,
+    1.62908641951488,
+    1.58317937082997,
+    2.33175117738131,
+    1.62908628173727,
+    1.58317942929526,
+    2.3317513470751,
+    1.62908627672963,
+    1.58317943142021,
+    2.33175135324269,
+    1.62908627654763,
+    1.58317943149744,
+    2.33175135346685,
+    1.62908627654101,
+    1.58317943150024,
+    2.331751353475,
+    1.62908627654077,
+    1.58317943150035,
+    2.33175135347529,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654077,
+    1.58317943150035,
+    2.33175135347529,
+    1.62908627654082,
+    1.58317943150024,
+    2.33175135347507,
+    1.62908627654227,
+    1.58317943149743,
+    2.33175135346889,
+    1.62908627658224,
+    1.58317943141996,
+    2.33175135329891,
+    1.62908627768192,
+    1.58317942928863,
+    2.33175134862206,
+    1.62908630793828,
+    1.5831793706476,
+    2.33175121994399,
+    1.62908714040563,
+    1.58317775721128,
+    2.33174767951981,
+    1.62911004393137,
+    1.58313336799947,
+    2.33165027109933,
+    1.62973956686407,
+    1.58191402858827,
+    2.32897189280367,
+    1.64659520353852,
+    1.54978654721492,
+    2.25645456970739,
+    1.29110001054887,
+    2.52659479410458,
+    0.955798639971199,
 ]
 
 solution_x_luksan13 = [
-    1.3086052241942845,
-    1.6216137111993358,
-    2.2886144747619968,
-    1.34232518154836,
-    1.6619515759503343,
-    2.3751337553163605,
-    1.343855296385397,
-    1.6630483896975998,
-    2.377485954810846,
-    1.3438990216611229,
-    1.6630791019372382,
-    2.3775518416632186,
-    1.3439002468996393,
-    1.6630799506592178,
-    2.3775536420160925,
-    1.3439002707105718,
-    1.6630799637087308,
-    2.377553663793456,
-    1.343900274442869,
-    1.6630799703922405,
-    2.377553677510941,
-    1.343900273735809,
-    1.663079968764641,
-    2.3775536820493994,
-    1.3439002754790357,
-    1.6630799760584611,
-    2.3775537070702106,
-    1.3439002833097773,
-    1.6630799799354958,
-    2.377553710130499,
-    1.343900279016161,
-    1.6630799791188497,
-    2.377553709151317,
-    1.3439002771699002,
-    1.6630799775994893,
-    2.3775537046342916,
-    1.3439002881835356,
-    1.6630799956367304,
-    2.377553757775651,
-    1.3439002886986675,
-    1.663079991183404,
-    2.377553741510781,
-    1.3439002855650906,
-    1.6630799931177906,
-    2.3775537587908215,
-    1.3439002747672082,
-    1.6630799713724573,
-    2.377553681610918,
-    1.3439002854677142,
-    1.6630799870142512,
-    2.377553735404843,
-    1.3439002800895123,
-    1.6630799851565248,
-    2.3775537353686165,
-    1.3439002784725658,
-    1.663079982758718,
-    2.377553724300102,
-    1.3439002839408525,
-    1.663079984436528,
-    2.377553726731763,
-    1.3439002742018746,
-    1.6630799686940994,
-    2.377553673295027,
-    1.343900285055898,
-    1.663079986851812,
-    2.3775537287002404,
-    1.3439002797888209,
-    1.6630799728327539,
-    2.377553682977633,
-    1.3439002761687657,
-    1.6630799673959926,
-    2.3775536708099745,
-    1.3439002798986437,
-    1.6630799763732456,
-    2.3775537001976423,
-    1.3439002780805065,
-    1.6630799801142993,
-    2.3775537125819097,
-    1.3439002916123894,
-    1.6630800028052062,
-    2.3775537813761924,
-    1.3439003043419797,
-    1.6630800585945529,
-    2.3775539515552806,
-    1.3439012394354732,
-    1.6630827445655045,
-    2.3775621184439015,
-    1.3439344570959444,
-    1.6631783889211809,
-    2.37785290158486,
-    1.3451213454947373,
-    1.666597519847485,
-    2.38828410134482,
-    1.3886122940189465,
-    1.7939836213544151,
-    2.885811280705054,
-    4.723092522164855,
-    5.389923139518635,
+    1.31968506952352,
+    1.60244842191859,
+    2.24803309455039,
+    1.35118471931914,
+    1.64070016332401,
+    2.32999069360185,
+    1.35253158499729,
+    1.64175331166881,
+    2.33224825074161,
+    1.35257268920744,
+    1.64178953748319,
+    2.33232594136238,
+    1.35257408172471,
+    1.64179071499387,
+    2.3323284663288,
+    1.35257412724014,
+    1.64179075401732,
+    2.33232855001172,
+    1.35257412874574,
+    1.64179075530219,
+    2.33232855276698,
+    1.35257412879535,
+    1.64179075534458,
+    2.3323285528579,
+    1.35257412879698,
+    1.64179075534598,
+    2.33232855286089,
+    1.35257412879704,
+    1.64179075534603,
+    2.33232855286099,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.33232855286101,
+    1.35257412879713,
+    1.64179075534619,
+    2.33232855286152,
+    1.35257412879973,
+    1.64179075535086,
+    2.33232855287691,
+    1.35257412887861,
+    1.64179075549276,
+    2.33232855334411,
+    1.35257413127316,
+    1.64179075978585,
+    2.33232856747184,
+    1.35257420361678,
+    1.6417908908239,
+    2.33232899932712,
+    1.35257642102133,
+    1.64179478622869,
+    2.33234178043493,
+    1.35264151080048,
+    1.64191993892496,
+    2.33275766452761,
+    1.35481107564916,
+    1.64508328119494,
+    2.34283668302078,
+    1.40415688474412,
+    1.80553016408824,
+    2.9288784385369,
+    4.85524399713319,
+    5.91486598986847,
 ]
 
 solution_x_luksan14 = [
@@ -7132,345 +6429,551 @@ solution_x_luksan17 = [
 ]
 
 solution_x_luksan21 = [
-    -6.072657993990953,
-    -11.151678306331249,
-    -15.281680185264895,
-    -18.553572785910436,
-    -21.08878192552139,
-    -23.018420220928494,
-    -24.46705052798465,
-    -25.543512880064885,
-    -26.337637149910563,
-    -26.920674289315414,
-    -27.347575624380077,
-    -27.65988732407303,
-    -27.88857759276986,
-    -28.05649817926434,
-    -28.18038720009252,
-    -28.272439283160423,
-    -28.341505869674798,
-    -28.39399571405599,
-    -28.434542523545463,
-    -28.466491445203996,
-    -28.492253969229775,
-    -28.51356599746666,
-    -28.53167622506297,
-    -28.54748213206502,
-    -28.561629796383773,
-    -28.574583635599762,
-    -28.58667947877867,
-    -28.59815838663125,
-    -28.609194634285124,
-    -28.61991238997938,
-    -28.630402327046635,
-    -28.640728722950577,
-    -28.650938105649047,
-    -28.661061977374047,
-    -28.671123050731868,
-    -28.68113826085573,
-    -28.69112022311497,
-    -28.701078262087883,
-    -28.71101815506324,
-    -28.72094477397387,
-    -28.730862903992644,
-    -28.740776507637953,
-    -28.75068864243215,
-    -28.760599670061964,
-    -28.77051000987731,
-    -28.780418360465934,
-    -28.790323772732222,
-    -28.80022409430249,
-    -28.810119012418326,
-    -28.82001016509087,
-    -28.829900708980315,
-    -28.839793590776342,
-    -28.849689118959287,
-    -28.859586440413942,
-    -28.86948336412596,
-    -28.879378174667828,
-    -28.88926990461213,
-    -28.8991581591508,
-    -28.909043599093003,
-    -28.918925344790882,
-    -28.92880159055073,
-    -28.938669244304233,
-    -28.94852535832674,
-    -28.95836634260835,
-    -28.96818485329044,
-    -28.97796943084888,
-    -28.98770372929353,
-    -28.997369201223027,
-    -29.006941800115108,
-    -29.016389375603524,
-    -29.025665682937056,
-    -29.03470507627482,
-    -29.04341491397447,
-    -29.051663075623473,
-    -29.059265584091445,
-    -29.065967527124695,
-    -29.07141754001239,
-    -29.07512741421742,
-    -29.07641564980266,
-    -29.074334399240477,
-    -29.067568644255143,
-    -29.054295689963208,
-    -29.0319862391214,
-    -28.997130480357225,
-    -28.944864342494807,
-    -28.86845848063996,
-    -28.758620076438536,
-    -28.602552441434927,
-    -28.38270523359173,
-    -28.075144666563702,
-    -27.647479062397462,
-    -27.056331868057303,
-    -26.24447489795629,
-    -25.137976027248023,
-    -23.64410279764132,
-    -21.651318090974016,
-    -19.03331370504794,
-    -15.65922569153753,
-    -11.41085934966044,
-    -6.2035977373817195,
+    -6.07264927045648,
+    -11.151658967748,
+    -15.2816480286667,
+    -18.5535263990642,
+    -21.0887209355006,
+    -23.018345013939,
+    -24.4669618745188,
+    -25.5434118989629,
+    -26.3375248705411,
+    -26.9205518476526,
+    -27.3474453805929,
+    -27.6597520894878,
+    -27.8884399915235,
+    -28.0563586335036,
+    -28.1802450874537,
+    -28.2722952317012,
+    -28.341362636648,
+    -28.3938572492308,
+    -28.4344108748768,
+    -28.4663657907885,
+    -28.4921313515462,
+    -28.5134431468817,
+    -28.5315507715887,
+    -28.5473535785821,
+    -28.5614986735129,
+    -28.5744515748455,
+    -28.5865471236451,
+    -28.5980261426164,
+    -28.6090618226899,
+    -28.6197787100824,
+    -28.6302663659766,
+    -28.6405891920813,
+    -28.6507934974918,
+    -28.6609125810026,
+    -28.6709703859692,
+    -28.6809841285264,
+    -28.6909661874795,
+    -28.7009254632346,
+    -28.7108683549034,
+    -28.7207994628254,
+    -28.7307220936208,
+    -28.7406386232152,
+    -28.750550757687,
+    -28.7604597205766,
+    -28.7703663872167,
+    -28.7802713808352,
+    -28.7901751409791,
+    -28.8000779717719,
+    -28.8099800753037,
+    -28.8198815738185,
+    -28.8297825231354,
+    -28.8396829187769,
+    -28.8495826954774,
+    -28.8594817200177,
+    -28.8693797765987,
+    -28.8792765431492,
+    -28.8891715559651,
+    -28.8990641588003,
+    -28.9089534308168,
+    -28.9188380854871,
+    -28.9287163293475,
+    -28.9385856650961,
+    -28.9484426174193,
+    -28.9582823514476,
+    -28.9680981419553,
+    -28.9778806350388,
+    -28.9876168212292,
+    -28.9972886073362,
+    -29.0068708302935,
+    -29.0163284950829,
+    -29.0256129337506,
+    -29.0346564643211,
+    -29.0433649641943,
+    -29.0516075445573,
+    -29.0592021958414,
+    -29.065895835345,
+    -29.071336580196,
+    -29.0750352280678,
+    -29.0763117679713,
+    -29.0742211477521,
+    -29.0674503399078,
+    -29.0541757743559,
+    -29.0318661987265,
+    -28.997010695439,
+    -28.9447446348158,
+    -28.8683375619645,
+    -28.7584964746692,
+    -28.6024264247551,
+    -28.3825801459364,
+    -28.0750247115053,
+    -27.6473666667854,
+    -27.056227233138,
+    -26.2443786795287,
+    -25.1378889399711,
+    -23.6440249685037,
+    -21.6512471899928,
+    -19.0332487825259,
+    -15.6591693241037,
+    -11.4108173635088,
+    -6.2035754432572,
 ]
 
 
 solution_x_luksan22 = [
-    0.960000892597201,
-    0.9188402401000288,
-    0.8346999741225976,
-    0.6824138623323005,
-    0.44429684165068956,
-    0.16679643843737746,
-    -0.023004295169824662,
-    0.015327433907712216,
-    -0.009931088912543472,
-    0.006684223516831371,
-    -0.004411575260245885,
-    0.0029571424982889867,
-    -0.001966221180203038,
-    0.001316579307305194,
-    -0.0008787716047566526,
-    0.0005864520202429219,
-    -0.00039319743428295955,
-    0.000262756179445633,
-    -0.0001760817809970661,
-    0.00011752859355313591,
-    -7.938290213698181e-05,
-    5.4582276287576205e-05,
-    -3.676956244840184e-05,
-    2.2892784894905886e-05,
-    -1.4844959572369287e-05,
-    8.978467841981641e-06,
-    -7.419590428825042e-06,
-    5.0134136153247085e-06,
-    -4.8296331309899045e-06,
-    4.4148810133672814e-06,
-    -5.451937781671956e-06,
-    5.28902886393822e-06,
-    -5.486579973708986e-06,
-    4.589797533333856e-06,
-    -3.686156736885388e-06,
-    1.3813327052080713e-06,
-    -2.875286216624316e-07,
-    -1.966618190117126e-07,
-    -5.984127105225435e-08,
-    -7.936593253722943e-07,
-    2.1703743349261694e-07,
-    -8.894851154156264e-07,
-    3.573122556113253e-07,
-    8.966129390508038e-08,
-    -1.3677877479650928e-06,
-    6.43379960693636e-07,
-    -6.357331910140075e-07,
-    -1.7198971213860295e-07,
-    7.720236116499906e-07,
-    -1.5538185090359862e-06,
-    8.378707374504217e-07,
-    -2.73224811890867e-07,
-    1.0658698182255397e-07,
-    -7.054426255706567e-07,
-    5.652296338005435e-08,
-    2.3167064968509738e-07,
-    -7.1526763080569e-07,
-    1.1597873712533682e-08,
-    -2.863395818025362e-07,
-    -8.633020826805924e-07,
-    4.2697411766659695e-07,
-    -1.1541837705801389e-06,
-    4.7551953352402166e-07,
-    3.5199581610952056e-07,
-    -2.5742042022428385e-06,
-    2.499335480925905e-06,
-    -4.079663388392796e-06,
-    3.723178696281719e-06,
-    -2.919751243874922e-06,
-    1.4829783071179273e-06,
-    -1.1191190311723908e-06,
-    5.588506976522976e-07,
-    -4.825768343696162e-07,
-    9.863313432267673e-07,
-    -1.3577296762331155e-06,
-    1.0976659429101464e-06,
-    -1.3266509165639996e-06,
-    8.804177825565544e-07,
-    -1.59655791383051e-06,
-    2.2532672723180185e-07,
-    -1.5600238860251166e-06,
-    1.7351280778268136e-06,
-    -1.618517725020847e-06,
-    1.287719767348254e-06,
-    -1.2077855625401572e-06,
-    -1.226034002734674e-06,
-    1.2900045894163097e-06,
-    -1.883605391514802e-06,
-    -1.279989121101194e-06,
-    1.7054561610327153e-06,
-    -4.501630088393006e-06,
-    3.38756209930697e-06,
-    -5.221884694101911e-06,
-    6.8241273128299335e-06,
-    -7.215782067624106e-06,
-    4.201540035034105e-06,
-    -3.7683204911021953e-06,
-    2.681881990832518e-07,
-    7.907138005741486e-07,
-    3.0687261099791043,
+    -0.97154387675137,
+    0.953024165946196,
+    0.908229797626223,
+    0.817114422644314,
+    0.653812838412584,
+    0.405982846069766,
+    0.133821755632306,
+    -0.0337511141278598,
+    0.0225997564167346,
+    -0.0143512698185003,
+    0.00968711857228796,
+    -0.00635565546794477,
+    0.00426693547342202,
+    -0.00282700991691245,
+    0.00189116468099439,
+    -0.00125750581638141,
+    0.000839674690355434,
+    -0.00055915467882348,
+    0.000373038942861695,
+    -0.000248570010189547,
+    0.000165766947383764,
+    -0.000110487209756852,
+    7.36687677799925e-05,
+    -4.91077652184875e-05,
+    3.27406129106647e-05,
+    -2.18261386826822e-05,
+    1.45511747831737e-05,
+    -9.70059827225496e-06,
+    6.4671476471731e-06,
+    -4.31139524588254e-06,
+    2.87427972324324e-06,
+    -1.91617926923906e-06,
+    1.2774560514963e-06,
+    -8.51635942949578e-07,
+    5.67757928470575e-07,
+    -3.78505004227248e-07,
+    2.52336794557197e-07,
+    -1.68224474116173e-07,
+    1.12149674116577e-07,
+    -7.47664384306263e-08,
+    4.98442971672555e-08,
+    -3.32295292758692e-08,
+    2.21530204812326e-08,
+    -1.47686798923846e-08,
+    9.84578678534068e-09,
+    -6.56385777226454e-09,
+    4.37590521912325e-09,
+    -2.91727012936541e-09,
+    1.94484676034019e-09,
+    -1.29656450359144e-09,
+    8.64376337195305e-10,
+    -5.76250890811312e-10,
+    3.84167260830803e-10,
+    -2.56111507091711e-10,
+    1.70741004785085e-10,
+    -1.13827336497948e-10,
+    7.58848910099494e-11,
+    -5.05899273349429e-11,
+    3.37266182255322e-11,
+    -2.24844121493634e-11,
+    1.49896081000179e-11,
+    -9.99307206648295e-12,
+    6.66204804440923e-12,
+    -4.44136536290043e-12,
+    2.96091024195008e-12,
+    -1.97394016129106e-12,
+    1.31596010752865e-12,
+    -8.77306738347639e-13,
+    5.84871158894119e-13,
+    -3.89914105921607e-13,
+    2.59942737269918e-13,
+    -1.73295158162941e-13,
+    1.15530105416556e-13,
+    -7.70200702395398e-14,
+    5.13467134357973e-14,
+    -3.42311422046743e-14,
+    2.28207613409993e-14,
+    -1.52138407008207e-14,
+    1.01425601774453e-14,
+    -6.76170635030985e-15,
+    4.50780358155907e-15,
+    -3.00520140973443e-15,
+    2.00346613953204e-15,
+    -1.33564189258483e-15,
+    8.90424627735021e-16,
+    -5.93611467507651e-16,
+    3.95733551864851e-16,
+    -2.638112281995e-16,
+    1.75857442567382e-16,
+    -1.17213230696482e-16,
+    7.81045572749886e-17,
+    -5.2013310065988e-17,
+    3.4590947867982e-17,
+    -2.29337436479707e-17,
+    1.5098830035953e-17,
+    -9.78038809659312e-18,
+    6.09201083999813e-18,
+    -3.41896872340242e-18,
+    1.31575472737356e-18,
+    -1.79421099187306e-19,
 ]
 
 
 solution_x_hydcar20 = [
-    2.6759127057952494e-07,
-    0.0020075973345538593,
-    0.9979921350741772,
-    1.1074382518158015e-06,
-    0.003926319294260064,
-    0.9960725732674882,
-    4.473878508666662e-06,
-    0.007432799593801248,
-    0.9925627265276902,
-    1.791855353550396e-05,
-    0.013805819144958344,
-    0.9861762623015062,
-    7.125759668355649e-05,
-    0.025273323829558065,
-    0.9746554185737586,
-    0.0002803534439901862,
-    0.04553620774789967,
-    0.9541834388081104,
-    0.001082782951168712,
-    0.08018717893154169,
-    0.9187300381172898,
-    0.0040498954829321235,
-    0.13606692468745604,
-    0.859883179829612,
-    0.014346338806928278,
-    0.21713770052872539,
-    0.7685159606643465,
-    0.04646668013286012,
-    0.31340489138177297,
-    0.640128428485367,
-    0.05166573387892863,
-    0.42190983200015447,
-    0.526424434120917,
-    0.05782376960889372,
-    0.5508311256800345,
-    0.39134510471107226,
-    0.0640697514942442,
-    0.6757845188863061,
-    0.26014572961945,
-    0.07002653957502589,
-    0.7737845233677303,
-    0.15618893705724401,
-    0.07687228280882921,
-    0.836427017007432,
-    0.08670070018373897,
-    0.08838584185008973,
-    0.8661393596329539,
-    0.04547479851695662,
-    0.11319983773418042,
-    0.8640793740698467,
-    0.022720788195972993,
-    0.16949917403437423,
-    0.8198575022045703,
-    0.010643323761055593,
-    0.2889793132934084,
-    0.7066247193552677,
-    0.004395967351324038,
-    0.4999998216058201,
-    0.4986616017769641,
-    0.0013385766172157153,
-    138.21584043438,
-    138.13772749931923,
-    137.99511335767673,
-    137.73620245773773,
-    137.27057972483576,
-    136.44580451915726,
-    135.01759125081972,
-    132.61817941469988,
-    128.72481163454674,
-    122.65561152670969,
-    119.34453517365907,
-    115.7706674624033,
-    112.60284049804272,
-    110.23710719573587,
-    108.6126130079421,
-    107.35503374607997,
-    105.88999629459819,
-    103.3849389558914,
-    98.83590533616024,
-    92.07928040428027,
-    290.69252437645963,
-    290.65561780338373,
-    290.59025193849226,
-    290.4776378323827,
-    290.2922675253222,
-    290.0081841660331,
-    289.615549643397,
-    289.14599494303985,
-    288.7724567817456,
-    277.8716922412405,
-    280.6638306878377,
-    284.24018735028017,
-    287.7729960147694,
-    290.52761603695006,
-    292.2929262974615,
-    293.2381872872007,
-    293.71591921265576,
-    294.59496871170194,
-    298.03881543410006,
+    2.52926401662351e-07,
+    0.00194815770672846,
+    0.998051589366869,
+    1.04680162538054e-06,
+    0.00381028548919729,
+    0.996188667709177,
+    4.22935490089801e-06,
+    0.00721394296679494,
+    0.992781827678304,
+    1.69425394082134e-05,
+    0.0134021776863456,
+    0.986580879774246,
+    6.74007647452423e-05,
+    0.0245442056318194,
+    0.975388393603435,
+    0.00026535375554484,
+    0.0442546784386988,
+    0.955479967805756,
+    0.00102604135110804,
+    0.0780309465818651,
+    0.920943012067027,
+    0.00384529607440168,
+    0.132701094172054,
+    0.863453609753544,
+    0.0136661368101423,
+    0.212538943057044,
+    0.773794920132813,
+    0.0444912703502764,
+    0.30852814742411,
+    0.646980582225614,
+    0.0495711333907382,
+    0.418732625866344,
+    0.531696240742917,
+    0.055606211118913,
+    0.549979616567725,
+    0.394414172313362,
+    0.0617423573078617,
+    0.677091334714969,
+    0.261166307977169,
+    0.0676299003113212,
+    0.776391640116387,
+    0.155978459572292,
+    0.0744920433909648,
+    0.839435632097658,
+    0.0860723245113772,
+    0.0861773378606726,
+    0.868949476882192,
+    0.0448731852571353,
+    0.111426606563037,
+    0.866285680464867,
+    0.0222877129720966,
+    0.168533883258451,
+    0.821085255316623,
+    0.0103808614249255,
+    0.288999088189684,
+    0.706734753700359,
+    0.00426615810995705,
+    0.499999831382399,
+    0.498701228195514,
+    0.00129894042208719,
+    138.218261123987,
+    138.142448455264,
+    138.004004756574,
+    137.752569082519,
+    137.30008896966,
+    136.497706867856,
+    135.105869756338,
+    132.761818484263,
+    128.946300378709,
+    122.974537906055,
+    119.603931603337,
+    115.962772323551,
+    112.74209986058,
+    110.347188045033,
+    108.70954501319,
+    107.441697569723,
+    105.957831611123,
+    103.419117063284,
+    98.8334280645033,
+    92.0788402026633,
+    290.693679849678,
+    290.657819519347,
+    290.594232438907,
+    290.484456126492,
+    290.303104987629,
+    290.023470685651,
+    289.63303431905,
+    289.157768338486,
+    288.756433344086,
+    288.483154872712,
+    291.408466086457,
+    295.179074523904,
+    298.905296864918,
+    301.799152666621,
+    303.639887827129,
+    304.612731102186,
+    305.095052123396,
+    306.009780640969,
+    309.615497293676,
 ]
 
 solution_x_hydcar6 = [
-    0.005639001019299217,
-    0.13023671278902904,
-    0.8641242861916716,
-    0.020668138451243257,
-    0.22352172363375894,
-    0.7558101379149978,
-    0.06627260583120169,
-    0.3309386117749258,
-    0.6027887823938726,
-    0.11820814762835632,
-    0.4418686949212894,
-    0.43992315745035443,
-    0.24917284487890107,
-    0.500513105207918,
-    0.2503140499131811,
-    0.49624066598713407,
-    0.4131755248073142,
-    0.09058380920555179,
-    132.63808144202352,
-    127.84951651511513,
-    120.39649297520073,
-    113.59593052273564,
-    104.00971299398577,
-    93.2001658166645,
-    288.8739911256674,
-    288.5263717741471,
-    275.6104698527219,
-    280.00166220797604,
-    289.1545657231987,
+    0.00547224855247539,
+    0.129537223328971,
+    0.864990528118553,
+    0.0200767183669765,
+    0.222555601643247,
+    0.757367679989776,
+    0.0645143011929696,
+    0.330253432947576,
+    0.605232265859455,
+    0.11720095026151,
+    0.442832683163582,
+    0.439966366574908,
+    0.249447001505967,
+    0.501567512749221,
+    0.248985485744812,
+    0.49635183429835,
+    0.41364185111402,
+    0.0900063145876308,
+    132.682545958191,
+    127.942279488574,
+    120.569346006351,
+    113.649736051609,
+    103.977001731533,
+    93.190167360106,
+    288.901721907574,
+    288.557797979748,
+    288.669020253238,
+    293.338510559527,
+    303.020843068825,
+]
+
+solution_x_chandheq = [
+    1.03193763982731,
+    1.05959255334421,
+    1.08526594952621,
+    1.10970100935346,
+    1.13325846509222,
+    1.1561488520675,
+    1.17850891776157,
+    1.20043395037072,
+    1.22199374286983,
+    1.24324135545807,
+    1.26421831174173,
+    1.28495786789176,
+    1.30548716797879,
+    1.32582872000509,
+    1.34600143906308,
+    1.36602140438713,
+    1.38590242136331,
+    1.40565644700147,
+    1.42529391759945,
+    1.444824004916,
+    1.46425481914852,
+    1.48359357169703,
+    1.50284670709285,
+    1.52202001097839,
+    1.54111869927001,
+    1.56014749237892,
+    1.57911067745231,
+    1.5980121609242,
+    1.6168555131638,
+    1.63564400663052,
+    1.65438064865624,
+    1.67306820975295,
+    1.6917092481714,
+    1.71030613130062,
+    1.72886105439144,
+    1.74737605700204,
+    1.76585303749503,
+    1.78429376586088,
+    1.80269989509754,
+    1.82107297133978,
+    1.83941444290175,
+    1.8577256683716,
+    1.87600792387643,
+    1.89426240961895,
+    1.91249025577257,
+    1.93069252781019,
+    1.94887023133117,
+    1.96702431644297,
+    1.98515568174637,
+    2.00326517796676,
+    2.02135361126925,
+    2.03942174629013,
+    2.05747030891362,
+    2.07549998881954,
+    2.09351144182413,
+    2.11150529203427,
+    2.12948213383265,
+    2.14744253370965,
+    2.16538703195621,
+    2.18331614422997,
+    2.20123036300614,
+    2.21913015892323,
+    2.23701598203249,
+    2.25488826295945,
+    2.27274741398485,
+    2.2905938300516,
+    2.30842788970374,
+    2.32624995596294,
+    2.34406037714746,
+    2.36185948763803,
+    2.37964760859467,
+    2.39742504862837,
+    2.41519210443085,
+    2.43294906136546,
+    2.4506961940223,
+    2.46843376673989,
+    2.4861620340959,
+    2.50388124136907,
+    2.5215916249744,
+    2.53929341287334,
+    2.55698682496081,
+    2.5746720734304,
+    2.59234936311949,
+    2.61001889183534,
+    2.62768085066354,
+    2.64533542425988,
+    2.66298279112679,
+    2.68062312387517,
+    2.69825658947265,
+    2.71588334947907,
+    2.73350356026996,
+    2.75111737324872,
+    2.76872493504819,
+    2.78632638772231,
+    2.8039218689283,
+    2.82151151210005,
+    2.83909544661315,
+    2.85667379794206,
+    2.87424668780986,
+    2.89181423433096,
+]
+
+solution_x_drcavty1 = [
+    -0.00213032215682564,
+    -0.00632160985219625,
+    -0.0105012245122517,
+    -0.0130336191058597,
+    -0.0132900914400903,
+    -0.0114792332679269,
+    -0.00839144224158116,
+    -0.0051035242863943,
+    -0.00247950009566121,
+    -0.000809803857375086,
+    -0.00648082333692072,
+    -0.0165939249892455,
+    -0.0256022249630023,
+    -0.0309647177000335,
+    -0.0319502379980782,
+    -0.0288416260504077,
+    -0.0226535603464244,
+    -0.0151205132591194,
+    -0.00822521191451112,
+    -0.00315693957774516,
+    -0.013943274719417,
+    -0.0309322486086521,
+    -0.0439915899865283,
+    -0.0511196933149416,
+    -0.0522682735036741,
+    -0.0479415945437664,
+    -0.0390952061165977,
+    -0.0275753143316577,
+    -0.0160888343974606,
+    -0.00671104728404122,
+    -0.0238692672664986,
+    -0.0459811685454422,
+    -0.0606963348435154,
+    -0.0681899614364762,
+    -0.069245027176538,
+    -0.0642643377146763,
+    -0.0537886074108685,
+    -0.0392209005716418,
+    -0.0236068520361314,
+    -0.010151272546492,
+    -0.0341845113104038,
+    -0.0577410136205669,
+    -0.0720308594708384,
+    -0.0791724289400301,
+    -0.0802090740122963,
+    -0.0751617996441493,
+    -0.0642894613736943,
+    -0.0485716722871528,
+    -0.0305572535104929,
+    -0.0135769476006721,
+    -0.0432821995805627,
+    -0.0648483720916718,
+    -0.0780319031329218,
+    -0.0845698172436877,
+    -0.0854857808039839,
+    -0.0802394989010772,
+    -0.0687196435937994,
+    -0.0519419634937786,
+    -0.0325864160482548,
+    -0.0142770170052294,
+    -0.050624031514312,
+    -0.0676496934329722,
+    -0.0796350982279252,
+    -0.0850409891630742,
+    -0.0857554671733092,
+    -0.081017599095544,
+    -0.0705052946842552,
+    -0.0546875754310494,
+    -0.0354801994881535,
+    -0.015848766222106,
+    -0.0560193908040228,
+    -0.0666234054686394,
+    -0.0770851991823725,
+    -0.0802259108413924,
+    -0.0796396589250139,
+    -0.073680414881395,
+    -0.0628471172277767,
+    -0.0476440179910058,
+    -0.0298667483820774,
+    -0.0124984383624467,
+    -0.0588545900814349,
+    -0.0620617289038392,
+    -0.0702247969504254,
+    -0.0710576997080618,
+    -0.0711744295075785,
+    -0.0666450030684635,
+    -0.058921213310757,
+    -0.047596207121411,
+    -0.0333614632811867,
+    -0.0169820689488235,
+    -0.0566451462933706,
+    -0.0539278421894556,
+    -0.0569531054132673,
+    -0.0527462831268673,
+    -0.0502646332273749,
+    -0.0442541626387378,
+    -0.0376039589209412,
+    -0.0289005490071553,
+    -0.0192796575190375,
+    -0.00940428117787546,
 ]
 
 solution_x_methane = [
@@ -7617,7 +7120,7 @@ CARTIS_ROBERTS_PROBLEMS: dict[str, BenchmarkProblem] = {
     "cbratu_2d": _problem(
         function=Cbratu2d(),
         start_x=[0] * (2 * 5 * 5),
-        solution_x=solution_x_cbratu_2d,
+        solution_x=None,  # multiple argmins
         solution_fun=0,
     ),
     "broydn_bd": _problem(
@@ -7628,23 +7131,24 @@ CARTIS_ROBERTS_PROBLEMS: dict[str, BenchmarkProblem] = {
     ),
     "chandheq": _problem(
         function=Chandheq(),
-        start_x=(np.arange(1, 101) / 100).tolist(),
-        solution_x=None,
+        start_x=[1] * 100,
+        solution_x=solution_x_chandheq,
         solution_fun=0,
+        bounds=Bounds(lower=np.zeros(100)),
     ),
     "chemrcta": _problem(
         function=Chemrcta(),
         start_x=[1] * 100,
         solution_x=None,
         solution_fun=0,
-        bounds=Bounds(lower=np.concatenate([np.zeros(50), 1e-6 * np.ones(50)])),
+        bounds=Bounds(lower=np.concatenate([np.zeros(50), 1e-7 * np.ones(50)])),
     ),
     "chemrctb": _problem(
         function=Chemrctb(),
         start_x=[1] * 100,
         solution_x=solution_x_chemrctb,
         solution_fun=1.404424e-3,
-        bounds=Bounds(lower=1e-6 * np.ones(100)),
+        bounds=Bounds(lower=1e-7 * np.ones(100)),
     ),
     "chnrsbne": _problem(
         function=Chnrsbne(),
@@ -7655,19 +7159,21 @@ CARTIS_ROBERTS_PROBLEMS: dict[str, BenchmarkProblem] = {
     "drcavty1": _problem(
         function=Drcavty(r=500),
         start_x=[0] * 100,
-        solution_x=None,
+        solution_x=solution_x_drcavty1,
         solution_fun=0,
     ),
     "drcavty2": _problem(
         function=Drcavty(r=1000),
         start_x=[0] * 100,
-        solution_x=solution_x_drcavty2,
-        solution_fun=3.988378e-4,
+        solution_x=None,  # multiple argmins
+        # According to table 3 in Cartis and Roberts (2019), the minimum is at
+        # 5.449602e-3. This is a local minimum.
+        solution_fun=0,
     ),
     "drcavty3": _problem(
         function=Drcavty(r=4500),
         start_x=[0] * 100,
-        solution_x=solution_x_drcavty3,
+        solution_x=None,  # multiple argmins
         solution_fun=0,
     ),
     "eigena": _problem(
@@ -7678,12 +7184,10 @@ CARTIS_ROBERTS_PROBLEMS: dict[str, BenchmarkProblem] = {
         bounds=Bounds(lower=np.zeros(110)),
     ),
     "eigenb": _problem(
-        function=Eigen(matrix=np.diag(2 * np.ones(10)) + np.diag(-np.ones(9), k=1)),
+        function=Eigen(matrix=_create_tridiagonal_matrix(-1, 2, -1, dim=10)),
         start_x=[1] * 10 + np.eye(10).flatten().tolist(),
-        solution_x=solution_x_eigenb,
-        solution_fun=1.55654284,
-        # we suspect a typo in Cartis and Roberts (2019);
-        # according to table 3 in their paper, the minimum is at 0.
+        solution_x=None,  # multiple argmins
+        solution_fun=0,
     ),
     "flosp2hh": _problem(
         function=Flosp2(a=(1, 0, -1), b=(1, 0, -1), ra=1e7),
@@ -7725,7 +7229,9 @@ CARTIS_ROBERTS_PROBLEMS: dict[str, BenchmarkProblem] = {
         function=Freurone(),
         start_x=[0.5, -2] + [0] * 98,
         solution_x=solution_x_freurone,
-        solution_fun=1.196458e4,
+        # According to table 3 in Cartis and Roberts (2019), the minimum is at
+        # 1.196458e4. This is a local minimum.
+        solution_fun=137.6462431446852,
     ),
     "hatfldg": _problem(
         function=Hatfldg(),
@@ -7760,21 +7266,16 @@ CARTIS_ROBERTS_PROBLEMS: dict[str, BenchmarkProblem] = {
     "luksan12": _problem(
         function=Luksan12(),
         start_x=[-1] * 98,
-        solution_x=None,
-        # we found a lower minimum than Cartis and Roberts (2019) at 1651.837;
-        # according to table 3 in their paper, the minimum is at 4292.197.
-        # We suspect, however, that the true optimum is even lower. The value is
-        # therefore only the best known value and gets replaced if an optimizer
-        # finds a lower one during a benchmark.
-        solution_fun=1651.837,
+        solution_x=solution_x_luksan12,
+        # According to table 3 in Cartis and Roberts (2019), the minimum is at 4292.197.
+        # This is a local minimum.
+        solution_fun=1646.6864929207388,
     ),
     "luksan13": _problem(
         function=Luksan13(),
         start_x=[-1] * 98,
         solution_x=solution_x_luksan13,
-        solution_fun=24949.67040503685711883,
-        # we found a lower minimum than Cartis and Roberts (2019);
-        # according to table 3 in their paper, the minimum is at 25188.86
+        solution_fun=25188.859589645166,
     ),
     "luksan14": _problem(
         function=Luksan14(),
@@ -7810,7 +7311,11 @@ CARTIS_ROBERTS_PROBLEMS: dict[str, BenchmarkProblem] = {
         function=Luksan22(),
         start_x=[-1.2 if i % 2 == 0 else 1 for i in range(100)],
         solution_x=solution_x_luksan22,
-        solution_fun=872.9230,
+        # The function has lower values if the last parameters are very large and each
+        # of them is the square of the previous one, but no minimum was found there. In
+        # Cartis and Roberts (2019), the minimum is at 872.9230 because the last
+        # parameter is missing in the last residual.
+        solution_fun=873.9145987353877,
     ),
     "methanb8": _problem(
         function=Methane(),
@@ -7831,28 +7336,34 @@ CARTIS_ROBERTS_PROBLEMS: dict[str, BenchmarkProblem] = {
         solution_fun=0,
     ),
     "msqrta": _problem(
-        function=Msqrta(),
+        function=Msqrta(
+            matrix=np.linalg.matrix_power(get_solution_msqrta(10), 2),
+        ),
         start_x=get_start_points_msqrta(10),
-        solution_x=solution_x_msqrta,
+        solution_x=None,  # multiple argmins
         solution_fun=0,
     ),
     "msqrtb": _problem(
-        function=Msqrta(),
+        function=Msqrta(
+            matrix=np.linalg.matrix_power(get_solution_msqrta(10, flag=2), 2),
+        ),
         start_x=get_start_points_msqrta(10, flag=2),
-        solution_x=solution_x_msqrtb,
+        solution_x=None,  # multiple argmins
         solution_fun=0,
     ),
     "oscigrne": _problem(
         function=Oscigrne(),
         start_x=[-2] + [1] * 99,
-        solution_x=solution_x_oscigrne,
+        solution_x=[1] * 100,
         solution_fun=0,
     ),
     "penalty_1": _problem(
         function=Penalty1(),
         start_x=list(range(1, 101)),
-        solution_x=None,
-        solution_fun=9.025000e-9,
+        solution_x=[0.050009497198953055] * 100,
+        # In Cartis and Roberts (2019), the minimum is at 9.025e-9 because the CUTEst
+        # problem PENLT1NE uses a factor of 1e-5 instead of its square root.
+        solution_fun=0.0009024909768042963,
     ),
     "penalty_2": _problem(
         function=Penalty2(),
@@ -7872,8 +7383,12 @@ CARTIS_ROBERTS_PROBLEMS: dict[str, BenchmarkProblem] = {
         solution_x=solution_x_qr3d,
         solution_fun=0,
         bounds=Bounds(
-            lower=[-np.inf] * 25
-            + [0 if i == j else -np.inf for i in range(5) for j in range(5)]
+            lower=np.concatenate(
+                [
+                    np.full(25, -np.inf),
+                    np.where(np.equal(*np.triu_indices(5)), 0, -np.inf),
+                ]
+            )
         ),
     ),
     "qr3dbd": _problem(
@@ -7882,8 +7397,12 @@ CARTIS_ROBERTS_PROBLEMS: dict[str, BenchmarkProblem] = {
         solution_x=solution_x_qr3dbd,
         solution_fun=0,
         bounds=Bounds(
-            lower=[-np.inf] * 25
-            + [0 if i == j else -np.inf for i in range(5) for j in range(5)]
+            lower=np.concatenate(
+                [
+                    np.full(25, -np.inf),
+                    np.where(np.equal(*_get_qr3dbd_positions()), 0, -np.inf),
+                ]
+            )
         ),
     ),
     "spmsqrt": _problem(
@@ -7903,7 +7422,7 @@ CARTIS_ROBERTS_PROBLEMS: dict[str, BenchmarkProblem] = {
         start_x=[0] * 100,
         solution_x=solution_x_semicon2,
         solution_fun=0,
-        bounds=Bounds(lower=-5 * np.ones(100), upper=0.2 * 700 * np.ones(100)),
+        bounds=Bounds(lower=-5 * np.ones(100), upper=(0.2 * 700 + 5) * np.ones(100)),
     ),
     "vardimne": _problem(
         function=Vardimne(),

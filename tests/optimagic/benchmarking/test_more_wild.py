@@ -79,7 +79,7 @@ def test_start_values_are_known_for_all_problems():
 @pytest.mark.parametrize("name, problem", list(MORE_WILD_PROBLEMS.items()))
 def test_more_wild_function_at_start_x(name, problem):
     assert isinstance(problem, BenchmarkProblem)
-    assert np.allclose(problem.start_fun, START_FUN[name])
+    np.testing.assert_allclose(problem.start_fun, START_FUN[name], rtol=1e-6)
 
     solution = problem.solution
     if solution.params is not None:

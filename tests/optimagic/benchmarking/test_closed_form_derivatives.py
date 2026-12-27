@@ -178,7 +178,7 @@ SMALLEST_FUNCTIONS = {
     "Freurone": (Freurone(), 2),
     "Hatfldg": (Hatfldg(), 13),
     "Integreq": (Integreq(), 1),
-    "Msqrta": (Msqrta(), 1),
+    "Msqrta": (Msqrta(matrix=np.ones((1, 1))), 1),
     "Penalty1": (Penalty1(), 2),
     "Penalty2": (Penalty2(), 1),
     "Vardimne": (Vardimne(), 1),

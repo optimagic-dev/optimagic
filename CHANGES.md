@@ -22,6 +22,15 @@ This release adds experimental support for **SciPy-style callbacks**, replaces p
   arguments in `run_benchmark`, as well as the noise and scaling options of
   `get_benchmark_problems`, are deprecated and will be removed in version 0.7.0
   ({ghuser}`janosg`).
+- {gh}`751` Fixes errors in the benchmark problems, which were found by comparing all
+  problems with their original definitions. Benchmark results for these problems are not
+  comparable with previous versions. In the Cartis-Roberts set, the functions of
+  `bratu_3d`, `cbratu_2d`, `chandheq`, `drcavty1` to `drcavty3`, `eigena`, `eigenb`, the
+  six `flosp2` problems, `hydcar6`, `hydcar20`, `integreq`, `luksan13`, `luksan22`,
+  `morebvne`, `msqrta`, `msqrtb`, `oscigrne` and `penalty_1` were wrong. `spmsqrt`
+  contained residuals that are always zero. The best known values of `freurone` and
+  `luksan12` are lower than before. In the More-Wild set, the start parameters of the
+  `mancino` problems were rounded too much ({ghuser}`janosg`).
 - {gh}`749` Supports pandas 3 and Python 3.15 and drops Python 3.12. Following
   [SPEC 0](https://scientific-python.org/specs/spec-0000/), the minimum supported
   versions are now Python 3.13, numpy 2.2, scipy 1.15, pandas 2.3 and plotly 6.0. Fixes

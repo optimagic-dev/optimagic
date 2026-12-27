@@ -2,18 +2,23 @@ import numpy as np
 import pytest
 from numpy.testing import assert_array_almost_equal
 
+from optimagic import mark
 from optimagic.benchmarking.benchmark_problem import BenchmarkProblem
 from optimagic.benchmarking.cartis_roberts import (
     CARTIS_ROBERTS_PROBLEMS,
     Bratu2d,
+    Penalty1,
+    get_solution_msqrta,
     get_start_points_bdvalues,
     get_start_points_msqrta,
 )
+from optimagic.optimization.optimize import minimize
 from optimagic.parameters.bounds import Bounds
 from optimagic.typing import AggregationLevel
 
-# Sum of squared residuals at the start parameters, taken from the literature. They
-# are used to check the implementation of the benchmark functions.
+# Sum of squared residuals at the start parameters. The values are taken from table 3 in
+# Cartis and Roberts (2019), except for luksan22 and morebvne. The CUTEst definitions of
+# those two problems contain an error, see the docstring of cartis_roberts.py.
 START_FUN = {
     "arglale": 700,
     "arglble": 5.460944e14,
@@ -56,12 +61,12 @@ START_FUN = {
     "luksan16": 1.306848e4,
     "luksan17": 1.687370e6,
     "luksan21": 99.98751,
-    "luksan22": 2.487686e4,
+    "luksan22": 2.468886e4,
     "methanb8": 1.043105,
     "methanl8": 4345.100,
-    "morebvne": 3.633100e-4,
+    "morebvne": 1.232925e-6,
     "msqrta": 212.7162,
-    "msqrtb": 205.0753,
+    "msqrtb": 205.0846,
     "oscigrne": 6.120720e8,
     "penalty_1": 1.144806e11,
     "penalty_2": 1.591383e6,
@@ -78,14 +83,98 @@ START_FUN = {
 }
 
 
-def test_start_values_are_known_for_all_problems():
+# Sum of squared residuals at the points from _get_reference_params. The values were
+# calculated by interpreting the original SIF files from CUTEst, i.e. independently of
+# the implementation in optimagic. For the problems whose SIF files contain errors (see
+# the docstring of cartis_roberts.py), the errors were corrected, the corrected version
+# of the problem in CUTEst was used or the cited source was implemented separately. Many
+# errors are not visible at the start parameters, because all start parameters are equal
+# or zero.
+REFERENCE_FUN = {
+    "arglale": 700.45181547,
+    "arglble": 543830378774000.0,
+    "argtrig": 1653.68685145,
+    "artif": 33.2698953239,
+    "arwhdne": 469.376060991,
+    "bdvalues": 21150118.7947,
+    "bratu_2d": 3.70247327616,
+    "bratu_2d_t": 3.9010626114,
+    "bratu_3d": 11.112919502,
+    "brownale": 252599.593597,
+    "broydn_3d": 127.998746095,
+    "cbratu_2d": 2.36761421461,
+    "broydn_bd": 2581.84322776,
+    "chandheq": 7.26973882224,
+    "chemrcta": 1268897.54773,
+    "chemrctb": 1681967.44423,
+    "chnrsbne": 7677.60927657,
+    "drcavty1": 349.784101441,
+    "drcavty2": 636.058886208,
+    "drcavty3": 7873.42040877,
+    "eigena": 282.612337472,
+    "eigenb": 20.0027306069,
+    "flosp2hh": 3153140224700.0,
+    "flosp2hl": 32091.7408236,
+    "flosp2hm": 315323233.0,
+    "flosp2th": 3153140224700.0,
+    "flosp2tl": 32087.5919123,
+    "flosp2tm": 315323228.851,
+    "freurone": 99209.3095572,
+    "hatfldg": 25.3696802568,
+    "hydcar20": 5112.87122012,
+    "hydcar6": 3415.08291956,
+    "integreq": 1.06323341302,
+    "luksan11": 646.316322475,
+    "luksan12": 32275.5929017,
+    "luksan13": 64591.9017554,
+    "luksan14": 27058.6433633,
+    "luksan15": 27420.9718983,
+    "luksan16": 20349.8928802,
+    "luksan17": 1687590.80767,
+    "luksan21": 100.47758287,
+    "luksan22": 25280.2924562,
+    "methanb8": 50192.6453897,
+    "methanl8": 90969.4982962,
+    "morebvne": 0.422953712602,
+    "msqrta": 212.506155307,
+    "msqrtb": 204.921514285,
+    "oscigrne": 319005017.58,
+    "penalty_1": 114200909609.0,
+    "penalty_2": 1680126.68222,
+    "powellse": 47154.1853042,
+    "qr3d": 4.60793425358,
+    "qr3dbd": 3.59494915784,
+    "spmsqrt": 74.4253001418,
+    "semicn2u": 20285.0401874,
+    "semicon2": 20285.0401874,
+    "vardimne": 132689560622000.0,
+    "watsonne": 52.4204140333,
+    "yatpsq_1": 2035394.80285,
+    "yatpsq_2": 188045.592598,
+}
+
+
+def _get_reference_params(problem):
+    x = problem.start_params
+    direction = np.sin(np.arange(1, problem.n_params + 1))
+    return x + 0.1 * direction * np.maximum(1, np.abs(x))
+
+
+def test_reference_values_are_known_for_all_problems():
     assert set(START_FUN) == set(CARTIS_ROBERTS_PROBLEMS)
+    assert set(REFERENCE_FUN) == set(CARTIS_ROBERTS_PROBLEMS)
+
+
+@pytest.mark.parametrize("name, problem", list(CARTIS_ROBERTS_PROBLEMS.items()))
+def test_cartis_roberts_function_agrees_with_original_definition(name, problem):
+    residuals = problem.function.fun(_get_reference_params(problem))
+    np.testing.assert_allclose(residuals @ residuals, REFERENCE_FUN[name], rtol=1e-10)
 
 
 @pytest.mark.parametrize("name, problem", list(CARTIS_ROBERTS_PROBLEMS.items()))
 def test_cartis_roberts_function_at_start_x(name, problem):
     assert isinstance(problem, BenchmarkProblem)
-    assert np.allclose(problem.start_fun, START_FUN[name])
+    np.testing.assert_allclose(problem.start_fun, START_FUN[name], rtol=1e-6)
 
 
 @pytest.mark.parametrize("name, problem", list(CARTIS_ROBERTS_PROBLEMS.items()))
@@ -93,7 +182,49 @@ def test_cartis_roberts_function_at_solution_x(name, problem):  # noqa: ARG001
     solution = problem.solution
     if solution.params is not None:
         residuals = problem.function.fun(solution.params)
-        assert np.allclose(residuals @ residuals, solution.fun, atol=1e-7)
+        np.testing.assert_allclose(
+            residuals @ residuals, solution.fun, rtol=2e-5, atol=1e-12
+        )
+
+
+@pytest.mark.parametrize("name, problem", list(CARTIS_ROBERTS_PROBLEMS.items()))
+def test_gradient_is_zero_at_solution(name, problem):
+    if problem.solution.params is None:
+        pytest.skip("The parameters at the solution are not known or not unique.")
+    if name == "chemrctb":
+        pytest.skip("The stored parameters are not precise enough.")
+    gradient = problem.function.jac(AggregationLevel.SCALAR)
+    at_solution = np.abs(gradient(problem.solution.params)).max()
+    at_start = np.abs(gradient(problem.start_params)).max()
+    assert at_solution < 1e-5 * at_start
+
+
+def test_eigenvectors_and_eigenvalues_solve_eigenb():
+    """The eigendecomposition of the matrix is known in closed form."""
+    k = np.arange(1, 11)
+    eigenvalues = 2 - 2 * np.cos(k * np.pi / 11)
+    eigenvectors = np.sqrt(2 / 11) * np.sin(np.outer(k, k) * np.pi / 11)
+    params = np.concatenate([eigenvalues, eigenvectors.flatten()])
+    residuals = CARTIS_ROBERTS_PROBLEMS["eigenb"].function.fun(params)
+    np.testing.assert_allclose(residuals, 0, atol=1e-14)
+
+
+@pytest.mark.parametrize("name, flag", [("msqrta", 1), ("msqrtb", 2)])
+def test_matrix_square_root_solves_msqrt_problems(name, flag):
+    params = get_solution_msqrta(10, flag).flatten()
+    residuals = CARTIS_ROBERTS_PROBLEMS[name].function.fun(params)
+    np.testing.assert_allclose(residuals, 0, atol=1e-14)
+
+
+def test_penalty_1_has_known_minimum():
+    """More, Garbow and Hillstrom (1981) report a minimum of 7.08765e-5 for n = 10."""
+    function = Penalty1()
+    res = minimize(
+        mark.least_squares(function.fun),
+        np.arange(1, 11, dtype=np.float64),
+        algorithm="scipy_ls_lm",
+    )
+    np.testing.assert_allclose(res.fun, 7.08765e-5, rtol=1e-5)
 
 
 @pytest.mark.parametrize("name, problem", list(CARTIS_ROBERTS_PROBLEMS.items()))
@@ -115,6 +246,7 @@ def test_bounds_of_original_problems_are_only_stored_in_info():
         name for name, problem in CARTIS_ROBERTS_PROBLEMS.items() if problem.info
     }
     assert with_bounds == {
+        "chandheq",
         "chemrcta",
         "chemrctb",
         "eigena",
@@ -124,7 +256,10 @@ def test_bounds_of_original_problems_are_only_stored_in_info():
     }
     for name in with_bounds:
         problem = CARTIS_ROBERTS_PROBLEMS[name]
-        assert isinstance(problem.info["bounds"], Bounds)
+        bounds = problem.info["bounds"]
+        assert isinstance(bounds, Bounds)
+        assert bounds.lower.shape == (problem.n_params,)
+        assert (problem.start_params >= bounds.lower).all()
         assert problem.bounds is None
 
 
