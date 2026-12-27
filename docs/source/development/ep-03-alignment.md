@@ -92,9 +92,9 @@ relevant:
 - `options`: This is the SciPy counterpart to our `algo_options`. We do not want to
   support this as our option names are different but we can provide a good error message
   with pointers to our documentation if someone uses it.
-- `hess` and `hessp`: Currently we don't support closed form hessians. If we support
-  them they will be called `hess`. In the meantime, this can raise a
-  `NotImplementedError`.
+- `hess` and `hessp`: We support closed form Hessians and products of the Hessian with a
+  direction under the same names as SciPy. In contrast to SciPy, `hess` cannot be a
+  string or a `HessianUpdateStrategy`.
 - `callback`: We support SciPy-style callbacks with signature `callback(xk)`, where `xk`
   is the current parameter PyTree. In contrast to SciPy, the callback is called after
   each objective evaluation and not after each iteration. The

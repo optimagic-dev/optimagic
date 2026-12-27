@@ -300,8 +300,14 @@ class History:
         fun_and_jac_time = self._get_timings_per_task(
             task=EvalTask.FUN_AND_JAC, cost_factor=cost_model.fun_and_jac
         )
+        hess_time = self._get_timings_per_task(
+            task=EvalTask.HESS, cost_factor=cost_model.hess
+        )
+        hessp_time = self._get_timings_per_task(
+            task=EvalTask.HESSP, cost_factor=cost_model.hessp
+        )
 
-        return fun_time + jac_time + fun_and_jac_time
+        return fun_time + jac_time + fun_and_jac_time + hess_time + hessp_time
 
     def _get_timings_per_task(
         self, task: EvalTask, cost_factor: float | None

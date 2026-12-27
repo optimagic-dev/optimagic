@@ -384,6 +384,170 @@ automatically installed when you install optimagic.
 ```
 
 ```{eval-rst}
+.. dropdown:: scipy_trust_exact
+
+    **How to use this algorithm:**
+
+    .. code-block:: python
+
+        import numpy as np
+        import optimagic as om
+
+        om.minimize(
+            fun=lambda x: x @ x,
+            params=np.array([1.0, 2.0, 3.0]),
+            algorithm=om.algos.scipy_trust_exact(stopping_maxiter=1_000),
+            jac=lambda x: 2 * x,
+            hess=lambda x: 2 * np.eye(3),
+        )
+
+    or using the string interface:
+
+    .. code-block:: python
+
+        import numpy as np
+        import optimagic as om
+
+        om.minimize(
+            fun=lambda x: x @ x,
+            params=np.array([1.0, 2.0, 3.0]),
+            algorithm="scipy_trust_exact",
+            algo_options={"stopping_maxiter": 1_000},
+            jac=lambda x: 2 * x,
+            hess=lambda x: 2 * np.eye(3),
+        )
+
+    **Description and available options:**
+
+    .. autoclass:: optimagic.optimizers.scipy_optimizers.ScipyTrustExact
+        :members:
+        :inherited-members: Algorithm, object
+```
+
+```{eval-rst}
+.. dropdown:: scipy_dogleg
+
+    **How to use this algorithm:**
+
+    .. code-block:: python
+
+        import numpy as np
+        import optimagic as om
+
+        om.minimize(
+            fun=lambda x: x @ x,
+            params=np.array([1.0, 2.0, 3.0]),
+            algorithm=om.algos.scipy_dogleg(stopping_maxiter=1_000),
+            jac=lambda x: 2 * x,
+            hess=lambda x: 2 * np.eye(3),
+        )
+
+    or using the string interface:
+
+    .. code-block:: python
+
+        import numpy as np
+        import optimagic as om
+
+        om.minimize(
+            fun=lambda x: x @ x,
+            params=np.array([1.0, 2.0, 3.0]),
+            algorithm="scipy_dogleg",
+            algo_options={"stopping_maxiter": 1_000},
+            jac=lambda x: 2 * x,
+            hess=lambda x: 2 * np.eye(3),
+        )
+
+    **Description and available options:**
+
+    .. autoclass:: optimagic.optimizers.scipy_optimizers.ScipyDogleg
+        :members:
+        :inherited-members: Algorithm, object
+```
+
+```{eval-rst}
+.. dropdown:: scipy_trust_ncg
+
+    **How to use this algorithm:**
+
+    .. code-block:: python
+
+        import numpy as np
+        import optimagic as om
+
+        om.minimize(
+            fun=lambda x: x @ x,
+            params=np.array([1.0, 2.0, 3.0]),
+            algorithm=om.algos.scipy_trust_ncg(stopping_maxiter=1_000),
+            jac=lambda x: 2 * x,
+            hessp=lambda x, p: 2 * p,
+        )
+
+    or using the string interface:
+
+    .. code-block:: python
+
+        import numpy as np
+        import optimagic as om
+
+        om.minimize(
+            fun=lambda x: x @ x,
+            params=np.array([1.0, 2.0, 3.0]),
+            algorithm="scipy_trust_ncg",
+            algo_options={"stopping_maxiter": 1_000},
+            jac=lambda x: 2 * x,
+            hessp=lambda x, p: 2 * p,
+        )
+
+    **Description and available options:**
+
+    .. autoclass:: optimagic.optimizers.scipy_optimizers.ScipyTrustNCG
+        :members:
+        :inherited-members: Algorithm, object
+```
+
+```{eval-rst}
+.. dropdown:: scipy_trust_krylov
+
+    **How to use this algorithm:**
+
+    .. code-block:: python
+
+        import numpy as np
+        import optimagic as om
+
+        om.minimize(
+            fun=lambda x: x @ x,
+            params=np.array([1.0, 2.0, 3.0]),
+            algorithm=om.algos.scipy_trust_krylov(stopping_maxiter=1_000),
+            jac=lambda x: 2 * x,
+            hessp=lambda x, p: 2 * p,
+        )
+
+    or using the string interface:
+
+    .. code-block:: python
+
+        import numpy as np
+        import optimagic as om
+
+        om.minimize(
+            fun=lambda x: x @ x,
+            params=np.array([1.0, 2.0, 3.0]),
+            algorithm="scipy_trust_krylov",
+            algo_options={"stopping_maxiter": 1_000},
+            jac=lambda x: 2 * x,
+            hessp=lambda x, p: 2 * p,
+        )
+
+    **Description and available options:**
+
+    .. autoclass:: optimagic.optimizers.scipy_optimizers.ScipyTrustKrylov
+        :members:
+        :inherited-members: Algorithm, object
+```
+
+```{eval-rst}
 .. dropdown:: scipy_ls_dogbox
 
     **How to use this algorithm:**

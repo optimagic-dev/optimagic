@@ -3,7 +3,7 @@ import pytest
 from numpy.typing import NDArray
 
 from optimagic import mark
-from optimagic.exceptions import InvalidKwargsError
+from optimagic.exceptions import InvalidFunctionError, InvalidKwargsError
 from optimagic.optimization.fun_value import (
     LeastSquaresFunctionValue,
     LikelihoodFunctionValue,
@@ -40,6 +40,33 @@ def test_partial_func_of_params_too_few_kwargs():
 
     with pytest.raises(InvalidKwargsError):
         partial_func_of_params(f, {"c": 3})
+
+
+def test_partial_func_of_params_with_two_free_arguments():
+    def f(params, p, b):
+        return params + p + b
+
+    free_args = ("params", "direction")
+
+    func = partial_func_of_params(f, {"b": 2}, free_args=free_args)
+    assert func(1, 3) == 6
+
+    with pytest.raises(InvalidKwargsError, match="Too few keyword arguments"):
+        partial_func_of_params(f, {}, free_args=free_args)
+
+    with pytest.raises(InvalidKwargsError, match="Too many keyword arguments"):
+        partial_func_of_params(f, {"p": 1, "b": 2}, free_args=free_args)
+
+    with pytest.raises(InvalidFunctionError, match="must have at least 2 free"):
+        partial_func_of_params(lambda params: params, {}, free_args=free_args)
+
+
+def test_partial_func_of_params_with_variable_number_of_arguments():
+    def f(*args):
+        return sum(args)
+
+    func = partial_func_of_params(f, {}, free_args=("params", "direction"))
+    assert func(1, 2) == 3
 
 
 def test_get_kwargs_from_args():

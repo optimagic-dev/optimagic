@@ -20,6 +20,9 @@ The tests cover four invariants for a corpus of constraint sets:
    property of the reparametrization approach.
 4. Derivatives: ``derivative_to_internal`` coincides with a numerical Jacobian of
    ``params_from_internal``.
+5. Second derivatives: ``get_hessian_converter`` converts Hessians and products of the
+   Hessian with a direction such that they coincide with numerical derivatives of the
+   internal gradient, with and without scaling.
 
 In addition, the first-error behavior for misspecified constraints and violated start
 values is pinned to exception types (not messages).
@@ -608,13 +611,14 @@ _EXPECTED = {
 }
 
 
-def _get_converter_and_internal(case):
+def _get_converter_and_internal(case, scaling=None):
     return get_converter(
         params=case.params,
         constraints=pre_process_constraints(case.constraints),
         bounds=case.bounds,
         func_eval=1.0,
         solver_type=AggregationLevel.SCALAR,
+        scaling=scaling,
     )
 
 
@@ -729,6 +733,59 @@ def test_derivative_to_internal_matches_numerical_jacobian(name):
     )
 
     aaae(calculated, numerical)
+
+
+@pytest.mark.parametrize("scaling", [None, om.ScalingOptions()], ids=["", "scaling"])
+@pytest.mark.parametrize("gradient_type", ["external", "internal"])
+@pytest.mark.parametrize("name", PARAMETRIZATION)
+def test_second_derivatives_match_numerical_derivatives(name, gradient_type, scaling):
+    case = CASES[name]
+    converter, internal = _get_converter_and_internal(case, scaling=scaling)
+    rng = get_rng(seed=0)
+
+    # The criterion is nonlinear in all parameters. Dividing by the start params avoids
+    # that the results depend on the magnitude of the parameters.
+    n_external = len(case.start_flat)
+    scale = np.clip(np.abs(case.start_flat), 1, np.inf)
+    weights = rng.uniform(size=n_external)
+    raw = rng.uniform(size=(n_external, n_external))
+    matrix = raw + raw.T
+
+    def gradient(p):
+        return (weights * (p / scale) ** 2 + matrix @ (p / scale)) / scale
+
+    def hessian(p):
+        inner = np.diag(2 * weights * p / scale) + matrix
+        return inner / np.outer(scale, scale)
+
+    def internal_gradient(x):
+        flat = converter.params_from_internal(x, return_type="flat")
+        return converter.derivative_to_internal(gradient(flat), x, jac_is_flat=True)
+
+    x = internal.values
+    flat = converter.params_from_internal(x, return_type="flat")
+    expected = np.atleast_2d(first_derivative(internal_gradient, x).derivative)
+
+    if gradient_type == "external":
+        kwargs = {"external_gradient": gradient(flat)}
+    else:
+        kwargs = {"internal_gradient": internal_gradient(x)}
+    hessian_converter = converter.get_hessian_converter(x, **kwargs)
+
+    aaae(hessian_converter.hessian_to_internal(hessian(flat)), expected, decimal=5)
+
+    direction = rng.normal(size=len(x))
+    external_direction = np.array(
+        tree_leaves(
+            hessian_converter.direction_from_internal(direction),
+            namespace=PyTreeNamespace.VALUE,
+        ),
+        dtype=float,
+    )
+    product = hessian_converter.hessian_product_to_internal(
+        hessian(flat) @ external_direction, direction
+    )
+    aaae(product, expected @ direction, decimal=5)
 
 
 def test_constraints_with_empty_selections_are_dropped():

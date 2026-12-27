@@ -297,6 +297,89 @@ def test_space_converter_with_params(constraints, params, expected_internal):
     aaae(calculated_jacobian, numerical_jacobian)
 
 
+def _get_nonlinear_criterion(n_params):
+    """Get a criterion function whose derivatives depend on all parameters."""
+    rng = get_rng(1234)
+    weights = rng.uniform(size=n_params)
+    raw = rng.uniform(size=(n_params, n_params))
+    matrix = raw + raw.T
+
+    def gradient(x):
+        return weights * x**2 + matrix @ x
+
+    def hessian(x):
+        return np.diag(2 * weights * x) + matrix
+
+    return gradient, hessian
+
+
+@pytest.mark.parametrize("gradient_type", ["external", "internal"])
+@pytest.mark.parametrize(
+    "constraints, params, expected_internal", PARAMETRIZATION, ids=IDS
+)
+def test_space_converter_with_second_derivatives(
+    constraints, params, expected_internal, gradient_type
+):
+    converter, internal = get_space_converter(
+        internal_params=params,
+        internal_constraints=constraints,
+    )
+    gradient, hessian = _get_nonlinear_criterion(len(params.values))
+    x = internal.values
+    external = converter.params_from_internal(x)
+
+    def internal_gradient(x):
+        return converter.derivative_to_internal(
+            gradient(converter.params_from_internal(x)), x
+        )
+
+    expected = np.atleast_2d(first_derivative(internal_gradient, x).derivative)
+
+    if gradient_type == "external":
+        linearization = converter.linearize(
+            x, external_gradient=gradient(external), internal_gradient=None
+        )
+    else:
+        linearization = converter.linearize(
+            x, external_gradient=None, internal_gradient=internal_gradient(x)
+        )
+
+    aaae(linearization.hessian_to_internal(hessian(external)), expected, decimal=5)
+
+    direction = get_rng(0).normal(size=len(x))
+    external_direction = linearization.direction_from_internal(direction)
+    product = linearization.hessian_product_to_internal(
+        hessian(external) @ external_direction, direction
+    )
+    aaae(product, expected @ direction, decimal=5)
+
+
+def test_linearize_without_gradient_raises_error_for_nonlinear_transformations():
+    constraints, params, expected_internal = TEST_CASES["probability"]
+    converter, _ = get_space_converter(
+        internal_params=params, internal_constraints=constraints
+    )
+    assert converter.has_nonlinear_transformations
+    with pytest.raises(ValueError, match="needs a gradient"):
+        converter.linearize(expected_internal.values, external_gradient=None)
+
+
+@pytest.mark.parametrize(
+    "name", ["no_constraints", "fixed_at_start", "one_increasing", "one_equality"]
+)
+def test_linearize_does_not_need_gradient_for_linear_transformations(name):
+    constraints, params, expected_internal = TEST_CASES[name]
+    converter, _ = get_space_converter(
+        internal_params=params, internal_constraints=constraints
+    )
+    assert not converter.has_nonlinear_transformations
+    linearization = converter.linearize(
+        expected_internal.values, external_gradient=None
+    )
+    assert linearization.curvature is None
+    assert (linearization.jacobian is None) == (name == "no_constraints")
+
+
 @pytest.mark.parametrize("seed", range(5))
 def test_multiply_from_left_and_right(seed):
     rng = get_rng(seed)

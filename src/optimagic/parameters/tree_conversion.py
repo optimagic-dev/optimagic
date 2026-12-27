@@ -93,6 +93,8 @@ def get_tree_converter(
         params_flatten=_params_flatten,
         params_unflatten=_params_unflatten,
         derivative_flatten=_derivative_flatten,
+        hessian_flatten=get_hessian_flatten(params, n_params=len(_params_vec)),
+        hessian_product_flatten=get_hessian_product_flatten(n_params=len(_params_vec)),
     )
 
     return converter, flat_params
@@ -172,10 +174,91 @@ def _get_derivative_flatten(namespace, solver_type, params, func_eval, derivativ
     return derivative_flatten
 
 
+def get_hessian_flatten(params, n_params):
+    """Get a function that converts the output of hess to a matrix.
+
+    Args:
+        params (pytree): The user provided parameters.
+        n_params (int): Length of the flattened parameters.
+
+    Returns:
+        callable: Function that converts a Hessian to a numpy array of shape
+            (n_params, n_params). The Hessian can be a block pytree, i.e. a pytree with
+            the structure of params whose leaves are replaced by pytrees with the
+            structure of params, or a matrix in the order of the flattened parameters.
+
+    """
+    n_blocks = len(tree_leaves(params)) ** 2
+
+    def hessian_flatten(hess_eval):
+        try:
+            leaves = tree_leaves(hess_eval)
+            if len(leaves) == 1 and np.shape(leaves[0]) == (n_params, n_params):
+                matrix = np.asarray(leaves[0])
+            elif len(leaves) == n_blocks:
+                matrix = block_tree_to_matrix(
+                    hess_eval, outer_tree=params, inner_tree=params
+                )
+            else:
+                raise ValueError(
+                    f"Expected a matrix or a pytree with {n_blocks} blocks but got a "
+                    f"pytree with {len(leaves)} leaves."
+                )
+            return matrix.astype(float)
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except Exception as e:
+            msg = (
+                "The output of hess and params cannot be aligned. hess needs to return "
+                "a pytree with the structure of params in which each leaf is replaced "
+                "by a pytree with the structure of params. This is what jax.hessian "
+                "returns. If params is a flat numpy array, this is a matrix of shape "
+                f"({n_params}, {n_params})."
+            )
+            raise InvalidFunctionError(msg) from e
+
+    return hessian_flatten
+
+
+def get_hessian_product_flatten(n_params):
+    """Get a function that converts the output of hessp to a vector.
+
+    Args:
+        n_params (int): Length of the flattened parameters.
+
+    Returns:
+        callable: Function that converts a pytree with the same structure as params to
+            a numpy array of shape (n_params,).
+
+    """
+
+    def hessian_product_flatten(hessp_eval):
+        msg = (
+            "The output of hessp and params cannot be aligned. hessp needs to return a "
+            "pytree with the same structure as params."
+        )
+        try:
+            leaves = tree_leaves(hessp_eval, namespace=PyTreeNamespace.VALUE)
+            flat = np.array(leaves).astype(float)
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except Exception as e:
+            raise InvalidFunctionError(msg) from e
+
+        if flat.shape != (n_params,):
+            msg += f" It has {flat.size} instead of {n_params} entries."
+            raise InvalidFunctionError(msg)
+        return flat
+
+    return hessian_product_flatten
+
+
 class TreeConverter(NamedTuple):
     params_flatten: Callable
     params_unflatten: Callable
     derivative_flatten: Callable
+    hessian_flatten: Callable
+    hessian_product_flatten: Callable
 
 
 class FlatParams(NamedTuple):

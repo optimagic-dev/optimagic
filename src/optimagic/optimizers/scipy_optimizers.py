@@ -1546,6 +1546,312 @@ class ScipyTrustConstr(Algorithm):
         return res
 
 
+@dataclass(frozen=True)
+class _ScipyTrustRegion(Algorithm):
+    """Common options of the SciPy trust-region algorithms that use the Hessian."""
+
+    convergence_gtol_abs: NonNegativeFloat = CONVERGENCE_GTOL_ABS
+    """Converge if the Euclidean norm of the gradient is smaller than this value. This
+    is the 'gtol' parameter in the SciPy documentation.
+
+    optimagic's default is 1e-5, while SciPy's default is 1e-4.
+
+    """
+
+    stopping_maxiter: PositiveInt = STOPPING_MAXITER
+    """If the maximum number of iterations is reached, the optimization stops, but we
+    do not count this as convergence.
+
+    SciPy's default is 200 times the number of parameters.
+
+    """
+
+    trustregion_initial_radius: PositiveFloat = 1.0
+    """Initial value of the trust region radius. This is the 'initial_trust_radius'
+    parameter in the SciPy documentation.
+
+    It has to be smaller than ``trustregion_maximal_radius``. The default value is taken
+    from SciPy.
+
+    """
+
+    trustregion_maximal_radius: PositiveFloat = 1000.0
+    """Maximal value of the trust region radius. No steps that are longer than this
+    value will be proposed. This is the 'max_trust_radius' parameter in the SciPy
+    documentation.
+
+    The default value is taken from SciPy.
+
+    """
+
+    trustregion_threshold_acceptance: NonNegativeFloat = 0.15
+    """Minimal ratio of the actual to the predicted improvement for which a proposed
+    step is accepted. This is the 'eta' parameter in the SciPy documentation.
+
+    It has to be smaller than 0.25. The default value is taken from SciPy.
+
+    """
+
+    display: bool = False
+    """Set to True to print convergence messages.
+
+    This is the 'disp' parameter in the SciPy documentation.
+
+    """
+
+    def _solve_with_scipy(
+        self,
+        problem: InternalOptimizationProblem,
+        x0: NDArray[np.float64],
+        method: Literal["dogleg", "trust-ncg", "trust-exact", "trust-krylov"],
+        additional_options: dict[str, Any] | None = None,
+    ) -> InternalOptimizeResult:
+        """Solve the problem with one of SciPy's trust-region methods.
+
+        Args:
+            problem: The internal optimization problem.
+            x0: Start parameters of shape (n_params,).
+            method: The SciPy name of the method.
+            additional_options: SciPy options that are specific to the method.
+
+        Returns:
+            The internal optimization result.
+
+        """
+        options = {
+            "gtol": self.convergence_gtol_abs,
+            "maxiter": self.stopping_maxiter,
+            "initial_trust_radius": self.trustregion_initial_radius,
+            "max_trust_radius": self.trustregion_maximal_radius,
+            "eta": self.trustregion_threshold_acceptance,
+            "disp": self.display,
+        }
+        if additional_options is not None:
+            options.update(additional_options)
+
+        # Only pass one of them to SciPy, because SciPy would evaluate hess even if it
+        # just uses hessp for the optimization. problem.has_hessp can only be True if
+        # the algorithm supports hessp.
+        derivatives: dict[str, Any]
+        if problem.has_hessp:
+            derivatives = {"hessp": problem.hessp}
+        else:
+            derivatives = {"hess": problem.hess}
+
+        import scipy.optimize
+
+        raw_res = scipy.optimize.minimize(
+            # Rejected steps only need fun. Thus, we do not use fun_and_jac.
+            fun=problem.fun,
+            jac=problem.jac,
+            x0=x0,
+            method=method,
+            options=options,
+            **derivatives,
+        )
+        return process_scipy_result(raw_res)
+
+
+@mark.minimizer(
+    name="scipy_trust_exact",
+    solver_type=AggregationLevel.SCALAR,
+    is_available=True,
+    is_global=False,
+    needs_jac=True,
+    needs_hess=True,
+    needs_bounds=False,
+    supports_parallelism=False,
+    supports_bounds=False,
+    supports_infinite_bounds=False,
+    supports_linear_constraints=False,
+    supports_nonlinear_constraints=False,
+    disable_history=False,
+    supports_hessp=False,
+)
+@dataclass(frozen=True)
+class ScipyTrustExact(_ScipyTrustRegion):
+    """Minimize a scalar function using a nearly exact trust-region algorithm.
+
+    In each iteration, the algorithm minimizes a quadratic approximation of the
+    objective function in a trust region around the current parameters. The
+    approximation is based on the gradient and the Hessian. The subproblems are solved
+    almost exactly with an iterative method that needs a few Cholesky factorizations of
+    a matrix with as many rows and columns as there are parameters (see
+    :cite:`Conn2000`, pp. 169-200).
+
+    The Hessian does not have to be positive definite. The algorithm typically needs
+    very few iterations and evaluations of the objective function and is well suited for
+    problems with a small or medium number of parameters. If the factorizations or the
+    evaluation of the Hessian become too expensive, use ``scipy_trust_krylov`` or
+    ``scipy_trust_ncg``.
+
+    The algorithm needs the second derivative of the objective function, which has to be
+    provided via the ``hess`` argument of ``minimize`` or ``maximize``. Bounds are not
+    supported. This includes bounds that are implied by constraints, e.g. that the
+    elements of a probability constraint are not negative.
+
+    """
+
+    def _solve_internal_problem(
+        self, problem: InternalOptimizationProblem, x0: NDArray[np.float64]
+    ) -> InternalOptimizeResult:
+        return self._solve_with_scipy(problem, x0, method="trust-exact")
+
+
+@mark.minimizer(
+    name="scipy_dogleg",
+    solver_type=AggregationLevel.SCALAR,
+    is_available=True,
+    is_global=False,
+    needs_jac=True,
+    needs_hess=True,
+    needs_bounds=False,
+    supports_parallelism=False,
+    supports_bounds=False,
+    supports_infinite_bounds=False,
+    supports_linear_constraints=False,
+    supports_nonlinear_constraints=False,
+    disable_history=False,
+    supports_hessp=False,
+)
+@dataclass(frozen=True)
+class ScipyDogleg(_ScipyTrustRegion):
+    """Minimize a scalar convex function using the dogleg trust-region algorithm.
+
+    In each iteration, the algorithm approximately minimizes a quadratic approximation
+    of the objective function in a trust region around the current parameters. The
+    approximation is based on the gradient and the Hessian. The step is chosen from a
+    path that consists of two line segments: The first leads from the current parameters
+    to the minimum along the direction of steepest descent, the second from there to the
+    minimum of the quadratic approximation (see :cite:`Nocedal2006`, p. 73).
+
+    .. warning::
+        The Hessian has to be positive definite at all parameters that are visited
+        during the optimization. Otherwise, the optimization stops without success. Use
+        ``scipy_trust_exact`` if this is not guaranteed.
+
+    The algorithm needs one Cholesky factorization of the Hessian per iteration. This is
+    cheaper than the subproblems of ``scipy_trust_exact``, but the steps are less
+    precise.
+
+    The algorithm needs the second derivative of the objective function, which has to be
+    provided via the ``hess`` argument of ``minimize`` or ``maximize``. Bounds are not
+    supported. This includes bounds that are implied by constraints, e.g. that the
+    elements of a probability constraint are not negative.
+
+    """
+
+    def _solve_internal_problem(
+        self, problem: InternalOptimizationProblem, x0: NDArray[np.float64]
+    ) -> InternalOptimizeResult:
+        return self._solve_with_scipy(problem, x0, method="dogleg")
+
+
+@mark.minimizer(
+    name="scipy_trust_ncg",
+    solver_type=AggregationLevel.SCALAR,
+    is_available=True,
+    is_global=False,
+    needs_jac=True,
+    needs_hess=True,
+    needs_bounds=False,
+    supports_parallelism=False,
+    supports_bounds=False,
+    supports_infinite_bounds=False,
+    supports_linear_constraints=False,
+    supports_nonlinear_constraints=False,
+    disable_history=False,
+    supports_hessp=True,
+)
+@dataclass(frozen=True)
+class ScipyTrustNCG(_ScipyTrustRegion):
+    """Minimize a scalar function using the Newton conjugate gradient trust-region
+    algorithm.
+
+    In each iteration, the algorithm approximately minimizes a quadratic approximation
+    of the objective function in a trust region around the current parameters. The
+    subproblems are solved with the conjugate gradient method of :cite:`Steihaug1983`,
+    which stops at the boundary of the trust region or as soon as it finds a direction
+    of negative curvature (see also :cite:`Nocedal2006`, algorithm 7.2).
+
+    The Hessian does not have to be positive definite. The subproblem solver only needs
+    products of the Hessian with vectors. This makes the algorithm suitable for problems
+    with many parameters. On problems whose Hessian is not positive definite,
+    ``scipy_trust_krylov`` typically needs fewer iterations.
+
+    The algorithm needs second derivatives of the objective function, which have to be
+    provided via the ``hess`` or ``hessp`` argument of ``minimize`` or ``maximize``. If
+    both are provided, ``hessp`` is used. Bounds are not supported. This includes bounds
+    that are implied by constraints, e.g. that the elements of a probability constraint
+    are not negative.
+
+    """
+
+    def _solve_internal_problem(
+        self, problem: InternalOptimizationProblem, x0: NDArray[np.float64]
+    ) -> InternalOptimizeResult:
+        return self._solve_with_scipy(problem, x0, method="trust-ncg")
+
+
+@mark.minimizer(
+    name="scipy_trust_krylov",
+    solver_type=AggregationLevel.SCALAR,
+    is_available=True,
+    is_global=False,
+    needs_jac=True,
+    needs_hess=True,
+    needs_bounds=False,
+    supports_parallelism=False,
+    supports_bounds=False,
+    supports_infinite_bounds=False,
+    supports_linear_constraints=False,
+    supports_nonlinear_constraints=False,
+    disable_history=False,
+    supports_hessp=True,
+)
+@dataclass(frozen=True)
+class ScipyTrustKrylov(_ScipyTrustRegion):
+    """Minimize a scalar function using the Krylov subspace trust-region algorithm.
+
+    In each iteration, the algorithm minimizes a quadratic approximation of the
+    objective function in a trust region around the current parameters. The subproblems
+    are solved with the generalized Lanczos trust-region method of :cite:`Gould1999` in
+    the implementation of :cite:`Lenders2016`. In contrast to ``scipy_trust_ncg``, it
+    continues to improve the step after it has reached the boundary of the trust region.
+
+    The Hessian does not have to be positive definite. The subproblem solver only needs
+    products of the Hessian with vectors. This makes the algorithm suitable for problems
+    with a medium or large number of parameters. On problems whose Hessian is not
+    positive definite, it typically needs fewer iterations than ``scipy_trust_ncg``.
+
+    The algorithm needs second derivatives of the objective function, which have to be
+    provided via the ``hess`` or ``hessp`` argument of ``minimize`` or ``maximize``. If
+    both are provided, ``hessp`` is used. Bounds are not supported. This includes bounds
+    that are implied by constraints, e.g. that the elements of a probability constraint
+    are not negative.
+
+    """
+
+    trustregion_subproblem_inexact: bool = True
+    """Whether the trust region subproblems are solved with a lower accuracy. This is
+    the 'inexact' parameter in the SciPy documentation.
+
+    If True, the optimizer typically needs more iterations but fewer products of the
+    Hessian with a vector. The default value is taken from SciPy.
+
+    """
+
+    def _solve_internal_problem(
+        self, problem: InternalOptimizationProblem, x0: NDArray[np.float64]
+    ) -> InternalOptimizeResult:
+        return self._solve_with_scipy(
+            problem,
+            x0,
+            method="trust-krylov",
+            additional_options={"inexact": self.trustregion_subproblem_inexact},
+        )
+
+
 def process_scipy_result(scipy_res: ScipyOptimizeResult) -> InternalOptimizeResult:
     res = InternalOptimizeResult(
         x=scipy_res.x,

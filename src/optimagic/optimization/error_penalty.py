@@ -186,6 +186,45 @@ def get_error_penalty_function(
     return penalty
 
 
+def get_error_penalty_hessian_function(
+    start_x: NDArray[np.float64],
+    start_criterion: SpecificFunctionValue,
+    error_penalty: dict[str, float] | None,
+    direction: Direction,
+) -> Callable[[NDArray[np.float64]], NDArray[np.float64]]:
+    r"""Create the function that replaces the Hessian after an evaluation error.
+
+    The Hessian of the scalar penalty :math:`P(x)` (see :func:`_scalar_penalty`) is
+    :math:`\nabla^2 P(x) = s (I - d d^\top) / \lVert x - x_0 \rVert` with
+    :math:`d = (x - x_0) / \lVert x - x_0 \rVert`.
+
+    Args:
+        start_x: Internal start parameters of shape (n_params,).
+        start_criterion: Objective function value at ``start_x``.
+        error_penalty: Optional dict with the keys "constant" and "slope". Missing
+            entries are filled with defaults derived from the scalar start value.
+        direction: Whether the problem is minimized or maximized.
+
+    Returns:
+        Function that maps an internal parameter vector of shape (n_params,) to the
+        Hessian of the scalar penalty. Has shape (n_params, n_params).
+
+    """
+    _, slope = _process_error_penalty(
+        error_penalty=error_penalty,
+        first_value=float(start_criterion.internal_value(AggregationLevel.SCALAR)),
+        direction=direction,
+    )
+
+    def penalty_hessian(x: NDArray[np.float64]) -> NDArray[np.float64]:
+        distance = np.linalg.norm(x - start_x)
+        unit_vector = (x - start_x) / distance
+        identity = np.eye(len(x))
+        return slope * (identity - np.outer(unit_vector, unit_vector)) / distance
+
+    return penalty_hessian
+
+
 def _process_error_penalty(
     error_penalty: dict[str, float] | None,
     first_value: float,

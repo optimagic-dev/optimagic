@@ -96,6 +96,13 @@ class OptimizationProblem:
 
     """
     callback: Callable[[PyTree], None] | None
+    hess: Callable[[PyTree], PyTree] | None
+    """Second derivative of the scalar objective value. None if the algorithm does not
+    use it."""
+
+    hessp: Callable[[PyTree, PyTree], PyTree] | None
+    """Product of the second derivative of the scalar objective value with a direction.
+    None if the algorithm does not use it."""
 
 
 def create_optimization_problem(
@@ -112,6 +119,10 @@ def create_optimization_problem(
     jac_kwargs,
     fun_and_jac,
     fun_and_jac_kwargs,
+    hess,
+    hess_kwargs,
+    hessp,
+    hessp_kwargs,
     numdiff_options,
     logging,
     error_handling,
@@ -124,9 +135,6 @@ def create_optimization_problem(
     x0,
     method,
     args,
-    # scipy arguments that are not yet supported
-    hess,
-    hessp,
     callback,
     # scipy arguments that will never be supported
     options,
@@ -275,17 +283,23 @@ def create_optimization_problem(
             fun_kwargs is not None
             or jac_kwargs is not None
             or fun_and_jac_kwargs is not None
+            or hess_kwargs is not None
+            or hessp_kwargs is not None
         ):
             msg = (
-                "args is an alternative to fun_kwargs, jac_kwargs and "
-                "fun_and_jac_kwargs that optimagic supports for compatibility "
-                "with scipy. Do not use args in conjunction with any of the other "
-                "arguments."
+                "args is an alternative to fun_kwargs, jac_kwargs, "
+                "fun_and_jac_kwargs, hess_kwargs and hessp_kwargs that optimagic "
+                "supports for compatibility with scipy. Do not use args in conjunction "
+                "with any of the other arguments."
             )
             raise AliasError(msg)
         else:
             kwargs = get_kwargs_from_args(args, fun, offset=1)
             fun_kwargs, jac_kwargs, fun_and_jac_kwargs = kwargs, kwargs, kwargs
+            if callable(hess):
+                hess_kwargs = get_kwargs_from_args(args, hess, offset=1)
+            if callable(hessp):
+                hessp_kwargs = get_kwargs_from_args(args, hessp, offset=2)
 
     # jac is not an alias but we need to handle the case where `jac=True`, i.e. fun is
     # actually fun_and_jac. This is not recommended in optimagic because then optimizers
@@ -304,26 +318,6 @@ def create_optimization_problem(
             fun_kwargs = fun_and_jac_kwargs
         elif fun_and_jac_kwargs is None:
             fun_and_jac_kwargs = fun_kwargs
-
-    # ==================================================================================
-    # Handle scipy arguments that are not yet implemented
-    # ==================================================================================
-
-    if hess is not None:
-        msg = (
-            "The hess argument is not yet supported in optimagic. Creat an issue on "
-            "https://github.com/optimagic-dev/optimagic/ if you have urgent need "
-            "for this feature."
-        )
-        raise NotImplementedError(msg)
-
-    if hessp is not None:
-        msg = (
-            "The hessp argument is not yet supported in optimagic. Creat an issue on "
-            "https://github.com/optimagic-dev/optimagic/ if you have urgent need "
-            "for this feature."
-        )
-        raise NotImplementedError(msg)
 
     # ==================================================================================
     # Handle scipy arguments that will never be supported
@@ -368,6 +362,8 @@ def create_optimization_problem(
     algo_options = {} if algo_options is None else algo_options
     jac_kwargs = {} if jac_kwargs is None else jac_kwargs
     fun_and_jac_kwargs = {} if fun_and_jac_kwargs is None else fun_and_jac_kwargs
+    hess_kwargs = {} if hess_kwargs is None else hess_kwargs
+    hessp_kwargs = {} if hessp_kwargs is None else hessp_kwargs
     error_penalty = {} if error_penalty is None else error_penalty
 
     if isinstance(logging, str) or isinstance(logging, Path):
@@ -477,6 +473,10 @@ def create_optimization_problem(
             solver_type=algorithm.algo_info.solver_type,
         )
 
+    hess, hessp = pre_process_second_derivatives(
+        hess=hess, hessp=hessp, algorithm=algorithm
+    )
+
     # ==================================================================================
     # partial the kwargs into corresponding functions
     # ==================================================================================
@@ -500,6 +500,23 @@ def create_optimization_problem(
 
         fun_and_jac = enforce_return_type_with_jac(algorithm.algo_info.solver_type)(
             fun_and_jac
+        )
+
+    if hess is not None:
+        hess = partial_func_of_params(
+            func=hess,
+            kwargs=hess_kwargs,
+            name="hess",
+            skip_checks=skip_checks,
+        )
+
+    if hessp is not None:
+        hessp = partial_func_of_params(
+            func=hessp,
+            kwargs=hessp_kwargs,
+            name="hessp",
+            skip_checks=skip_checks,
+            free_args=("params", "direction"),
         )
 
     # The derivative from the first evaluation can only be used if fun_and_jac is used
@@ -604,6 +621,8 @@ def create_optimization_problem(
         fun_eval=fun_eval,
         fun_and_jac_eval=fun_and_jac_eval,
         callback=callback,
+        hess=hess,
+        hessp=hessp,
     )
 
     return problem
@@ -631,6 +650,73 @@ def pre_process_derivatives(candidate, name, solver_type):
         warnings.warn(msg)
 
     return out
+
+
+def pre_process_second_derivatives(
+    hess: Callable[..., PyTree] | None,
+    hessp: Callable[..., PyTree] | None,
+    algorithm: Algorithm,
+) -> tuple[Callable[..., PyTree] | None, Callable[..., PyTree] | None]:
+    """Check the second derivatives and select the ones the algorithm can use.
+
+    Args:
+        hess: The user provided Hessian or None.
+        hessp: The user provided product of the Hessian with a direction or None.
+        algorithm: The optimization algorithm.
+
+    Returns:
+        The Hessian and the product of the Hessian with a direction. They are None if
+            they were not provided or are not used by the algorithm.
+
+    Raises:
+        InvalidFunctionError: If hess or hessp are not callable or marked as derivatives
+            of a least-squares or likelihood function.
+        MissingInputError: If the algorithm needs a second derivative that was not
+            provided.
+
+    """
+    provided = {"hess": hess, "hessp": hessp}
+    provided = {name: func for name, func in provided.items() if func is not None}
+
+    for name, func in provided.items():
+        if not callable(func):
+            raise InvalidFunctionError(f"{name} must be a callable or None.")
+        if infer_aggregation_level(func) != AggregationLevel.SCALAR:
+            msg = (
+                f"{name} must be the second derivative of the scalar objective value, "
+                "even if fun is a least-squares or likelihood function. For example, "
+                "for a least-squares function it is the second derivative of the sum "
+                f"of squared residuals. Remove the mark decorator from {name} and make "
+                "sure that it returns the correct derivative."
+            )
+            raise InvalidFunctionError(msg)
+
+    info = algorithm.algo_info
+
+    if not info.needs_hess:
+        if provided:
+            names = " and ".join(provided)
+            msg = (
+                f"You provided {names} but the algorithm {info.name} does not use "
+                f"second derivatives. {names} will be ignored."
+            )
+            warnings.warn(msg)
+        return None, None
+
+    if hess is None and not (info.supports_hessp and hessp is not None):
+        needed = "hess or hessp" if info.supports_hessp else "hess"
+        msg = (
+            f"The algorithm {info.name} needs the second derivative of the objective "
+            f"function. Please provide {needed} or choose a different algorithm. There "
+            "is no fallback to numerical second derivatives because they need a large "
+            "number of function evaluations."
+        )
+        raise MissingInputError(msg)
+
+    if not info.supports_hessp:
+        hessp = None
+
+    return hess, hessp
 
 
 def pre_process_user_algorithm(

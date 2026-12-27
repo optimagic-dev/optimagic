@@ -1,7 +1,7 @@
 """Test all available algorithms on a simple sum of squares function.
 
 - only minimize
-- only numerical derivative
+- only numerical derivative, except for the Hessian, which has no numerical fallback
 
 """
 
@@ -81,6 +81,12 @@ def sos(x):
     return x
 
 
+def _get_hess(algo):
+    if algo.algo_info.needs_hess:
+        return lambda x: 2 * np.eye(len(x))
+    return None
+
+
 def _get_params_and_binding_bounds(algo):
     if algo.algo_info.is_global:
         params = np.array([0.5, -0.5])
@@ -113,6 +119,7 @@ def test_sum_of_squares_with_binding_bounds(algorithm, algo):
         params=params,
         bounds=bounds,
         algorithm=algorithm,
+        hess=_get_hess(algo),
         collect_history=True,
         algo_options=algo_options,
         skip_checks=True,
@@ -142,6 +149,7 @@ def test_sum_of_squares_on_local_algorithms(algorithm, algo):
         params=params,
         bounds=bounds,
         algorithm=algorithm,
+        hess=_get_hess(algo),
         collect_history=True,
         algo_options=algo_options,
         skip_checks=True,
@@ -181,6 +189,7 @@ def test_sum_of_squares_on_global_and_bounded_algorithms(algorithm, algo):
         params=params,
         bounds=bounds,
         algorithm=algorithm,
+        hess=_get_hess(algo),
         collect_history=True,
         algo_options=algo_options,
         skip_checks=True,

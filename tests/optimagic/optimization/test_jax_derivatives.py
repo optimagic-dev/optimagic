@@ -1,7 +1,10 @@
+from typing import Any
+
 import numpy as np
 import pytest
 from numpy.testing import assert_array_almost_equal as aaae
 
+import optimagic as om
 from optimagic.config import IS_JAX_INSTALLED
 from optimagic.optimization.optimize import minimize
 
@@ -121,3 +124,56 @@ def test_least_squares_optimizer_pytree():
     assert np.allclose(res.params["a"], 0)
     assert np.allclose(res.params["b"], 0)
     aaae(res.params["c"], np.zeros(2))
+
+
+@pytest.mark.skipif(not IS_JAX_INSTALLED, reason="Needs jax.")
+@pytest.mark.parametrize("second_derivative", ["hess", "hessp"])
+@pytest.mark.parametrize("constrained", [False, True])
+def test_second_derivatives_with_jax(second_derivative, constrained):
+    def criterion(params):
+        first = (params["a"] - 2) ** 2 + (params["a"] * params["b"][0] - 1) ** 2
+        return first + ((params["b"] - jnp.array([0.2, 0.3, 0.7])) ** 2).sum()
+
+    gradient = jax.grad(criterion)
+
+    def hessian_product(params, p):
+        return jax.jvp(gradient, (params,), (p,))[1]
+
+    kwargs: dict[str, Any]
+    if second_derivative == "hess":
+        kwargs = {"hess": jax.hessian(criterion)}
+    else:
+        kwargs = {"hessp": hessian_product}
+
+    problem: dict[str, Any] = {
+        "fun": criterion,
+        "params": {"a": 1.0, "b": jnp.array([0.4, 0.3, 0.3])},
+        "jac": gradient,
+    }
+    if constrained:
+        problem["constraints"] = om.ProbabilityConstraint(lambda params: params["b"])
+
+    res = minimize(**problem, algorithm="scipy_trust_krylov", **kwargs)
+    expected = minimize(**problem, algorithm="scipy_lbfgsb")
+
+    assert res.success
+    aaae(res.params["a"], expected.params["a"], decimal=3)
+    aaae(res.params["b"], expected.params["b"], decimal=3)
+    if constrained:
+        assert np.isclose(res.params["b"].sum(), 1)
+
+
+@pytest.mark.skipif(not IS_JAX_INSTALLED, reason="Needs jax.")
+@pytest.mark.parametrize("start", [1.0, np.ones(1), np.ones(3), np.ones((2, 2))])
+def test_jax_hessian_with_different_params(start):
+    def criterion(params):
+        return ((params - 0.5) ** 2).sum()
+
+    res = minimize(
+        fun=criterion,
+        params=jnp.array(start),
+        algorithm="scipy_trust_exact",
+        jac=jax.grad(criterion),
+        hess=jax.hessian(criterion),
+    )
+    aaae(res.params, np.full_like(start, 0.5))

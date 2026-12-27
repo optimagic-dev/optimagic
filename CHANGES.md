@@ -7,9 +7,16 @@ releases are available on [Anaconda.org](https://anaconda.org/optimagic-dev/opti
 
 ## Unreleased
 
-This release adds experimental support for **SciPy-style callbacks**, replaces pybaum by
-**optree** for pytree handling and uses **pydantic** to validate algorithm options.
+This release adds support for closed form **second derivatives** and experimental
+support for **SciPy-style callbacks**, replaces pybaum by **optree** for pytree handling
+and uses **pydantic** to validate algorithm options.
 
+- {gh}`NNN` Adds the arguments `hess`, `hess_kwargs`, `hessp` and `hessp_kwargs` to
+  `minimize` and `maximize`. Closed form second derivatives work with all formats of
+  params, with scaling and with all constraints that are implemented via
+  reparametrizations. Adds the algorithms `scipy_trust_exact`, `scipy_trust_ncg`,
+  `scipy_trust_krylov` and `scipy_dogleg` that use them. All other algorithms ignore
+  second derivatives and warn if they are provided ({ghuser}`janosg`).
 - {gh}`749` Supports pandas 3 and Python 3.15 and drops Python 3.12. Following
   [SPEC 0](https://scientific-python.org/specs/spec-0000/), the minimum supported
   versions are now Python 3.13, numpy 2.2, scipy 1.15, pandas 2.3 and plotly 6.0. Fixes
