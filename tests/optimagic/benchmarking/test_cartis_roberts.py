@@ -5,6 +5,7 @@ from numpy.testing import assert_array_almost_equal
 from optimagic.benchmarking.benchmark_problem import BenchmarkProblem
 from optimagic.benchmarking.cartis_roberts import (
     CARTIS_ROBERTS_PROBLEMS,
+    Bratu2d,
     get_start_points_bdvalues,
     get_start_points_msqrta,
 )
@@ -125,6 +126,96 @@ def test_bounds_of_original_problems_are_only_stored_in_info():
         problem = CARTIS_ROBERTS_PROBLEMS[name]
         assert isinstance(problem.info["bounds"], Bounds)
         assert problem.bounds is None
+
+
+@pytest.mark.parametrize("name, problem", list(CARTIS_ROBERTS_PROBLEMS.items()))
+def test_differentiability_and_convexity_are_known(name, problem):  # noqa: ARG001
+    # Watson and BrownAlmostLinear are defined in the More-Wild set.
+    assert problem.function.differentiable is not None
+    if type(problem.function).__module__.endswith("cartis_roberts"):
+        assert problem.function.convex is not None
+    if problem.function.convex:
+        assert problem.function.multimodal is False
+
+
+def _get_points_for_curvature(problem):
+    """Get different types of points, because each function is nonconvex elsewhere."""
+    n_params = problem.n_params
+    normal = np.random.default_rng(0).normal(size=n_params)
+    alternating = np.where(np.arange(n_params) % 2, 1.0, -1.0)
+    return [
+        problem.start_params,
+        problem.start_params + 0.1 * normal,
+        problem.start_params + normal,
+        problem.start_params + 3 * normal,
+        np.linspace(5, 0, n_params),
+        np.full(n_params, 1e-3),
+        np.full(n_params, 0.5),
+        np.full(n_params, -3.0),
+        10 * alternating,
+        200 * normal,
+    ]
+
+
+def _calculate_smallest_relative_curvature(gradient, x):
+    """Calculate the smallest divided by the largest absolute eigenvalue of the hessian.
+
+    The hessian is calculated by numerically differentiating the gradient.
+
+    """
+    steps = 1e-5 * np.maximum(np.abs(x), 0.1)
+    with np.errstate(all="ignore"):
+        columns = [
+            (gradient(x + step) - gradient(x - step)) / (2 * step.max())
+            for step in np.diag(steps)
+        ]
+    hessian = np.array(columns)
+    if not np.isfinite(hessian).all():
+        return np.nan
+    eigenvalues = np.linalg.eigvalsh((hessian + hessian.T) / 2)
+    return eigenvalues[0] / np.abs(eigenvalues).max()
+
+
+def _group_problems_by_function_class():
+    groups = {}
+    for problem in CARTIS_ROBERTS_PROBLEMS.values():
+        if problem.function.convex is not None:
+            groups.setdefault(type(problem.function), []).append(problem)
+    return groups
+
+
+PROBLEMS_BY_CLASS = _group_problems_by_function_class()
+
+
+@pytest.mark.parametrize("cls", PROBLEMS_BY_CLASS, ids=lambda cls: cls.__name__)
+def test_convexity_agrees_with_curvature(cls):
+    """A function is nonconvex if the curvature is negative at any point."""
+    curvatures = []
+    for problem in PROBLEMS_BY_CLASS[cls]:
+        gradient = problem.function.jac(AggregationLevel.SCALAR)
+        curvatures += [
+            _calculate_smallest_relative_curvature(gradient, x)
+            for x in _get_points_for_curvature(problem)
+        ]
+    if cls.convex:
+        assert np.nanmin(curvatures) > -1e-7
+    else:
+        assert np.nanmin(curvatures) < -1e-5
+
+
+@pytest.mark.parametrize("name, problem", list(CARTIS_ROBERTS_PROBLEMS.items()))
+def test_supported_numbers_of_params_can_be_evaluated(name, problem):  # noqa: ARG001
+    function = problem.function
+    supported = [n for n in range(1, 131) if function.supports_n_params(n)]
+    assert problem.n_params in supported
+    for n_params in supported:
+        params = np.random.default_rng(0).uniform(0.5, 1.5, size=n_params)
+        assert np.isfinite(function.fun(params)).all()
+
+
+def test_problem_with_unsupported_number_of_params_raises():
+    with pytest.raises(ValueError, match="Bratu2d does not support 63 parameters"):
+        BenchmarkProblem(function=Bratu2d(alpha=4), start_params=np.zeros(63))
 
 
 def test_get_start_points_bdvalues():

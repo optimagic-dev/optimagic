@@ -1506,6 +1506,8 @@ The implementation in version `0.6.0` follows this section with a few changes:
 - The result of the optimization is stored as `optimize_result` instead of `solution`
   in `BenchmarkResult`, because `solution` is the known solution of a
   `BenchmarkProblem`.
+- `OptimizeOptions` has the additional field `use_closed_form_jac`. By default,
+  `run_benchmark` uses the closed form derivatives of the benchmark functions.
 - The deprecated arguments are removed in version `0.7.0`.
 ```
 

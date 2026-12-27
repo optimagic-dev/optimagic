@@ -15,7 +15,10 @@ This release adds experimental support for **SciPy-style callbacks**, replaces p
   convexity; a `BenchmarkProblem` combines it with start parameters, an optional known
   solution, noise and scaling. `run_benchmark` returns `BenchmarkResult` objects and
   accepts `OptimizeOptions`. The new benchmark classes are in the namespace
-  `om.benchmarking`. Lists of algorithms and dictionaries of `minimize`
+  `om.benchmarking`. All shipped benchmark functions have closed form derivatives, which
+  `run_benchmark` uses by default for problems without noise. This changes the results of
+  derivative based optimizers; set `use_closed_form_jac=False` in `OptimizeOptions` to
+  use numerical derivatives. Lists of algorithms and dictionaries of `minimize`
   arguments in `run_benchmark`, as well as the noise and scaling options of
   `get_benchmark_problems`, are deprecated and will be removed in version 0.7.0
   ({ghuser}`janosg`).

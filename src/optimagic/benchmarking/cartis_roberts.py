@@ -15,7 +15,10 @@ Implementation is based on
 
 """
 
+import math
 from dataclasses import dataclass
+from functools import partial
+from typing import NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
@@ -25,6 +28,7 @@ from optimagic.benchmarking.benchmark_problem import (
     BenchmarkFunction,
     BenchmarkProblem,
     BenchmarkSolution,
+    DerivativeFunction,
 )
 from optimagic.benchmarking.more_wild import (
     BrownAlmostLinear,
@@ -34,6 +38,7 @@ from optimagic.benchmarking.more_wild import (
 )
 from optimagic.config import IS_NUMBA_INSTALLED
 from optimagic.parameters.bounds import Bounds
+from optimagic.typing import AggregationLevel
 
 if IS_NUMBA_INSTALLED:
     from numba import njit
@@ -43,13 +48,83 @@ else:
         return func
 
 
+chnrsbne_alfa = np.array(
+    [
+        1.25,
+        1.40,
+        2.40,
+        1.40,
+        1.75,
+        1.20,
+        2.25,
+        1.20,
+        1.00,
+        1.10,
+        1.50,
+        1.60,
+        1.25,
+        1.25,
+        1.20,
+        1.20,
+        1.40,
+        0.50,
+        0.50,
+        1.25,
+        1.80,
+        0.75,
+        1.25,
+        1.40,
+        1.60,
+        2.00,
+        1.00,
+        1.60,
+        1.25,
+        2.75,
+        1.25,
+        1.25,
+        1.25,
+        3.00,
+        1.50,
+        2.00,
+        1.25,
+        1.40,
+        1.80,
+        1.50,
+        2.20,
+        1.40,
+        1.50,
+        1.25,
+        2.00,
+        1.50,
+        1.25,
+        1.40,
+        0.60,
+        1.50,
+    ]
+)
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Luksan11(BenchmarkFunction):
     """The LUKSAN11 function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 47.1; the global minimum
+    # is zero.
+    multimodal = True
+    min_n_params = 2
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _luksan11(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _luksan11_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _luksan11_gradient
+        return None
 
 
 def _luksan11(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -60,13 +135,48 @@ def _luksan11(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _luksan11_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    i = np.arange(len(x) - 1)
+    jac = np.zeros((2 * len(i), len(x)))
+    jac[2 * i, i] = 20 * (1 - x[:-1] ** 2) / (1 + x[:-1] ** 2) ** 2
+    jac[2 * i, i + 1] = -10
+    jac[2 * i + 1, i] = 1
+    return jac
+
+
+def _luksan11_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _luksan11(x)
+    gradient = np.zeros(len(x))
+    gradient[:-1] = (
+        fvec[::2] * 20 * (1 - x[:-1] ** 2) / (1 + x[:-1] ** 2) ** 2 + fvec[1::2]
+    )
+    gradient[1:] -= 10 * fvec[::2]
+    return 2 * gradient
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Luksan12(BenchmarkFunction):
     """The LUKSAN12 function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 4292.2 and a better one
+    # with 2762.8.
+    multimodal = True
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _luksan12(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _luksan12_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _luksan12_gradient
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params >= 5 and (n_params - 2) % 3 == 0
 
 
 def _luksan12(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -83,13 +193,67 @@ def _luksan12(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _luksan12_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = (len(x) - 2) // 3
+    i = np.arange(0, 3 * n, 3)
+    k = 2 * i
+    cos = np.cos(x[i + 3] - x[i + 4])
+    jac = np.zeros((6 * n, len(x)))
+    jac[k, i] = 20 * x[i]
+    jac[k, i + 1] = -10
+    jac[k + 1, i + 2] = 1
+    jac[k + 2, i + 3] = 2 * (x[i + 3] - 1)
+    jac[k + 3, i + 4] = 3 * (x[i + 4] - 1) ** 2
+    jac[k + 4, i] = 2 * x[i] * x[i + 3]
+    jac[k + 4, i + 3] = x[i] ** 2 + cos
+    jac[k + 4, i + 4] = -cos
+    jac[k + 5, i + 1] = 1
+    jac[k + 5, i + 2] = 4 * x[i + 2] ** 3 * x[i + 3] ** 2
+    jac[k + 5, i + 3] = 2 * x[i + 2] ** 4 * x[i + 3]
+    return jac
+
+
+def _luksan12_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = (len(x) - 2) // 3
+    i = np.arange(0, 3 * n, 3)
+    f0, f1, f2, f3, f4, f5 = _luksan12(x).reshape(n, 6).T
+    cos = np.cos(x[i + 3] - x[i + 4])
+    gradient = np.zeros(len(x))
+    gradient[i] += 20 * x[i] * f0 + 2 * x[i] * x[i + 3] * f4
+    gradient[i + 1] += -10 * f0 + f5
+    gradient[i + 2] += f1 + 4 * x[i + 2] ** 3 * x[i + 3] ** 2 * f5
+    gradient[i + 3] += (
+        2 * (x[i + 3] - 1) * f2
+        + (x[i] ** 2 + cos) * f4
+        + 2 * x[i + 2] ** 4 * x[i + 3] * f5
+    )
+    gradient[i + 4] += 3 * (x[i + 4] - 1) ** 2 * f3 - cos * f4
+    return 2 * gradient
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Luksan13(BenchmarkFunction):
     """The LUKSAN13 function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 27003.6 and a better one
+    # with 24949.7.
+    multimodal = True
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _luksan13(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _luksan13_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _luksan13_gradient
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params >= 5 and (n_params - 2) % 3 == 0
 
 
 def _luksan13(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -109,13 +273,70 @@ def _luksan13(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _luksan13_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = (len(x) - 2) // 3
+    i = np.arange(0, 3 * n, 3)
+    k = np.arange(0, 7 * n, 7)
+    jac = np.zeros((7 * n, len(x)))
+    jac[k, i] = 20 * x[i]
+    jac[k, i + 1] = -10
+    jac[k + 1, i + 1] = 20 * x[i + 1]
+    jac[k + 1, i + 2] = -10
+    jac[k + 2, i + 2] = 2 * (x[i + 2] - x[i + 3])
+    jac[k + 2, i + 3] = -2 * (x[i + 2] - x[i + 3])
+    jac[k + 3, i + 3] = 2 * (x[i + 3] - x[i + 4])
+    jac[k + 3, i + 4] = -2 * (x[i + 3] - x[i + 4])
+    jac[k + 4, i] = 1
+    jac[k + 4, i + 1] = 2 * x[i + 1]
+    jac[k + 4, i + 2] = 1
+    jac[k + 5, i + 1] = 1
+    jac[k + 5, i + 2] = -2 * x[i + 2]
+    jac[k + 5, i + 3] = 1
+    jac[k + 6, i + 1] = x[i + 4]
+    jac[k + 6, i + 4] = x[i + 1]
+    return jac
+
+
+def _luksan13_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = (len(x) - 2) // 3
+    i = np.arange(0, 3 * n, 3)
+    f0, f1, f2, f3, f4, f5, f6 = _luksan13(x).reshape(n, 7).T
+    temp_1 = 2 * (x[i + 2] - x[i + 3]) * f2
+    temp_2 = 2 * (x[i + 3] - x[i + 4]) * f3
+    gradient = np.zeros(len(x))
+    gradient[i] += 20 * x[i] * f0 + f4
+    gradient[i + 1] += (
+        -10 * f0 + 20 * x[i + 1] * f1 + 2 * x[i + 1] * f4 + f5 + x[i + 4] * f6
+    )
+    gradient[i + 2] += -10 * f1 + temp_1 + f4 - 2 * x[i + 2] * f5
+    gradient[i + 3] += -temp_1 + temp_2 + f5
+    gradient[i + 4] += -temp_2 + x[i + 1] * f6
+    return 2 * gradient
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Luksan14(BenchmarkFunction):
     """The LUKSAN14 function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 124.4 and a better one
+    # with 123.9.
+    multimodal = True
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _luksan14(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _luksan14_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _luksan14_gradient
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params >= 5 and (n_params - 2) % 3 == 0
 
 
 def _luksan14(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -138,13 +359,61 @@ def _luksan14(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _luksan14_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = (len(x) - 2) // 3
+    i = np.arange(0, 3 * n, 3)
+    k = np.arange(0, 7 * n, 7)
+    jac = np.zeros((7 * n, len(x)))
+    jac[k, i] = 20 * x[i]
+    jac[k, i + 1] = -10
+    jac[k + 1, i + 1] = 1
+    jac[k + 1, i + 2] = 1
+    jac[k + 2, i + 3] = 1
+    jac[k + 3, i + 4] = 1
+    jac[k + 4, i] = 1
+    jac[k + 4, i + 1] = 3
+    jac[k + 5, i + 2] = 1
+    jac[k + 5, i + 3] = 1
+    jac[k + 5, i + 4] = -2
+    jac[k + 6, i + 1] = 20 * x[i + 1]
+    jac[k + 6, i + 4] = -10
+    return jac
+
+
+def _luksan14_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = (len(x) - 2) // 3
+    i = np.arange(0, 3 * n, 3)
+    f0, f1, f2, f3, f4, f5, f6 = _luksan14(x).reshape(n, 7).T
+    gradient = np.zeros(len(x))
+    gradient[i] += 20 * x[i] * f0 + f4
+    gradient[i + 1] += -10 * f0 + f1 + 3 * f4 + 20 * x[i + 1] * f6
+    gradient[i + 2] += f1 + f5
+    gradient[i + 3] += f2 + f5
+    gradient[i + 4] += f3 - 2 * f5 - 10 * f6
+    return 2 * gradient
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Luksan15(BenchmarkFunction):
     """The LUKSAN15 function from the CUTEst collection."""
 
+    # The derivative of the absolute value is not defined at zero.
+    differentiable = False
+    convex = False
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _luksan15(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _luksan15_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _luksan15_gradient
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params >= 4 and n_params % 2 == 0
 
 
 def _luksan15(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -168,13 +437,120 @@ def _luksan15(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _luksan15_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    outer, inner = _calculate_luksan15_derivative_factors(x)
+    return _create_jac_with_overlapping_blocks(
+        outer[:, :, np.newaxis] * inner[:, np.newaxis, :], dim_in=len(x)
+    )
+
+
+def _luksan15_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    outer, inner = _calculate_luksan15_derivative_factors(x)
+    weights = (_luksan15(x).reshape(-1, 4) * outer).sum(axis=1, keepdims=True)
+    return 2 * _sum_overlapping_blocks(weights * inner, dim_in=len(x))
+
+
+def _calculate_luksan15_derivative_factors(
+    x: NDArray[np.float64],
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Calculate factors whose products are the derivatives of the residuals.
+
+    Each block of four residuals depends on four neighboring parameters via the product
+    of their powers. The derivatives are only defined if no parameter is zero.
+
+    Args:
+        x: The parameters.
+
+    Returns:
+        - Array of shape (n_blocks, 4) with one factor for each residual.
+        - Array of shape (n_blocks, 4) with one factor for each parameter.
+
+    """
+    blocks = _get_overlapping_blocks(x)
+    powers = np.arange(1, 5)
+    product = np.abs((blocks**powers).prod(axis=1, keepdims=True))
+    j = np.arange(1, 5)
+    outer = np.zeros(blocks.shape)
+    for p in range(1, 4):
+        outer -= p / j**2 * product ** (1 / (p * j))
+    return outer, powers / blocks
+
+
+def _get_overlapping_blocks(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Get the blocks of four neighboring parameters that start at every second one.
+
+    Args:
+        x: The parameters.
+
+    Returns:
+        Array of shape (n_blocks, 4).
+
+    """
+    starts = np.arange(0, len(x) - 2, 2)
+    return x[starts.reshape(-1, 1) + np.arange(4)]
+
+
+def _create_jac_with_overlapping_blocks(
+    derivatives: NDArray[np.float64], dim_in: int
+) -> NDArray[np.float64]:
+    """Create the jacobian if each block of parameters affects four residuals.
+
+    Args:
+        derivatives: The derivatives of the four residuals of each block with respect
+            to the four parameters of the block, shape (n_blocks, 4, 4).
+        dim_in: The number of parameters.
+
+    Returns:
+        The jacobian, shape (4 * n_blocks, dim_in).
+
+    """
+    n_blocks = len(derivatives)
+    jac = np.zeros((4 * n_blocks, dim_in))
+    for block in range(n_blocks):
+        jac[4 * block : 4 * block + 4, 2 * block : 2 * block + 4] = derivatives[block]
+    return jac
+
+
+def _sum_overlapping_blocks(
+    values: NDArray[np.float64], dim_in: int
+) -> NDArray[np.float64]:
+    """Add up the values that belong to the same parameter in different blocks.
+
+    Args:
+        values: One value for each parameter of each block, shape (n_blocks, 4).
+        dim_in: The number of parameters.
+
+    Returns:
+        The sums, shape (dim_in,).
+
+    """
+    starts = np.arange(0, dim_in - 2, 2)
+    out = np.zeros(dim_in)
+    for k in range(4):
+        out[starts + k] += values[:, k]
+    return out
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Luksan16(BenchmarkFunction):
     """The LUKSAN16 function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _luksan16(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _luksan16_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _luksan16_gradient
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params >= 4 and n_params % 2 == 0
 
 
 def _luksan16(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -197,13 +573,62 @@ def _luksan16(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _luksan16_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    outer = _calculate_luksan16_outer_derivative(x)
+    return _create_jac_with_overlapping_blocks(
+        outer[:, :, np.newaxis] * np.arange(1, 5), dim_in=len(x)
+    )
+
+
+def _luksan16_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    outer = _calculate_luksan16_outer_derivative(x)
+    weights = (_luksan16(x).reshape(-1, 4) * outer).sum(axis=1, keepdims=True)
+    return 2 * _sum_overlapping_blocks(weights * np.arange(1, 5), dim_in=len(x))
+
+
+def _calculate_luksan16_outer_derivative(
+    x: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Calculate the derivatives with respect to the weighted sums of the parameters.
+
+    Each block of four residuals depends on four neighboring parameters via their sum
+    with the weights 1, 2, 3 and 4.
+
+    Args:
+        x: The parameters.
+
+    Returns:
+        The derivatives of the residuals, shape (n_blocks, 4).
+
+    """
+    weighted_sum = (_get_overlapping_blocks(x) @ np.arange(1, 5)).reshape(-1, 1)
+    j = np.arange(1, 5)
+    out = np.zeros((len(weighted_sum), 4))
+    for p in range(1, 4):
+        out -= p / j**2 * np.exp(weighted_sum / (p * j))
+    return out
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Luksan17(BenchmarkFunction):
     """The LUKSAN17 function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _luksan17(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _luksan17_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _luksan17_gradient
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params >= 4 and n_params % 2 == 0
 
 
 def _luksan17(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -226,13 +651,56 @@ def _luksan17(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _luksan17_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return _create_jac_with_overlapping_blocks(
+        _calculate_luksan17_derivatives(x), dim_in=len(x)
+    )
+
+
+def _luksan17_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _luksan17(x).reshape(-1, 4, 1)
+    values = (fvec * _calculate_luksan17_derivatives(x)).sum(axis=1)
+    return 2 * _sum_overlapping_blocks(values, dim_in=len(x))
+
+
+def _calculate_luksan17_derivatives(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Calculate the derivatives of each block of residuals.
+
+    Args:
+        x: The parameters.
+
+    Returns:
+        The derivatives of the four residuals of each block with respect to the four
+        parameters of the block, shape (n_blocks, 4, 4).
+
+    """
+    blocks = _get_overlapping_blocks(x)[:, np.newaxis, :]
+    j = np.arange(1, 5).reshape(-1, 1)
+    q = np.arange(1, 5)
+    return j * q**2 * np.cos(blocks) + j**2 * q * np.sin(blocks)
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Luksan21(BenchmarkFunction):
     """The LUKSAN21 function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    # The jacobian is invertible at all parameters. Therefore, the gradient can only be
+    # zero where all residuals are zero.
+    multimodal = False
+    min_n_params = 2
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _luksan21(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _luksan21_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _luksan21_gradient
+        return None
 
 
 def _luksan21(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -254,13 +722,72 @@ def _luksan21(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _luksan21_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    dim_in = len(x)
+    return _create_tridiagonal_matrix(
+        lower=-1, diagonal=_calculate_luksan21_jac_diagonal(x), upper=-1, dim=dim_in
+    )
+
+
+def _luksan21_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _luksan21(x)
+    gradient = _calculate_luksan21_jac_diagonal(x) * fvec
+    gradient[1:] -= fvec[:-1]
+    gradient[:-1] -= fvec[1:]
+    return 2 * gradient
+
+
+def _calculate_luksan21_jac_diagonal(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Calculate the derivative of each residual with respect to its own parameter."""
+    h = 1 / (len(x) + 1)
+    i = np.arange(1, len(x) + 1)
+    return 2 + 1.5 * h**2 * (x + i * h + 1) ** 2
+
+
+def _create_tridiagonal_matrix(
+    lower: float | NDArray[np.float64],
+    diagonal: float | NDArray[np.float64],
+    upper: float | NDArray[np.float64],
+    dim: int,
+) -> NDArray[np.float64]:
+    """Create a matrix that is zero except for three diagonals.
+
+    Args:
+        lower: Entries below the diagonal. A number or an array of shape (dim - 1,).
+        diagonal: Entries on the diagonal. A number or an array of shape (dim,).
+        upper: Entries above the diagonal. A number or an array of shape (dim - 1,).
+        dim: The number of rows and columns.
+
+    Returns:
+        The matrix, shape (dim, dim).
+
+    """
+    i = np.arange(dim)
+    out = np.zeros((dim, dim))
+    out[i[1:], i[:-1]] = lower
+    out[i, i] = diagonal
+    out[i[:-1], i[1:]] = upper
+    return out
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Luksan22(BenchmarkFunction):
     """The LUKSAN22 function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    min_n_params = 3
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _luksan22(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _luksan22_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _luksan22_gradient
+        return None
 
 
 def _luksan22(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -275,13 +802,61 @@ def _luksan22(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _luksan22_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    dim_in = len(x)
+    i = np.arange(dim_in - 2)
+    diff_1 = x[:-2] - x[1:-1]
+    diff_2 = x[1:-1] - x[2:]
+    temp_1 = 4 * diff_1 * np.exp(-(diff_1**2))
+    temp_2 = 4 * diff_2 * np.exp(-2 * diff_2**2)
+    jac = np.zeros((2 * dim_in - 2, dim_in))
+    jac[0, 0] = 1
+    jac[2 * i + 1, i] = 20 * x[:-2]
+    jac[2 * i + 1, i + 1] = -10
+    jac[2 * i + 2, i] = -temp_1
+    jac[2 * i + 2, i + 1] = temp_1 - temp_2
+    jac[2 * i + 2, i + 2] = temp_2
+    jac[-1, -2] = -20 * x[-2]
+    return jac
+
+
+def _luksan22_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _luksan22(x)
+    odd, even = fvec[1:-1:2], fvec[2:-1:2]
+    diff_1 = x[:-2] - x[1:-1]
+    diff_2 = x[1:-1] - x[2:]
+    temp_1 = 4 * diff_1 * np.exp(-(diff_1**2)) * even
+    temp_2 = 4 * diff_2 * np.exp(-2 * diff_2**2) * even
+    gradient = np.zeros(len(x))
+    gradient[0] = fvec[0]
+    gradient[:-2] += 20 * x[:-2] * odd - temp_1
+    gradient[1:-1] += -10 * odd + temp_1 - temp_2
+    gradient[2:] += temp_2
+    gradient[-2] -= 20 * x[-2] * fvec[-1]
+    return 2 * gradient
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Morebvne(BenchmarkFunction):
     """The MOREBVNE function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    # The jacobian is invertible at all parameters. Therefore, the gradient can only be
+    # zero where all residuals are zero.
+    multimodal = False
+    min_n_params = 2
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _morebvne(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _morebvne_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _morebvne_gradient
+        return None
 
 
 def _morebvne(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -299,6 +874,33 @@ def _morebvne(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _morebvne_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    dim_in = len(x)
+    diagonal = _calculate_morebvne_jac_diagonal(x)
+    jac = _create_tridiagonal_matrix(-1, diagonal, -1, dim=dim_in)
+    jac[-1, -2] = 1
+    return jac
+
+
+def _morebvne_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _morebvne(x)
+    gradient = _calculate_morebvne_jac_diagonal(x) * fvec
+    gradient[1:] -= fvec[:-1]
+    gradient[:-2] -= fvec[1:-1]
+    gradient[-2] += fvec[-1]
+    return 2 * gradient
+
+
+def _calculate_morebvne_jac_diagonal(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Calculate the derivative of each residual with respect to its own parameter."""
+    h = 1 / (len(x) + 1)
+    i = np.arange(1, len(x) + 1)
+    diagonal = 2 + 1.5 * h**2 * (x + i * h + 1) ** 2
+    # the last residual only contains its own parameter in the cubic term
+    diagonal[-1] -= 2
+    return diagonal
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Flosp2(BenchmarkFunction):
@@ -313,6 +915,11 @@ class Flosp2(BenchmarkFunction):
     ra: float = 1.0e7
     """The Rayleigh number."""
 
+    differentiable = True
+    convex = False
+    min_n_params = 59
+    max_n_params = 59
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _flosp2(
             x,
@@ -320,6 +927,23 @@ class Flosp2(BenchmarkFunction):
             b=np.array(self.b, dtype=np.float64),
             ra=self.ra,
         )
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(
+                _flosp2_jac,
+                a=np.array(self.a, dtype=np.float64),
+                b=np.array(self.b, dtype=np.float64),
+                ra=self.ra,
+            )
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(
+                _flosp2_gradient,
+                a=np.array(self.a, dtype=np.float64),
+                b=np.array(self.b, dtype=np.float64),
+                ra=self.ra,
+            )
+        return None
 
 
 @njit
@@ -436,13 +1060,107 @@ def _flosp2(
     return fvec
 
 
+def _flosp2_jac(
+    x: NDArray[np.float64], a: NDArray[np.float64], b: NDArray[np.float64], ra: float
+) -> NDArray[np.float64]:
+    n = 5
+    dim_in = len(x)
+    inverse_h = 2.0
+    theta = 0.5 * np.pi
+    pi1 = -0.5 * ra * np.cos(theta)
+    pi2 = 0.5 * ra * np.sin(theta)
+
+    # The parameters are three functions on a grid. ``index`` contains the position of
+    # each grid point in x. The boundary of the third function is fixed. The derivatives
+    # with respect to those points are collected in an additional last column that is
+    # dropped in the end.
+    index = np.full((3, n, n), dim_in)
+    index[:2] = np.arange(2 * n**2).reshape(2, n, n)
+    index[2, 1:-1, 1:-1] = np.arange(2 * n**2, dim_in).reshape(n - 2, n - 2)
+    values = np.append(x, 1.0)[index]
+    jac = np.zeros((59, dim_in + 1))
+
+    # residuals at the interior grid points
+    i, j = (arr.flatten() for arr in np.meshgrid([1, 2, 3], [1, 2, 3], indexing="ij"))
+    rows = np.arange(27).reshape(3, 9)
+    for equation, function in [(0, 0), (1, 2), (2, 1)]:
+        jac[rows[equation], index[function, i, j]] -= 4 * inverse_h**2
+        for di, dj in [(1, 0), (-1, 0), (0, 1), (0, -1)]:
+            jac[rows[equation], index[function, i + di, j + dj]] += inverse_h**2
+
+    jac[rows[0], index[1, i + 1, j]] -= pi1 * inverse_h / 2
+    jac[rows[0], index[1, i - 1, j]] += pi1 * inverse_h / 2
+    jac[rows[0], index[1, i, j + 1]] -= pi2 * inverse_h / 2
+    jac[rows[0], index[1, i, j - 1]] += pi2 * inverse_h / 2
+    jac[rows[1], index[0, i, j]] += 0.25
+
+    temp = 0.25 * inverse_h**2
+    for first, second in [(1, 2), (2, 1)]:
+        diff_i = values[second, i + 1, j] - values[second, i - 1, j]
+        diff_j = values[second, i, j + 1] - values[second, i, j - 1]
+        sign = 1 if first == 1 else -1
+        jac[rows[2], index[first, i, j + 1]] += sign * temp * diff_i
+        jac[rows[2], index[first, i, j - 1]] -= sign * temp * diff_i
+        jac[rows[2], index[first, i + 1, j]] -= sign * temp * diff_j
+        jac[rows[2], index[first, i - 1, j]] += sign * temp * diff_j
+
+    # residuals at the boundary; residuals at the corners have two parts
+    boundary = np.zeros((n, n), dtype=np.int64)
+    boundary[0] = np.arange(27, 32)
+    boundary[-1] = np.arange(32, 37)
+    boundary[1:-1, 0] = np.arange(37, 40)
+    boundary[1:-1, -1] = np.arange(40, 43)
+
+    slope = 2 * inverse_h
+    jac[boundary[:, -1], index[1, :, -1]] += slope * a[0] + a[1]
+    jac[boundary[:, -1], index[1, :, -2]] -= slope * a[0]
+    jac[boundary[:, 0], index[1, :, 1]] += slope * b[0]
+    jac[boundary[:, 0], index[1, :, 0]] += b[1] - slope * b[0]
+    jac[boundary[-1], index[1, -1]] += slope
+    jac[boundary[-1], index[1, -2]] -= slope
+    jac[boundary[0], index[1, 1]] += slope
+    jac[boundary[0], index[1, 0]] -= slope
+
+    boundary = boundary + 16
+    jac[boundary[:, -1], index[2, :, -2]] += slope
+    jac[boundary[:, -1], index[2, :, -1]] -= slope
+    jac[boundary[:, 0], index[2, :, 1]] += slope
+    jac[boundary[:, 0], index[2, :, 0]] -= slope
+    jac[boundary[-1], index[2, -2]] += slope
+    jac[boundary[-1], index[2, -1]] -= slope
+    jac[boundary[0], index[2, 1]] += slope
+    jac[boundary[0], index[2, 0]] -= slope
+
+    return jac[:, :-1]
+
+
+def _flosp2_gradient(
+    x: NDArray[np.float64], a: NDArray[np.float64], b: NDArray[np.float64], ra: float
+) -> NDArray[np.float64]:
+    return 2 * _flosp2(x, a=a, b=b, ra=ra) @ _flosp2_jac(x, a=a, b=b, ra=ra)
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Oscigrne(BenchmarkFunction):
     """The OSCIGRNE function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 35.8; the global minimum
+    # is zero.
+    multimodal = True
+    min_n_params = 2
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _oscigrne(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _oscigrne_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _oscigrne_gradient
+        return None
 
 
 def _oscigrne(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -460,13 +1178,58 @@ def _oscigrne(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _oscigrne_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    dim_in = len(x)
+    rho = 500
+    i = np.arange(1, dim_in - 1)
+    jac = np.zeros((dim_in, dim_in))
+    jac[0, 0] = 0.5 - 4 * rho * (x[1] - 6 * x[0] ** 2 + 1)
+    jac[0, 1] = -4 * rho * x[0]
+    jac[i, i - 1] = 8 * rho * x[:-2] * (2 * x[2:] - 1)
+    jac[i, i] = 2 * rho
+    jac[i, i + 1] = -4 * rho * (2 * x[2:] - 2 * x[:-2] ** 2 + 1)
+    jac[-1, -2] = -8 * rho * x[-2]
+    jac[-1, -1] = 2 * rho
+    return jac
+
+
+def _oscigrne_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    rho = 500
+    fvec = _oscigrne(x)
+    gradient = np.zeros(len(x))
+    gradient[0] = (0.5 - 4 * rho * (x[1] - 6 * x[0] ** 2 + 1)) * fvec[0]
+    gradient[1] = -4 * rho * x[0] * fvec[0]
+    gradient[:-2] += 8 * rho * x[:-2] * (2 * x[2:] - 1) * fvec[1:-1]
+    gradient[1:-1] += 2 * rho * fvec[1:-1]
+    gradient[2:] -= 4 * rho * (2 * x[2:] - 2 * x[:-2] ** 2 + 1) * fvec[1:-1]
+    gradient[-2] -= 8 * rho * x[-2] * fvec[-1]
+    gradient[-1] += 2 * rho * fvec[-1]
+    return 2 * gradient
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Spmsqrt(BenchmarkFunction):
     """The SPMSQRT function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 4.34; the global minimum
+    # is zero.
+    multimodal = True
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _spmsqrt(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _spmsqrt_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _spmsqrt_gradient
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params >= 10 and (n_params + 2) % 3 == 0
 
 
 def _spmsqrt(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -543,13 +1306,77 @@ def _spmsqrt(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fmat.flatten()
 
 
+def _spmsqrt_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    rows, columns = _get_spmsqrt_positions(len(x))
+    xmat = np.zeros((rows[-1] + 1, rows[-1] + 1))
+    xmat[rows, columns] = x
+    return _calculate_jac_of_matrix_products(xmat, xmat, rows, columns)
+
+
+def _spmsqrt_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    rows, columns = _get_spmsqrt_positions(len(x))
+    xmat = np.zeros((rows[-1] + 1, rows[-1] + 1))
+    xmat[rows, columns] = x
+    fmat = _spmsqrt(x).reshape(xmat.shape)
+    return 2 * (fmat @ xmat.T + xmat.T @ fmat)[rows, columns]
+
+
+def _get_spmsqrt_positions(
+    dim_in: int,
+) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
+    """Get the row and column of each parameter in the tridiagonal matrix."""
+    i = np.arange(dim_in)
+    return (i + 1) // 3, i // 3 + (i % 3 == 1)
+
+
+def _calculate_jac_of_matrix_products(
+    left: NDArray[np.float64],
+    right: NDArray[np.float64],
+    rows: NDArray[np.int64],
+    columns: NDArray[np.int64],
+) -> NDArray[np.float64]:
+    """Calculate the derivative of ``X @ right + left @ X`` with respect to X.
+
+    With ``left = right = X`` this is the derivative of ``X @ X``.
+
+    Args:
+        left: Array of shape (m, m).
+        right: Array of shape (m, m).
+        rows: The rows of the entries of X that are parameters, shape (n_params,).
+        columns: The columns of the entries of X that are parameters, shape (n_params,).
+
+    Returns:
+        The derivative of the flattened result, shape (m**2, n_params).
+
+    """
+    dim = len(left)
+    params = np.arange(len(rows))
+    jac = np.zeros((dim, dim, len(rows)))
+    jac[rows, :, params] += right[columns]
+    jac[:, columns, params] += left[:, rows]
+    return jac.reshape(dim**2, len(rows))
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Semicon2(BenchmarkFunction):
     """The SEMICON2 function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    # The jacobian is invertible at all parameters. Therefore, the gradient can only be
+    # zero where all residuals are zero.
+    multimodal = False
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _semicon2(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _semicon2_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _semicon2_gradient
+        return None
 
 
 def _semicon2(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -598,6 +1425,29 @@ def _semicon2(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _semicon2_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    diagonal = _calculate_semicon2_jac_diagonal(x)
+    return _create_tridiagonal_matrix(1, diagonal, 1, dim=len(x))
+
+
+def _semicon2_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _semicon2(x)
+    gradient = _calculate_semicon2_jac_diagonal(x) * fvec
+    gradient[1:] += fvec[:-1]
+    gradient[:-1] += fvec[1:]
+    return 2 * gradient
+
+
+def _calculate_semicon2_jac_diagonal(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Calculate the derivative of each residual with respect to its own parameter."""
+    lambda_ = 0.2
+    lb = lambda_ * 40.0
+    lub = lambda_ * 700.0
+    h = (0.00001 + 0.00009) / (len(x) + 1)
+    temp = 1e12 * np.exp(-lb * x) + 1e13 * np.exp(lb * (x - lub))
+    return -2 - lambda_ * h**2 * lb * temp
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Qr3d(BenchmarkFunction):
@@ -606,8 +1456,21 @@ class Qr3d(BenchmarkFunction):
     m: int = 5
     """The number of rows and columns of the matrices Q and R."""
 
+    differentiable = True
+    convex = False
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _qr3d(x, m=self.m)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_qr3d_jac, m=self.m)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_qr3d_gradient, m=self.m)
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params == self.m**2 + self.m * (self.m + 1) // 2
 
 
 def _qr3d(x: NDArray[np.float64], m: int) -> NDArray[np.float64]:
@@ -651,13 +1514,108 @@ def _qr3d(x: NDArray[np.float64], m: int) -> NDArray[np.float64]:
     return np.concatenate((omat[np.triu_indices_from(omat)].flatten(), fmat.flatten()))
 
 
+def _qr3d_jac(x: NDArray[np.float64], m: int) -> NDArray[np.float64]:
+    rows, columns = np.triu_indices(m)
+    return _calculate_jac_of_qr_decomposition(x, m, rows, columns)
+
+
+def _qr3d_gradient(x: NDArray[np.float64], m: int) -> NDArray[np.float64]:
+    rows, columns = np.triu_indices(m)
+    return _calculate_gradient_of_qr_decomposition(x, _qr3d(x, m=m), m, rows, columns)
+
+
+def _calculate_jac_of_qr_decomposition(
+    x: NDArray[np.float64],
+    m: int,
+    rows: NDArray[np.int64],
+    columns: NDArray[np.int64],
+) -> NDArray[np.float64]:
+    """Calculate the jacobian of the residuals of a QR decomposition.
+
+    The residuals are the upper triangle of ``Q @ Q.T`` and all entries of ``Q @ R``,
+    both up to a constant.
+
+    Args:
+        x: The parameters. The first m**2 are the entries of Q, the others those entries
+            of R that are not fixed at zero.
+        m: The number of rows and columns of Q and R.
+        rows: The rows of the parameters in R.
+        columns: The columns of the parameters in R.
+
+    Returns:
+        The jacobian, shape (m * (m + 1) / 2 + m**2, n_params).
+
+    """
+    q = x[: m**2].reshape(m, m)
+    r = np.zeros((m, m))
+    r[rows, columns] = x[m**2 :]
+    identity = np.eye(m)
+
+    # dimensions: row and column of the product, row and column of the matrix
+    qq_wrt_q = np.einsum("ia,jb->ijab", identity, q)
+    qq_wrt_q = qq_wrt_q + qq_wrt_q.transpose(1, 0, 2, 3)
+    qr_wrt_q = np.einsum("ia,bj->ijab", identity, r)
+    qr_wrt_r = np.einsum("ia,jb->ijab", q, identity)
+
+    upper = np.triu_indices(m)
+    n_orthogonality = len(upper[0])
+    jac = np.zeros((n_orthogonality + m**2, len(x)))
+    jac[:n_orthogonality, : m**2] = qq_wrt_q[upper].reshape(n_orthogonality, m**2)
+    jac[n_orthogonality:, : m**2] = qr_wrt_q.reshape(m**2, m**2)
+    jac[n_orthogonality:, m**2 :] = qr_wrt_r[:, :, rows, columns].reshape(m**2, -1)
+    return jac
+
+
+def _calculate_gradient_of_qr_decomposition(
+    x: NDArray[np.float64],
+    fvec: NDArray[np.float64],
+    m: int,
+    rows: NDArray[np.int64],
+    columns: NDArray[np.int64],
+) -> NDArray[np.float64]:
+    """Calculate the gradient of the sum of squares of a QR decomposition.
+
+    Args:
+        x: See ``_calculate_jac_of_qr_decomposition``.
+        fvec: The residuals at x.
+        m: See ``_calculate_jac_of_qr_decomposition``.
+        rows: See ``_calculate_jac_of_qr_decomposition``.
+        columns: See ``_calculate_jac_of_qr_decomposition``.
+
+    Returns:
+        The gradient, shape (n_params,).
+
+    """
+    q = x[: m**2].reshape(m, m)
+    r = np.zeros((m, m))
+    r[rows, columns] = x[m**2 :]
+    omat = np.zeros((m, m))
+    omat[np.triu_indices(m)] = fvec[: -(m**2)]
+    fmat = fvec[-(m**2) :].reshape(m, m)
+    wrt_q = (omat + omat.T) @ q + fmat @ r.T
+    wrt_r = (q.T @ fmat)[rows, columns]
+    return 2 * np.concatenate([wrt_q.flatten(), wrt_r])
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Qr3dbd(BenchmarkFunction):
     """The QR3DBD function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    min_n_params = 37
+    max_n_params = 37
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _qr3dbd(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _qr3dbd_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _qr3dbd_gradient
+        return None
 
 
 def _qr3dbd(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -708,6 +1666,23 @@ def _qr3dbd(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return np.concatenate((omat[np.triu_indices_from(omat)].flatten(), fmat.flatten()))
 
 
+def _qr3dbd_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    rows, columns = _get_qr3dbd_positions()
+    return _calculate_jac_of_qr_decomposition(x, 5, rows, columns)
+
+
+def _qr3dbd_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    rows, columns = _get_qr3dbd_positions()
+    return _calculate_gradient_of_qr_decomposition(x, _qr3dbd(x), 5, rows, columns)
+
+
+def _get_qr3dbd_positions() -> tuple[NDArray[np.int64], NDArray[np.int64]]:
+    """Get the rows and columns of the parameters in the banded matrix R."""
+    rows, columns = np.triu_indices(5)
+    in_band = columns - rows <= 2
+    return rows[in_band], columns[in_band]
+
+
 @mark.least_squares
 @dataclass(frozen=True, eq=False)
 class Eigen(BenchmarkFunction):
@@ -717,8 +1692,24 @@ class Eigen(BenchmarkFunction):
     """The symmetric matrix whose eigendecomposition is searched, shape (m, m). The
     number of parameters is m * (m + 1)."""
 
+    differentiable = True
+    convex = False
+    # With the matrix of the eigenb problem, there is a local minimum with a function
+    # value of about 1.557 and points with values below 0.44.
+    multimodal = True
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _eigen(x, matrix=self.matrix)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_eigen_jac, matrix=self.matrix)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_eigen_gradient, matrix=self.matrix)
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params == len(self.matrix) * (len(self.matrix) + 1)
 
 
 def _eigen(x: NDArray[np.float64], matrix: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -730,13 +1721,60 @@ def _eigen(x: NDArray[np.float64], matrix: NDArray[np.float64]) -> NDArray[np.fl
     return np.concatenate((emat.flatten(), omat.flatten()))
 
 
+def _eigen_jac(
+    x: NDArray[np.float64], matrix: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    dim = len(matrix)
+    dvec = x[:dim]
+    qmat = x[dim:].reshape(dim, dim)
+    rows, columns = (arr.flatten() for arr in np.indices((dim, dim)))
+    jac = np.zeros((2 * dim**2, len(x)))
+    jac[: dim**2, :dim] = np.einsum("ik,kj->ijk", qmat, qmat).reshape(dim**2, dim)
+    jac[: dim**2, dim:] = _calculate_jac_of_matrix_products(
+        qmat * dvec, dvec.reshape(-1, 1) * qmat, rows, columns
+    )
+    jac[dim**2 :, dim:] = _calculate_jac_of_matrix_products(qmat, qmat, rows, columns)
+    return jac
+
+
+def _eigen_gradient(
+    x: NDArray[np.float64], matrix: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    dim = len(matrix)
+    dvec = x[:dim]
+    qmat = x[dim:].reshape(dim, dim)
+    emat, omat = _eigen(x, matrix=matrix).reshape(2, dim, dim)
+    wrt_dvec = ((qmat.T @ emat) * qmat).sum(axis=1)
+    wrt_qmat = (
+        emat @ (dvec.reshape(-1, 1) * qmat).T
+        + (qmat * dvec).T @ emat
+        + omat @ qmat.T
+        + qmat.T @ omat
+    )
+    return 2 * np.concatenate([wrt_dvec, wrt_qmat.flatten()])
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class ExtendedPowellSingular(BenchmarkFunction):
     """The extended Powell singular function (POWELLSE in the CUTEst collection)."""
 
+    differentiable = True
+    convex = True
+    multimodal = False
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _extended_powell_singular(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _extended_powell_singular_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _extended_powell_singular_gradient
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params >= 4 and n_params % 4 == 0
 
 
 def _extended_powell_singular(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -747,6 +1785,34 @@ def _extended_powell_singular(x: NDArray[np.float64]) -> NDArray[np.float64]:
     fvec[2::4] = (x[1::4] - 2 * x[2::4]) ** 2
     fvec[3::4] = 10 * (x[0::4] - x[3::4]) ** 2
     return fvec
+
+
+def _extended_powell_singular_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    i = np.arange(0, len(x), 4)
+    temp_1 = 2 * (x[i + 1] - 2 * x[i + 2])
+    temp_2 = 20 * (x[i] - x[i + 3])
+    jac = np.zeros((len(x), len(x)))
+    jac[i, i] = 1
+    jac[i, i + 1] = 10
+    jac[i + 1, i + 2] = 5
+    jac[i + 1, i + 3] = -5
+    jac[i + 2, i + 1] = temp_1
+    jac[i + 2, i + 2] = -2 * temp_1
+    jac[i + 3, i] = temp_2
+    jac[i + 3, i + 3] = -temp_2
+    return jac
+
+
+def _extended_powell_singular_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    f0, f1, f2, f3 = _extended_powell_singular(x).reshape(-1, 4).T
+    temp_1 = 2 * (x[1::4] - 2 * x[2::4]) * f2
+    temp_2 = 20 * (x[::4] - x[3::4]) * f3
+    gradient = np.zeros(len(x))
+    gradient[::4] = f0 + temp_2
+    gradient[1::4] = 10 * f0 + temp_1
+    gradient[2::4] = 5 * f1 - 2 * temp_1
+    gradient[3::4] = -5 * f1 - temp_2
+    return 2 * gradient
 
 
 @mark.least_squares
@@ -763,8 +1829,21 @@ class Hydcar(BenchmarkFunction):
     k: int
     """The index of the feed plate."""
 
+    differentiable = True
+    convex = False
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _hydcar(x, n=self.n, m=self.m, k=self.k)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_hydcar_jac, n=self.n, m=self.m, k=self.k)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_hydcar_gradient, n=self.n, m=self.m, k=self.k)
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params == self.n * (self.m + 2) - 1
 
 
 @njit
@@ -883,13 +1962,219 @@ def _hydcar(x_in: NDArray[np.float64], n: int, m: int, k: int) -> NDArray[np.flo
     return out
 
 
+def _hydcar_jac(
+    x_in: NDArray[np.float64], n: int, m: int, k: int
+) -> NDArray[np.float64]:
+    x = x_in[: n * m].reshape(n, m)
+    t = x_in[n * m : 4 * n].reshape(-1, 1)
+    v = x_in[4 * n :]
+
+    avec = np.array([9.647, 9.953, 9.466])
+    bvec = np.array([-2998, -3448.10, -3347.25])
+    cvec = np.array([230.66, 235.88, 215.31])
+    alp = np.array([37.6, 48.2, 45.4])
+    be = np.array([8425, 9395, 10466])
+    bep = np.array([24.2, 35.6, 31.9])
+    flow_difference = np.where(np.arange(n - 1) < k, 40.0, -60.0)
+
+    x_index = np.arange(n * m).reshape(n, m)
+    t_index = np.arange(n * m, 4 * n)
+    v_index = np.arange(4 * n, len(x_in))
+
+    volatility = np.exp(avec + bvec / (t + cvec))
+    jacs = _calculate_distillation_jacs(
+        x=x,
+        v=v,
+        flow_difference=flow_difference,
+        volatility=volatility,
+        volatility_deriv=-volatility * bvec / (t + cvec) ** 2,
+        vapor_enthalpy=be + bep * t,
+        vapor_enthalpy_deriv=np.tile(bep, (n, 1)),
+        liquid_enthalpy=alp * t,
+        liquid_enthalpy_deriv=np.tile(alp, (n, 1)),
+        x_index=x_index,
+        t_index=t_index,
+        v_index=v_index,
+    )
+
+    # In the energy balance of the feed plate, _hydcar evaluates the enthalpy of the
+    # incoming liquid at the temperature of the plate below.
+    t_diff = (t[k - 1] - t[k]).item()
+    liquid_flow = v[k - 1] + flow_difference[k - 1]
+    enthalpy_slope = liquid_flow * (x[k] @ alp)
+    feed_plate = jacs.energy_middle[k - 1]
+    feed_plate[x_index[k]] += liquid_flow * alp * t_diff
+    feed_plate[v_index[k - 1]] += (x[k] @ alp) * t_diff
+    feed_plate[t_index[k - 1]] += enthalpy_slope
+    feed_plate[t_index[k]] -= enthalpy_slope
+
+    return np.vstack(
+        [
+            jacs.mass_first * 1e-2,
+            jacs.mass_last,
+            jacs.mass_middle.reshape(-1, len(x_in)) * 1e-2,
+            jacs.vapor_sums,
+            jacs.energy_first * 1e-5,
+            jacs.energy_middle * 1e-5,
+        ]
+    )
+
+
+def _hydcar_gradient(
+    x_in: NDArray[np.float64], n: int, m: int, k: int
+) -> NDArray[np.float64]:
+    return 2 * _hydcar(x_in, n=n, m=m, k=k) @ _hydcar_jac(x_in, n=n, m=m, k=k)
+
+
+class _DistillationJacs(NamedTuple):
+    """Unscaled jacobians of the residuals of a distillation column."""
+
+    mass_first: NDArray[np.float64]
+    """Mass balances of the first plate, shape (n_components, n_params)."""
+
+    mass_middle: NDArray[np.float64]
+    """Mass balances of the plates between the first and the last, shape
+    (n_plates - 2, n_components, n_params)."""
+
+    mass_last: NDArray[np.float64]
+    """Mass balances of the last plate, shape (n_components, n_params)."""
+
+    vapor_sums: NDArray[np.float64]
+    """Sums of the vapor shares of each plate, shape (n_plates, n_params)."""
+
+    energy_first: NDArray[np.float64]
+    """Energy balance of the first plate, shape (n_params,)."""
+
+    energy_middle: NDArray[np.float64]
+    """Energy balances of the plates between the first and the last, shape
+    (n_plates - 2, n_params)."""
+
+
+def _calculate_distillation_jacs(
+    *,
+    x: NDArray[np.float64],
+    v: NDArray[np.float64],
+    flow_difference: NDArray[np.float64],
+    volatility: NDArray[np.float64],
+    volatility_deriv: NDArray[np.float64],
+    vapor_enthalpy: NDArray[np.float64],
+    vapor_enthalpy_deriv: NDArray[np.float64],
+    liquid_enthalpy: NDArray[np.float64],
+    liquid_enthalpy_deriv: NDArray[np.float64],
+    x_index: NDArray[np.int64],
+    t_index: NDArray[np.int64],
+    v_index: NDArray[np.int64],
+) -> _DistillationJacs:
+    """Calculate the jacobians of the residuals of a distillation column.
+
+    The Hydcar and Methane functions have the same structure: Vapor flows from each
+    plate to the next one and liquid flows back. The residuals are the balances of the
+    mass of each component and of the energy on each plate and the sums of the shares
+    of the components in the vapor.
+
+    Args:
+        x: Shares of the components in the liquid, shape (n_plates, n_components).
+        v: Vapor flow from each plate to the next one, shape (n_plates - 1,).
+        flow_difference: Liquid flow from the next plate minus the vapor flow to it,
+            shape (n_plates - 1,).
+        volatility: Ratio of the shares of each component in the vapor and in the
+            liquid, shape (n_plates, n_components).
+        volatility_deriv: Derivative of volatility with respect to the temperature of
+            the plate.
+        vapor_enthalpy: Enthalpy of the vapor, shape (n_plates, n_components).
+        vapor_enthalpy_deriv: Derivative of vapor_enthalpy with respect to the
+            temperature of the plate.
+        liquid_enthalpy: Enthalpy of the liquid, shape (n_plates, n_components).
+        liquid_enthalpy_deriv: Derivative of liquid_enthalpy with respect to the
+            temperature of the plate.
+        x_index: Positions of x in the parameters, shape (n_plates, n_components).
+        t_index: Positions of the temperatures in the parameters, shape (n_plates,).
+        v_index: Positions of v in the parameters, shape (n_plates - 1,).
+
+    Returns:
+        The jacobians of the different types of residuals.
+
+    """
+    n_plates, n_components = x.shape
+    n_params = x_index.size + t_index.size + v_index.size
+    plate = np.arange(n_plates - 1)
+    row = plate.reshape(-1, 1)
+    component = np.arange(n_components)
+
+    # Mass of each component in the vapor from each plate to the next one
+    v = v.reshape(-1, 1)
+    vapor = v * x[:-1] * volatility[:-1]
+    d_vapor = np.zeros((n_plates - 1, n_components, n_params))
+    d_vapor[row, component, x_index[:-1]] = v * volatility[:-1]
+    d_vapor[row, component, t_index[:-1].reshape(-1, 1)] = (
+        v * x[:-1] * volatility_deriv[:-1]
+    )
+    d_vapor[row, component, v_index.reshape(-1, 1)] = x[:-1] * volatility[:-1]
+
+    # Mass of each component in the liquid that flows back to each plate
+    liquid_flow = v + flow_difference.reshape(-1, 1)
+    liquid = liquid_flow * x[1:]
+    d_liquid = np.zeros((n_plates - 1, n_components, n_params))
+    d_liquid[row, component, x_index[1:]] = liquid_flow
+    d_liquid[row, component, v_index.reshape(-1, 1)] = x[1:]
+
+    # Mass and energy that leave the first plate for good
+    bottom_flow = flow_difference[0]
+    d_bottom = np.zeros((n_components, n_params))
+    d_bottom[component, x_index[0]] = bottom_flow
+    d_bottom_energy = liquid_enthalpy[0] @ d_bottom
+    d_bottom_energy[t_index[0]] = bottom_flow * (x[0] @ liquid_enthalpy_deriv[0])
+
+    # Energy in the vapor and liquid flows
+    d_vapor_energy = np.einsum("ij,ijk->ik", vapor_enthalpy[:-1], d_vapor)
+    d_vapor_energy[plate, t_index[:-1]] += (vapor * vapor_enthalpy_deriv[:-1]).sum(
+        axis=1
+    )
+    d_liquid_energy = np.einsum("ij,ijk->ik", liquid_enthalpy[1:], d_liquid)
+    d_liquid_energy[plate, t_index[1:]] += (liquid * liquid_enthalpy_deriv[1:]).sum(
+        axis=1
+    )
+
+    d_mass_last = np.zeros((n_components, n_params))
+    d_mass_last[component, x_index[-1]] = -1
+    d_mass_last[component, x_index[-2]] = volatility[-2]
+    d_mass_last[component, t_index[-2]] = x[-2] * volatility_deriv[-2]
+
+    all_plates = np.arange(n_plates)
+    d_vapor_sums = np.zeros((n_plates, n_params))
+    d_vapor_sums[all_plates.reshape(-1, 1), x_index] = volatility
+    d_vapor_sums[all_plates, t_index] = (x * volatility_deriv).sum(axis=1)
+
+    return _DistillationJacs(
+        mass_first=d_vapor[0] - d_liquid[0] + d_bottom,
+        mass_middle=np.diff(d_vapor, axis=0) - np.diff(d_liquid, axis=0),
+        mass_last=d_mass_last,
+        vapor_sums=d_vapor_sums,
+        energy_first=d_vapor_energy[0] - d_liquid_energy[0] + d_bottom_energy,
+        energy_middle=np.diff(d_vapor_energy, axis=0)
+        - np.diff(d_liquid_energy, axis=0),
+    )
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Methane(BenchmarkFunction):
     """Function of the METHANB8 and METHANL8 problems from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    min_n_params = 31
+    max_n_params = 31
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _methane(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _methane_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _methane_gradient
+        return None
 
 
 def _methane(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -1274,13 +2559,68 @@ def _methane(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _methane_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n_plates = 8
+    index = np.arange(3 * n_plates).reshape(n_plates, 3)
+    t = x[index[:, 0]].reshape(-1, 1)
+    pressure = np.arange(1210, 1130, -10).reshape(-1, 1)
+    temp = np.array([3632.649, 3841.2203]) / (t + np.array([239.2, 228]))
+    volatility = np.exp(np.array([18.5751, 18.3443]) - temp) / pressure
+    ones = np.ones(n_plates)
+    t = t.flatten()
+
+    jacs = _calculate_distillation_jacs(
+        x=x[index[:, 1:]],
+        v=x[24:],
+        flow_difference=np.where(np.arange(n_plates - 1) < 2, 693.37, -442.13),
+        volatility=volatility,
+        volatility_deriv=volatility * temp**2 / np.array([3632.649, 3841.2203]),
+        vapor_enthalpy=np.column_stack(
+            [9566.67 + 0.0422 * t**2 - 1.59 * t, 10834.67 + 8.74 * t]
+        ),
+        vapor_enthalpy_deriv=np.column_stack([0.0844 * t - 1.59, 8.74 * ones]),
+        liquid_enthalpy=np.column_stack([0.0422 * t**2 + 15.97 * t, 18.1 * t]),
+        liquid_enthalpy_deriv=np.column_stack([0.0844 * t + 15.97, 18.1 * ones]),
+        x_index=index[:, 1:],
+        t_index=index[:, 0],
+        v_index=np.arange(24, 31),
+    )
+
+    rows = []
+    for component in range(2):
+        rows += [
+            jacs.mass_first[component] * 0.01,
+            jacs.mass_last[component],
+            jacs.mass_middle[:, component] * 0.01,
+        ]
+    rows += [jacs.vapor_sums, jacs.energy_first * 1e-5, jacs.energy_middle * 1e-5]
+    return np.vstack(rows)
+
+
+def _methane_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return 2 * _methane(x) @ _methane_jac(x)
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Argtrig(BenchmarkFunction):
     """The ARGTRIG function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 3970.8; the global minimum
+    # is zero.
+    multimodal = True
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _argtrig(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _argtrig_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _argtrig_gradient
+        return None
 
 
 def _argtrig(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -1293,13 +2633,37 @@ def _argtrig(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _argtrig_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    i = np.arange(1, len(x) + 1)
+    return np.sin(x) + np.diag(i * (np.sin(x) - np.cos(x)))
+
+
+def _argtrig_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    i = np.arange(1, len(x) + 1)
+    fvec = _argtrig(x)
+    return 2 * (np.sin(x) * fvec.sum() + i * (np.sin(x) - np.cos(x)) * fvec)
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Artif(BenchmarkFunction):
     """The ARTIF function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 0.081; the global minimum
+    # is zero.
+    multimodal = True
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _artif(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _artif_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _artif_gradient
+        return None
 
 
 def _artif(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -1314,13 +2678,44 @@ def _artif(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _artif_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    diagonal = _calculate_artif_jac_diagonal(x)
+    return _create_tridiagonal_matrix(-0.05, diagonal, -0.05, dim=len(x))
+
+
+def _artif_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _artif(x)
+    gradient = _calculate_artif_jac_diagonal(x) * fvec
+    gradient[1:] -= 0.05 * fvec[:-1]
+    gradient[:-1] -= 0.05 * fvec[1:]
+    return 2 * gradient
+
+
+def _calculate_artif_jac_diagonal(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Calculate the derivative of each residual with respect to its own parameter."""
+    factor = np.arange(1, len(x) + 1) % 100
+    return factor * np.cos(factor * x) / (1 + np.sin(factor * x) ** 2) - 0.05
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Arwhdne(BenchmarkFunction):
     """The ARWHDNE function from the CUTEst collection."""
 
+    differentiable = True
+    convex = True
+    multimodal = False
+    min_n_params = 2
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _arwhdne(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _arwhdne_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _arwhdne_gradient
+        return None
 
 
 def _arwhdne(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -1331,13 +2726,41 @@ def _arwhdne(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _arwhdne_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = len(x) - 1
+    i = np.arange(n)
+    jac = np.zeros((2 * n, len(x)))
+    jac[i, i] = 2 * x[:-1]
+    jac[i, -1] = 2 * x[-1]
+    jac[n + i, i] = 4
+    return jac
+
+
+def _arwhdne_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec_1, fvec_2 = _arwhdne(x).reshape(2, len(x) - 1)
+    return np.append(4 * x[:-1] * fvec_1 + 8 * fvec_2, 4 * x[-1] * fvec_1.sum())
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Bdvalues(BenchmarkFunction):
     """The BDVALUES function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    # The jacobian is invertible at all parameters. Therefore, the gradient can only be
+    # zero where all residuals are zero.
+    multimodal = False
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _bdvalues(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _bdvalues_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _bdvalues_gradient
+        return None
 
 
 @njit
@@ -1358,6 +2781,26 @@ def _bdvalues(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _bdvalues_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    diagonal = _calculate_bdvalues_jac_diagonal(x)
+    return _create_tridiagonal_matrix(-1, diagonal, -1, dim=len(x))
+
+
+def _bdvalues_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _bdvalues(x)
+    gradient = _calculate_bdvalues_jac_diagonal(x) * fvec
+    gradient[1:] -= fvec[:-1]
+    gradient[:-1] -= fvec[1:]
+    return 2 * gradient
+
+
+def _calculate_bdvalues_jac_diagonal(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Calculate the derivative of each residual with respect to its own parameter."""
+    h = 1 / (len(x) + 1)
+    i = np.arange(2, len(x) + 2)
+    return 2 + 1.5 * h**2 * (x + i * h + 1) ** 2
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Bratu2d(BenchmarkFunction):
@@ -1366,8 +2809,24 @@ class Bratu2d(BenchmarkFunction):
     alpha: float
     """The parameter of the Bratu equation."""
 
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 6.28; the global minimum
+    # is zero.
+    multimodal = True
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _bratu_2d(x, alpha=self.alpha)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_bratu_2d_jac, alpha=self.alpha)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_bratu_2d_gradient, alpha=self.alpha)
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return math.isqrt(n_params) ** 2 == n_params
 
 
 def _bratu_2d(x: NDArray[np.float64], alpha: float) -> NDArray[np.float64]:
@@ -1391,6 +2850,61 @@ def _bratu_2d(x: NDArray[np.float64], alpha: float) -> NDArray[np.float64]:
     return fvec.flatten()
 
 
+def _bratu_2d_jac(x: NDArray[np.float64], alpha: float) -> NDArray[np.float64]:
+    n = math.isqrt(len(x))
+    c = alpha / (n + 1) ** 2
+    return _create_laplace_matrix(n, n_dims=2) - np.diag(c * np.exp(x))
+
+
+def _bratu_2d_gradient(x: NDArray[np.float64], alpha: float) -> NDArray[np.float64]:
+    n = math.isqrt(len(x))
+    c = alpha / (n + 1) ** 2
+    fvec = _bratu_2d(x, alpha=alpha)
+    laplace_part = _apply_laplace_matrix(fvec.reshape(n, n)).flatten()
+    return 2 * (laplace_part - c * np.exp(x) * fvec)
+
+
+def _create_laplace_matrix(n: int, n_dims: int) -> NDArray[np.float64]:
+    """Create the matrix of a discretized negative Laplace operator.
+
+    Multiplying the matrix with the flattened values on a grid gives, for each grid
+    point, the value times ``2 * n_dims`` minus the values of all direct neighbors.
+
+    Args:
+        n: The number of grid points in each dimension.
+        n_dims: The number of dimensions of the grid.
+
+    Returns:
+        The matrix, shape (n**n_dims, n**n_dims).
+
+    """
+    matrix = _create_tridiagonal_matrix(-1, 2, -1, dim=n)
+    out = matrix
+    for _ in range(n_dims - 1):
+        out = np.kron(out, np.eye(n)) + np.kron(np.eye(len(out)), matrix)
+    return out
+
+
+def _apply_laplace_matrix(values: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Multiply the matrix from _create_laplace_matrix with the values on a grid.
+
+    Args:
+        values: The values on the grid, shape (n, ..., n).
+
+    Returns:
+        The product, in the same shape as values.
+
+    """
+    out = 2 * values.ndim * values
+    for axis in range(values.ndim):
+        moved_values = np.moveaxis(values, axis, 0)
+        # this is a view, i.e. changing it also changes out
+        moved_out = np.moveaxis(out, axis, 0)
+        moved_out[1:] -= moved_values[:-1]
+        moved_out[:-1] -= moved_values[1:]
+    return out
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Bratu3d(BenchmarkFunction):
@@ -1399,8 +2913,21 @@ class Bratu3d(BenchmarkFunction):
     alpha: float
     """The parameter of the Bratu equation."""
 
+    differentiable = True
+    convex = False
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _bratu_3d(x, alpha=self.alpha)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_bratu_3d_jac, alpha=self.alpha)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_bratu_3d_gradient, alpha=self.alpha)
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return round(n_params ** (1 / 3)) ** 3 == n_params
 
 
 def _bratu_3d(x: NDArray[np.float64], alpha: float) -> NDArray[np.float64]:
@@ -1428,13 +2955,49 @@ def _bratu_3d(x: NDArray[np.float64], alpha: float) -> NDArray[np.float64]:
     return fvec.flatten()
 
 
+def _bratu_3d_jac(x: NDArray[np.float64], alpha: float) -> NDArray[np.float64]:
+    n = round(np.cbrt(len(x)))
+    c = alpha / (n + 1) ** 2
+    jac = _create_laplace_matrix(n, n_dims=3)
+    # The exponential function is evaluated at the next grid point in all dimensions.
+    index = np.arange(len(x)).reshape(n, n, n)
+    rows = index[:-1, :-1, :-1].flatten()
+    columns = index[1:, 1:, 1:].flatten()
+    jac[rows, columns] -= c * np.exp(x[columns])
+    return jac
+
+
+def _bratu_3d_gradient(x: NDArray[np.float64], alpha: float) -> NDArray[np.float64]:
+    n = round(np.cbrt(len(x)))
+    c = alpha / (n + 1) ** 2
+    fvec = _bratu_3d(x, alpha=alpha).reshape(n, n, n)
+    gradient = _apply_laplace_matrix(fvec)
+    exp_x = np.exp(x.reshape(n, n, n)[1:, 1:, 1:])
+    gradient[1:, 1:, 1:] -= c * exp_x * fvec[:-1, :-1, :-1]
+    return 2 * gradient.flatten()
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Broydn3d(BenchmarkFunction):
     """The BROYDN3D function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 1.02; the global minimum
+    # is zero.
+    multimodal = True
+    min_n_params = 2
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _broydn_3d(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _broydn_3d_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _broydn_3d_gradient
+        return None
 
 
 def _broydn_3d(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -1449,13 +3012,36 @@ def _broydn_3d(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _broydn_3d_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return _create_tridiagonal_matrix(-1, 3 - 4 * x, -2, dim=len(x))
+
+
+def _broydn_3d_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _broydn_3d(x)
+    gradient = (3 - 4 * x) * fvec
+    gradient[:-1] -= fvec[1:]
+    gradient[1:] -= 2 * fvec[:-1]
+    return 2 * gradient
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class BroydnBd(BenchmarkFunction):
     """The BROYDNBD function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    min_n_params = 2
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _broydn_bd(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _broydn_bd_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _broydn_bd_gradient
+        return None
 
 
 def _broydn_bd(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -1474,13 +3060,49 @@ def _broydn_bd(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _broydn_bd_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return np.diag(2 + 15 * x**2) - _get_broydn_bd_neighbors(len(x)) * (1 + 2 * x)
+
+
+def _broydn_bd_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _broydn_bd(x)
+    neighbors = _get_broydn_bd_neighbors(len(x))
+    return 2 * ((2 + 15 * x**2) * fvec - (1 + 2 * x) * (fvec @ neighbors))
+
+
+def _get_broydn_bd_neighbors(dim_in: int) -> NDArray[np.float64]:
+    """Get a matrix of ones and zeros that shows which residual depends on which params.
+
+    Each residual depends on the five previous and the next parameter. The dependency
+    on its own parameter has a different form and is not included.
+
+    """
+    return np.tri(dim_in, k=1) - np.tri(dim_in, k=-6) - np.eye(dim_in)
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Cbratu2d(BenchmarkFunction):
     """The CBRATU2D function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 0.687; the global minimum
+    # is zero.
+    multimodal = True
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _cbratu_2d(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _cbratu_2d_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _cbratu_2d_gradient
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params % 2 == 0 and math.isqrt(n_params // 2) ** 2 == n_params // 2
 
 
 def _cbratu_2d(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -1515,13 +3137,52 @@ def _cbratu_2d(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec.flatten()
 
 
+def _cbratu_2d_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = math.isqrt(len(x) // 2)
+    jac = np.kron(np.eye(2), _create_laplace_matrix(n, n_dims=2))
+    return jac - np.diag(_calculate_cbratu_2d_exp_derivative(x))
+
+
+def _cbratu_2d_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = math.isqrt(len(x) // 2)
+    fvec = _cbratu_2d(x)
+    laplace_part = [_apply_laplace_matrix(part) for part in fvec.reshape(2, n, n)]
+    return 2 * (
+        np.array(laplace_part).flatten() - _calculate_cbratu_2d_exp_derivative(x) * fvec
+    )
+
+
+def _calculate_cbratu_2d_exp_derivative(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Calculate the derivative of the exponential term of each residual."""
+    alpha = 5
+    n = math.isqrt(len(x) // 2)
+    x1, x2 = x.reshape(2, n**2)
+    out = np.concatenate(
+        [
+            np.exp(x1) * (np.cos(x1) - np.sin(x1)),
+            np.exp(x2) * (np.sin(x2) + np.cos(x2)),
+        ]
+    )
+    return alpha / (n + 1) ** 2 * out
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Chandheq(BenchmarkFunction):
     """The CHANDHEQ function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _chandheq(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _chandheq_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _chandheq_gradient
+        return None
 
 
 def _chandheq(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -1535,13 +3196,36 @@ def _chandheq(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _chandheq_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    squared_sums = (x.reshape(-1, 1) + x) ** 2
+    own = np.diag((x / squared_sums).sum(axis=1))
+    return 0.5 / len(x) * (x.reshape(-1, 1) / squared_sums - own)
+
+
+def _chandheq_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return 2 * _chandheq(x) @ _chandheq_jac(x)
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Chemrcta(BenchmarkFunction):
     """The CHEMRCTA function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _chemrcta(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _chemrcta_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _chemrcta_gradient
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params >= 4 and n_params % 2 == 0
 
 
 @njit
@@ -1586,13 +3270,66 @@ def _chemrcta(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _chemrcta_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = len(x) // 2
+    pem = 1.0
+    peh = 5.0
+    d = 0.135
+    b = 0.5
+    gamma = 25.0
+    h = 1 / (n - 1)
+
+    # positions of the two variables at the inner grid points in the parameters
+    i = np.arange(1, n - 1)
+    k = n + i
+    exp_term = d * np.exp(gamma - gamma / x[k])
+    exp_term_deriv = x[i] * exp_term * gamma / x[k] ** 2
+
+    jac = np.zeros((2 * n, 2 * n))
+    jac[0, 0] = -1
+    jac[0, 1] = -h * pem
+    jac[1, n] = -1
+    jac[1, n + 1] = -h * peh
+
+    jac[i + 1, i - 1] = 1 / (h**2 * pem) + 1 / h
+    jac[i + 1, i] = -1 / h - 2 / (h**2 * pem) - exp_term
+    jac[i + 1, i + 1] = 1 / (h**2 * pem)
+    jac[i + 1, k] = -exp_term_deriv
+
+    jac[k - 1, k - 1] = 1 / (h**2 * peh) + 1 / h
+    jac[k - 1, k] = -1 / h - 2 / (h**2 * peh) + b * exp_term_deriv
+    jac[k - 1, k + 1] = 1 / (h**2 * peh)
+    jac[k - 1, i] = b * exp_term
+
+    jac[-2, n - 2] = -1
+    jac[-2, n - 1] = 1
+    jac[-1, -2] = -1
+    jac[-1, -1] = 1
+    return jac
+
+
+def _chemrcta_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return 2 * _chemrcta(x) @ _chemrcta_jac(x)
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Chemrctb(BenchmarkFunction):
     """The CHEMRCTB function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    min_n_params = 2
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _chemrctb(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _chemrctb_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _chemrctb_gradient
+        return None
 
 
 @njit
@@ -1622,75 +3359,84 @@ def _chemrctb(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _chemrctb_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    dim_in = len(x)
+    pe = 5.0
+    d = 0.135
+    b = 0.5
+    gamma = 25.0
+    h = 1 / (dim_in - 1)
+
+    inner = x[1:-1]
+    exp_term = d * np.exp(gamma - gamma / inner)
+    exp_term_deriv = exp_term * ((b + 1 - inner) * gamma / inner**2 - 1)
+
+    lower = np.full(dim_in - 1, 1 / (h**2 * pe) + 1 / h)
+    lower[-1] = -1
+    diagonal = np.ones(dim_in)
+    diagonal[0] = -1
+    diagonal[1:-1] = -1 / h - 2 / (h**2 * pe) + exp_term_deriv
+    upper = np.full(dim_in - 1, 1 / (h**2 * pe))
+    upper[0] = -h * pe
+    return _create_tridiagonal_matrix(lower, diagonal, upper, dim=dim_in)
+
+
+def _chemrctb_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return 2 * _chemrctb(x) @ _chemrctb_jac(x)
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Chnrsbne(BenchmarkFunction):
     """The CHNRSBNE function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 3.92; the global minimum
+    # is zero.
+    multimodal = True
+    min_n_params = 50
+    max_n_params = 50
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
-        return _chnrsbne(x)
+        return _chnrsbne(x, alfa=chnrsbne_alfa)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_chnrsbne_jac, alfa=chnrsbne_alfa)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_chnrsbne_gradient, alfa=chnrsbne_alfa)
+        return None
 
 
-def _chnrsbne(x: NDArray[np.float64]) -> NDArray[np.float64]:
-    alfa = np.array(
-        [
-            1.25,
-            1.40,
-            2.40,
-            1.40,
-            1.75,
-            1.20,
-            2.25,
-            1.20,
-            1.00,
-            1.10,
-            1.50,
-            1.60,
-            1.25,
-            1.25,
-            1.20,
-            1.20,
-            1.40,
-            0.50,
-            0.50,
-            1.25,
-            1.80,
-            0.75,
-            1.25,
-            1.40,
-            1.60,
-            2.00,
-            1.00,
-            1.60,
-            1.25,
-            2.75,
-            1.25,
-            1.25,
-            1.25,
-            3.00,
-            1.50,
-            2.00,
-            1.25,
-            1.40,
-            1.80,
-            1.50,
-            2.20,
-            1.40,
-            1.50,
-            1.25,
-            2.00,
-            1.50,
-            1.25,
-            1.40,
-            0.60,
-            1.50,
-        ]
-    )
+def _chnrsbne(x: NDArray[np.float64], alfa: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
     fvec = np.zeros(2 * (dim_in - 1))
     fvec[: dim_in - 1] = 4 * alfa[1:] * (x[:-1] - x[1:] ** 2)
     fvec[dim_in - 1 :] = x[1:] - 1
     return fvec
+
+
+def _chnrsbne_jac(
+    x: NDArray[np.float64], alfa: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    n = len(x) - 1
+    i = np.arange(n)
+    jac = np.zeros((2 * n, len(x)))
+    jac[i, i] = 4 * alfa[1:]
+    jac[i, i + 1] = -8 * alfa[1:] * x[1:]
+    jac[n + i, i + 1] = 1
+    return jac
+
+
+def _chnrsbne_gradient(
+    x: NDArray[np.float64], alfa: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    fvec_1, fvec_2 = _chnrsbne(x, alfa=alfa).reshape(2, len(x) - 1)
+    gradient = np.zeros(len(x))
+    gradient[:-1] = 8 * alfa[1:] * fvec_1
+    gradient[1:] += -16 * alfa[1:] * x[1:] * fvec_1 + 2 * fvec_2
+    return gradient
 
 
 @mark.least_squares
@@ -1701,8 +3447,24 @@ class Drcavty(BenchmarkFunction):
     r: float
     """The Reynolds number."""
 
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 0.216; the global minimum
+    # is zero.
+    multimodal = True
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _drcavty(x, r=self.r)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_drcavty_jac, r=self.r)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_drcavty_gradient, r=self.r)
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return math.isqrt(n_params) ** 2 == n_params
 
 
 @njit
@@ -1760,13 +3522,102 @@ def _drcavty(x: NDArray[np.float64], r: float) -> NDArray[np.float64]:
     return fvec.flatten()
 
 
+def _drcavty_jac(x: NDArray[np.float64], r: float) -> NDArray[np.float64]:
+    m = math.isqrt(len(x))
+    h = 1 / (m + 2)
+    values = np.zeros((m + 4, m + 4))
+    values[2:-2, 2:-2] = x.reshape(m, m)
+    values[-2, :] = -h / 2
+    values[-1, :] = h / 2
+
+    # ``index`` contains the position of each grid point in x. The derivatives with
+    # respect to the fixed points at the boundary are collected in an additional last
+    # column that is dropped in the end.
+    index = np.full((m + 4, m + 4), m**2)
+    index[2:-2, 2:-2] = np.arange(m**2).reshape(m, m)
+    i, j = (arr.flatten() + 2 for arr in np.indices((m, m)))
+
+    # Each residual is linear + r / 4 * (a * b - c * d). All five terms are weighted
+    # sums of grid points. The keys are the positions relative to the residual.
+    linear = {
+        (0, 0): 20,
+        (-1, 0): -8,
+        (1, 0): -6,
+        (0, -1): -8,
+        (0, 1): -8,
+        (-1, -1): 2,
+        (-1, 1): 2,
+        (1, 1): 2,
+        (-2, 0): 1,
+        (2, 0): 1,
+        (0, -2): 1,
+        (0, 2): 1,
+    }
+    a = {(0, 1): 1, (0, -1): -1}
+    b = {
+        (-2, 0): 1,
+        (-1, -1): 1,
+        (-1, 1): 1,
+        (-1, 0): -4,
+        (1, 0): -5,
+        (1, 1): -1,
+        (2, 0): -1,
+    }
+    c = {(1, 0): 1, (-1, 0): -1}
+    d = {
+        (0, -2): 1,
+        (-1, -1): 1,
+        (1, -1): 1,
+        (0, -1): -4,
+        (0, 1): -4,
+        (-1, 1): -1,
+        (1, 1): -1,
+        (0, 2): -1,
+    }
+
+    def _evaluate(weights: dict[tuple[int, int], int]) -> NDArray[np.float64]:
+        terms = [w * values[i + di, j + dj] for (di, dj), w in weights.items()]
+        return np.sum(terms, axis=0)
+
+    jac = np.zeros((m**2, m**2 + 1))
+    rows = np.arange(m**2)
+    for factor, weights in [
+        (1.0, linear),
+        (r / 4 * _evaluate(b), a),
+        (r / 4 * _evaluate(a), b),
+        (-r / 4 * _evaluate(d), c),
+        (-r / 4 * _evaluate(c), d),
+    ]:
+        for (di, dj), weight in weights.items():
+            jac[rows, index[i + di, j + dj]] += factor * weight
+    return jac[:, :-1]
+
+
+def _drcavty_gradient(x: NDArray[np.float64], r: float) -> NDArray[np.float64]:
+    return 2 * _drcavty(x, r=r) @ _drcavty_jac(x, r=r)
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Freurone(BenchmarkFunction):
     """The FREURONE function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 7563.4 and a better one
+    # with 7378.3.
+    multimodal = True
+    min_n_params = 2
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _freurone(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _freurone_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _freurone_gradient
+        return None
 
 
 def _freurone(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -1778,13 +3629,47 @@ def _freurone(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec.flatten()
 
 
+def _freurone_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = len(x) - 1
+    i = np.arange(n)
+    jac = np.zeros((2 * n, len(x)))
+    jac[i, i] = 1
+    jac[i, i + 1] = (10 - 3 * x[1:]) * x[1:] - 2
+    jac[n + i, i] = 1
+    jac[n + i, i + 1] = (2 + 3 * x[1:]) * x[1:] - 14
+    return jac
+
+
+def _freurone_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec_1, fvec_2 = _freurone(x).reshape(2, len(x) - 1)
+    gradient = np.zeros(len(x))
+    gradient[:-1] = fvec_1 + fvec_2
+    gradient[1:] += ((10 - 3 * x[1:]) * x[1:] - 2) * fvec_1
+    gradient[1:] += ((2 + 3 * x[1:]) * x[1:] - 14) * fvec_2
+    return 2 * gradient
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Hatfldg(BenchmarkFunction):
     """The HATFLDG function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 0.434; the global minimum
+    # is zero.
+    multimodal = True
+    min_n_params = 13
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _hatfldg(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _hatfldg_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _hatfldg_gradient
+        return None
 
 
 def _hatfldg(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -1797,13 +3682,56 @@ def _hatfldg(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _hatfldg_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    dim_in = len(x)
+    i = np.arange(1, dim_in - 1)
+    jac = np.zeros((dim_in, dim_in))
+    jac[i - 1, i - 1] = x[1:-1]
+    jac[i - 1, i] = x[:-2] - x[2:] + 1
+    jac[i - 1, i + 1] = -x[1:-1]
+    jac[-2, 0] = 1 - x[1]
+    jac[-2, 1] = -x[0]
+    jac[-1, -2] = x[-1]
+    jac[-1, -1] = 1 + x[-2]
+    # the parameter with index 12 is part of all residuals
+    jac[:, 12] -= 1
+    return jac
+
+
+def _hatfldg_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _hatfldg(x)
+    gradient = np.zeros(len(x))
+    gradient[:-2] += x[1:-1] * fvec[:-2]
+    gradient[1:-1] += (x[:-2] - x[2:] + 1) * fvec[:-2]
+    gradient[2:] -= x[1:-1] * fvec[:-2]
+    gradient[0] += (1 - x[1]) * fvec[-2]
+    gradient[1] -= x[0] * fvec[-2]
+    gradient[-2] += x[-1] * fvec[-1]
+    gradient[-1] += (1 + x[-2]) * fvec[-1]
+    gradient[12] -= fvec.sum()
+    return 2 * gradient
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Integreq(BenchmarkFunction):
     """The INTEGREQ function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    # The jacobian is invertible at all parameters. Therefore, the gradient can only be
+    # zero where all residuals are zero.
+    multimodal = False
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _integreq(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _integreq_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _integreq_gradient
+        return None
 
 
 def _integreq(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -1835,13 +3763,59 @@ def _integreq(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _integreq_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return np.eye(len(x)) + _calculate_integreq_integral_derivative(x)
+
+
+def _integreq_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _integreq(x)
+    return 2 * (fvec + fvec @ _calculate_integreq_integral_derivative(x))
+
+
+def _calculate_integreq_integral_derivative(
+    x: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Calculate the derivative of the discretized integral in each residual.
+
+    Args:
+        x: The parameters.
+
+    Returns:
+        The derivatives, shape (n_residuals, n_params).
+
+    """
+    h = 1 / (len(x) + 1)
+    t = np.arange(1, len(x) + 1) * h
+    row_t = t.reshape(-1, 1)
+    kernel = np.where(t <= row_t, (1 - row_t) * t, row_t * (1 - t))
+    # the last residual contains the term of the last parameter twice
+    kernel[-1, -1] *= 2
+    return 1.5 * h * kernel * (x + t + 1) ** 2
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Msqrta(BenchmarkFunction):
     """The MSQRTA function from the CUTEst collection."""
 
+    differentiable = True
+    convex = False
+    # The residuals are homogeneous of degree two. Therefore, the gradient can only be
+    # zero where all residuals are zero.
+    multimodal = False
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _msqrta(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _msqrta_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _msqrta_gradient
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return math.isqrt(n_params) ** 2 == n_params
 
 
 def _msqrta(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -1861,6 +3835,21 @@ def _msqrta(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fmat.flatten()
 
 
+def _msqrta_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    # The residuals are X @ X - (5 * X) @ (5 * X) = -24 * X @ X.
+    dim = math.isqrt(len(x))
+    xmat = x.reshape(dim, dim)
+    rows, columns = (arr.flatten() for arr in np.indices((dim, dim)))
+    return -24 * _calculate_jac_of_matrix_products(xmat, xmat, rows, columns)
+
+
+def _msqrta_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    dim = math.isqrt(len(x))
+    xmat = x.reshape(dim, dim)
+    fmat = _msqrta(x).reshape(dim, dim)
+    return -48 * (fmat @ xmat.T + xmat.T @ fmat).flatten()
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Penalty1(BenchmarkFunction):
@@ -1870,14 +3859,36 @@ class Penalty1(BenchmarkFunction):
     """Scaling factor. All residuals except the last are multiplied by its square
     root."""
 
+    differentiable = True
+    convex = False
+    # All stationary points except the global minimum are saddle points. This requires
+    # at least two parameters.
+    multimodal = False
+    min_n_params = 2
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _penalty_1(x, a=self.a)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_penalty_1_jac, a=self.a)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_penalty_1_gradient, a=self.a)
+        return None
 
 
 def _penalty_1(x: NDArray[np.float64], a: float) -> NDArray[np.float64]:
     fvec = np.sqrt(a) * (x - 2)
     fvec = np.concatenate([fvec, [x @ x - 1 / 4]])
     return fvec
+
+
+def _penalty_1_jac(x: NDArray[np.float64], a: float) -> NDArray[np.float64]:
+    return np.vstack([np.sqrt(a) * np.eye(len(x)), 2 * x])
+
+
+def _penalty_1_gradient(x: NDArray[np.float64], a: float) -> NDArray[np.float64]:
+    return 2 * a * (x - 2) + 4 * (x @ x - 1 / 4) * x
 
 
 @mark.least_squares
@@ -1889,8 +3900,18 @@ class Penalty2(BenchmarkFunction):
     """Scaling factor. All residuals except the first and the last are multiplied by
     its square root."""
 
+    differentiable = True
+    convex = False
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _penalty_2(x, a=self.a)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_penalty_2_jac, a=self.a)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_penalty_2_gradient, a=self.a)
+        return None
 
 
 def _penalty_2(x: NDArray[np.float64], a: float) -> NDArray[np.float64]:
@@ -1906,13 +3927,48 @@ def _penalty_2(x: NDArray[np.float64], a: float) -> NDArray[np.float64]:
     return fvec
 
 
+def _penalty_2_jac(x: NDArray[np.float64], a: float) -> NDArray[np.float64]:
+    dim_in = len(x)
+    i = np.arange(1, dim_in)
+    exp_deriv = np.sqrt(a) / 10 * np.exp(x / 10)
+    jac = np.zeros((2 * dim_in, dim_in))
+    jac[0, 0] = 1
+    jac[i, i] = exp_deriv[1:]
+    jac[i, i - 1] = exp_deriv[:-1]
+    jac[dim_in - 1 + i, i] = exp_deriv[1:]
+    jac[-1] = 2 * np.arange(dim_in, 0, -1) * x
+    return jac
+
+
+def _penalty_2_gradient(x: NDArray[np.float64], a: float) -> NDArray[np.float64]:
+    dim_in = len(x)
+    fvec = _penalty_2(x, a=a)
+    exp_deriv = np.sqrt(a) / 10 * np.exp(x / 10)
+    gradient = 2 * np.arange(dim_in, 0, -1) * x * fvec[-1]
+    gradient[0] += fvec[0]
+    gradient[1:] += exp_deriv[1:] * (fvec[1:dim_in] + fvec[dim_in:-1])
+    gradient[:-1] += exp_deriv[:-1] * fvec[1:dim_in]
+    return 2 * gradient
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Vardimne(BenchmarkFunction):
     """The VARDIMNE function from the CUTEst collection."""
 
+    differentiable = True
+    convex = True
+    multimodal = False
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _vardimne(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _vardimne_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _vardimne_gradient
+        return None
 
 
 def _vardimne(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -1924,6 +3980,17 @@ def _vardimne(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _vardimne_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    i = np.arange(1, len(x) + 1)
+    return np.vstack([np.eye(len(x)), i, 2 * (i @ (x - 1)) * i])
+
+
+def _vardimne_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    i = np.arange(1, len(x) + 1)
+    weighted_sum = i @ (x - 1)
+    return 2 * (x - 1) + (2 * weighted_sum + 4 * weighted_sum**3) * i
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Yatpsq1(BenchmarkFunction):
@@ -1933,8 +4000,21 @@ class Yatpsq1(BenchmarkFunction):
     """The number of rows and columns of the matrix in the parameters. The number of
     parameters is dim_in**2 + 2 * dim_in."""
 
+    differentiable = True
+    convex = False
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _yatpsq_1(x, dim_in=self.dim_in)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_yatpsq_1_jac, dim_in=self.dim_in)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_yatpsq_1_gradient, dim_in=self.dim_in)
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params == self.dim_in**2 + 2 * self.dim_in
 
 
 def _yatpsq_1(x: NDArray[np.float64], dim_in: int) -> NDArray[np.float64]:
@@ -1959,6 +4039,101 @@ def _yatpsq_1(x: NDArray[np.float64], dim_in: int) -> NDArray[np.float64]:
     return fvec
 
 
+def _yatpsq_1_jac(x: NDArray[np.float64], dim_in: int) -> NDArray[np.float64]:
+    return _create_yatpsq_jac(*_calculate_yatpsq_1_derivatives(x, dim_in=dim_in))
+
+
+def _yatpsq_1_gradient(x: NDArray[np.float64], dim_in: int) -> NDArray[np.float64]:
+    return _calculate_yatpsq_gradient(
+        _yatpsq_1(x, dim_in=dim_in),
+        *_calculate_yatpsq_1_derivatives(x, dim_in=dim_in),
+    )
+
+
+def _calculate_yatpsq_1_derivatives(
+    x: NDArray[np.float64], dim_in: int
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Calculate the derivatives of the terms that belong to each matrix entry.
+
+    Args:
+        x: The parameters.
+        dim_in: The number of rows and columns of the matrix in the parameters.
+
+    Returns:
+        Three arrays of shape (dim_in, dim_in):
+        - The derivative of the residual of each entry with respect to the entry.
+        - The derivative of the residual of each entry with respect to the multiplier of
+          its row, which is also the derivative with respect to that of its column.
+        - The derivative of the terms in the row and column sums.
+
+    """
+    xmat = x[: dim_in**2].reshape(dim_in, dim_in)
+    multipliers = x[dim_in**2 : -dim_in].reshape(-1, 1) + x[-dim_in:]
+    sin, cos = np.sin(xmat), np.cos(xmat)
+    wrt_entry = 3 * xmat**2 - 20 * xmat + multipliers * xmat * sin
+    wrt_multiplier = sin - xmat * cos
+    wrt_entry_in_sums = cos / xmat - sin / xmat**2
+    return wrt_entry, wrt_multiplier, wrt_entry_in_sums
+
+
+def _create_yatpsq_jac(
+    wrt_entry: NDArray[np.float64],
+    wrt_multiplier: NDArray[np.float64],
+    wrt_entry_in_sums: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Create the jacobian of a YATPSQ function.
+
+    Args:
+        wrt_entry: See ``_calculate_yatpsq_1_derivatives``.
+        wrt_multiplier: See ``_calculate_yatpsq_1_derivatives``.
+        wrt_entry_in_sums: See ``_calculate_yatpsq_1_derivatives``.
+
+    Returns:
+        The jacobian, shape (dim_in**2 + 2 * dim_in, dim_in**2 + 2 * dim_in).
+
+    """
+    dim = len(wrt_entry)
+    n_entries = dim**2
+    entry = np.arange(n_entries)
+    row, column = (arr.flatten() for arr in np.indices((dim, dim)))
+    jac = np.zeros((n_entries + 2 * dim, n_entries + 2 * dim))
+    jac[entry, entry] = wrt_entry.flatten()
+    jac[entry, n_entries + row] = wrt_multiplier.flatten()
+    jac[entry, n_entries + dim + column] = wrt_multiplier.flatten()
+    jac[n_entries + column, entry] = wrt_entry_in_sums.flatten()
+    jac[n_entries + dim + row, entry] = wrt_entry_in_sums.flatten()
+    return jac
+
+
+def _calculate_yatpsq_gradient(
+    fvec: NDArray[np.float64],
+    wrt_entry: NDArray[np.float64],
+    wrt_multiplier: NDArray[np.float64],
+    wrt_entry_in_sums: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Calculate the gradient of the sum of squares of a YATPSQ function.
+
+    Args:
+        fvec: The residuals.
+        wrt_entry: See ``_calculate_yatpsq_1_derivatives``.
+        wrt_multiplier: See ``_calculate_yatpsq_1_derivatives``.
+        wrt_entry_in_sums: See ``_calculate_yatpsq_1_derivatives``.
+
+    Returns:
+        The gradient, shape (dim_in**2 + 2 * dim_in,).
+
+    """
+    dim = len(wrt_entry)
+    fmat = fvec[: dim**2].reshape(dim, dim)
+    column_sums = fvec[dim**2 : -dim]
+    row_sums = fvec[-dim:].reshape(-1, 1)
+    entries = wrt_entry * fmat + wrt_entry_in_sums * (column_sums + row_sums)
+    multipliers = wrt_multiplier * fmat
+    return 2 * np.concatenate(
+        [entries.flatten(), multipliers.sum(axis=1), multipliers.sum(axis=0)]
+    )
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Yatpsq2(BenchmarkFunction):
@@ -1968,8 +4143,21 @@ class Yatpsq2(BenchmarkFunction):
     """The number of rows and columns of the matrix in the parameters. The number of
     parameters is dim_in**2 + 2 * dim_in."""
 
+    differentiable = True
+    convex = False
+
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _yatpsq_2(x, dim_in=self.dim_in)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_yatpsq_2_jac, dim_in=self.dim_in)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_yatpsq_2_gradient, dim_in=self.dim_in)
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params == self.dim_in**2 + 2 * self.dim_in
 
 
 def _yatpsq_2(x: NDArray[np.float64], dim_in: int) -> NDArray[np.float64]:
@@ -1987,6 +4175,33 @@ def _yatpsq_2(x: NDArray[np.float64], dim_in: int) -> NDArray[np.float64]:
     temp = (np.sin(xvec) + xvec).sum(axis=1) - 1
     fvec = np.concatenate((fvec, temp))
     return fvec
+
+
+def _yatpsq_2_jac(x: NDArray[np.float64], dim_in: int) -> NDArray[np.float64]:
+    return _create_yatpsq_jac(*_calculate_yatpsq_2_derivatives(x, dim_in=dim_in))
+
+
+def _yatpsq_2_gradient(x: NDArray[np.float64], dim_in: int) -> NDArray[np.float64]:
+    return _calculate_yatpsq_gradient(
+        _yatpsq_2(x, dim_in=dim_in),
+        *_calculate_yatpsq_2_derivatives(x, dim_in=dim_in),
+    )
+
+
+def _calculate_yatpsq_2_derivatives(
+    x: NDArray[np.float64], dim_in: int
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Calculate the derivatives of the terms that belong to each matrix entry.
+
+    The arguments and returns are the same as in ``_calculate_yatpsq_1_derivatives``.
+
+    """
+    xmat = x[: dim_in**2].reshape(dim_in, dim_in)
+    multipliers = x[dim_in**2 : -dim_in].reshape(-1, 1) + x[-dim_in:]
+    wrt_entry = 1 + multipliers * np.sin(xmat)
+    wrt_multiplier = -1 - np.cos(xmat)
+    wrt_entry_in_sums = np.cos(xmat) + 1
+    return wrt_entry, wrt_multiplier, wrt_entry_in_sums
 
 
 def get_start_points_msqrta(dim_in, flag=1):
