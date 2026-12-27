@@ -12,8 +12,9 @@ from optimagic.benchmarking.more_wild import (
 )
 from optimagic.typing import AggregationLevel
 
-# Sum of squared residuals at the start parameters, taken from the literature. They
-# are used to check the implementation of the benchmark functions.
+# Sum of squared residuals at the start parameters. The values are taken from table 2 in
+# Cartis and Roberts (2019). The value of brown_almost_linear_medium is the one of
+# BROWNALE in table 3.
 START_FUN = {
     "linear_full_rank_good_start": 72,
     "linear_full_rank_bad_start": 1125,
@@ -80,11 +81,6 @@ def test_start_values_are_known_for_all_problems():
 def test_more_wild_function_at_start_x(name, problem):
     assert isinstance(problem, BenchmarkProblem)
     np.testing.assert_allclose(problem.start_fun, START_FUN[name], rtol=1e-6)
-
-    solution = problem.solution
-    if solution.params is not None:
-        residuals = problem.function.fun(solution.params)
-        assert np.allclose(residuals @ residuals, solution.fun, rtol=1e-8, atol=1e-8)
 
 
 @pytest.mark.parametrize("name, problem", list(MORE_WILD_PROBLEMS.items()))

@@ -1,23 +1,41 @@
 """Define the More-Wild Benchmark Set.
 
-This benchmark set is contains 53 test cases for nonlinear least squares solvers.
+This benchmark set contains 54 test cases for nonlinear least squares solvers.
 The test cases are built out of 22 functions, originally derived from the CUTEr
 Problems. It was used to benchmark all modern model based non-linear derivative
 free least squares solvers (e.g. POUNDERS, DFOGN, DFOLS).
 
 The parameter dimensions are quite small, varying between 2 and 12.
 
-The benchmark set was first described In More and Wild, 2009. Fortran and Matlab Code
-is available here. We use the following sources of information to construct the
-benchmark set:
+The benchmark set was first described in More and Wild (2009). The original code is
+available at https://github.com/POptUS/BenDFO. We use the following files:
 
-- https://www.mcs.anl.gov/~more/dfo/fortran/dfovec.f for the function implementation
-- https://www.mcs.anl.gov/~more/dfo/fortran/dfoxs.f for the base starting points
-- https://www.mcs.anl.gov/~more/dfo/fortran/dfo.dat for:
+- fortran/dfovec.f for the function implementation
+- fortran/dfoxs.f for the base starting points
+- data/dfo.dat for:
     - The mapping test cases to criterion functions (column 1)
     - The dimensionalities of parameter vectors (column 2)
     - The dimensionalities of the output (column 3)
     - Whether the base start vector is multiplied by a factor of ten or not (column 4).
+
+The start parameters and all residuals are tested against the definitions of the same
+functions in CUTEst, see ``.tools/benchmark_references/create_reference_values.py``. The
+differences between CUTEst and the More-Wild set are documented there.
+
+References:
+- Buckley (1989), Test functions for unconstrained minimization, Technical Report
+  1989CS-3, Dalhousie University.
+- Conn, Gould, Lescrenier and Toint (1988), Performance of a multifrontal scheme for
+  partially separable optimization, Report 88/4, FUNDP Namur.
+- Dennis, Gay and Vu (1985), A New Nonlinear Equations Test Problem, Technical Report
+  83-16, Rice University.
+- More, Garbow and Hillstrom (1981), Testing Unconstrained Optimization Software, ACM
+  Transactions on Mathematical Software 7(1), pp. 17-41,
+  https://doi.org/10.1145/355934.355936.
+- More and Wild (2009), Benchmarking Derivative-Free Optimization Algorithms, SIAM
+  Journal on Optimization 20(1), pp. 172-191, https://doi.org/10.1137/080724083.
+- Spedicato (1975), Computational experience with quasi-Newton algorithms for
+  minimization problems of moderate size, Report N-175, CISE, Milano.
 
 """
 
@@ -243,9 +261,6 @@ linear_full_rank_solution_x = [
 ]
 
 
-freudenstein_roth_solution_x = [11.4127789219781, -0.8968052599835741]
-
-
 bard_solution_x = [0.08241056005476516, 1.1330360796060677, 2.3436951913379658]
 
 
@@ -269,9 +284,6 @@ watson_6_solution_x = [
 ]
 
 
-# Note: only nlopt_neldermead got close to the correct optimal criterion value.
-# Parameter values might be less precise than others but should be precise enough
-# for all practical purposes.
 watson_9_solution_x = [
     -1.5307729818292037e-05,
     0.9997897038761921,
@@ -285,22 +297,19 @@ watson_9_solution_x = [
 ]
 
 
-# Note: only nlopt_nobyqa got close to the correct optimal criterion value.
-# Parameter values might be less precise than others but should be precise enough
-# for all practical purposes.
 watson_12_solution_x = [
-    -1.257374334661004e-07,
-    1.000009574359581,
-    -0.0005801330054146337,
-    0.339181153679104,
-    -0.01717885040751319,
-    0.1133023927390161,
-    0.19016852711009063,
-    -0.21697797575421524,
-    -0.20528305553311146,
-    0.9344814896242725,
-    -0.8979508634897754,
-    0.3182351206188577,
+    -6.603177708091068e-09,
+    1.000001644114308,
+    -0.0005639320649665511,
+    0.3478205388782327,
+    -0.1567314913118779,
+    1.052815120065584,
+    -3.247270997808428,
+    7.288434631041415,
+    -10.27184795217346,
+    9.074113455642394,
+    -4.5413753962876,
+    1.012011877604467,
 ]
 
 brown_dennis_solution_x = [
@@ -534,7 +543,13 @@ heart_eight_y_vec = np.array([-0.69, -0.044, -1.57, -1.31, -2.65, 2, -12.6, 9.48
 @mark.least_squares
 @dataclass(frozen=True)
 class LinearFullRank(BenchmarkFunction):
-    """Linear function with full rank."""
+    """Linear function with full rank.
+
+    Source: Problem 32 in More, Garbow and Hillstrom (1981). Function 1 in ``dfovec.f``.
+    The corresponding problem in CUTEst is `ARGLINA
+    <https://bitbucket.org/optrove/sif/src/master/ARGLINA.SIF>`_.
+
+    """
 
     dim_out: int
     """The number of residuals. Must not be smaller than the number of parameters."""
@@ -578,7 +593,13 @@ def _linear_full_rank_gradient(
 @mark.least_squares
 @dataclass(frozen=True)
 class LinearRankOne(BenchmarkFunction):
-    """Linear function with rank one."""
+    """Linear function with rank one.
+
+    Source: Problem 33 in More, Garbow and Hillstrom (1981). Function 2 in ``dfovec.f``.
+    The corresponding problem in CUTEst is `ARGLINB
+    <https://bitbucket.org/optrove/sif/src/master/ARGLINB.SIF>`_.
+
+    """
 
     dim_out: int
     """The number of residuals. Must not be smaller than the number of parameters."""
@@ -622,7 +643,13 @@ def _linear_rank_one_gradient(
 @mark.least_squares
 @dataclass(frozen=True)
 class LinearRankOneZeroColumnsRows(BenchmarkFunction):
-    """Linear function with rank one and zero columns and rows."""
+    """Linear function with rank one and zero columns and rows.
+
+    Source: Problem 34 in More, Garbow and Hillstrom (1981). Function 3 in ``dfovec.f``.
+    The corresponding problem in CUTEst is `ARGLINC
+    <https://bitbucket.org/optrove/sif/src/master/ARGLINC.SIF>`_.
+
+    """
 
     dim_out: int
     """The number of residuals. Must not be smaller than the number of parameters."""
@@ -679,7 +706,13 @@ def _linear_rank_one_zero_columns_rows_gradient(
 @mark.least_squares
 @dataclass(frozen=True)
 class Rosenbrock(BenchmarkFunction):
-    """Rosenbrock function with two parameters."""
+    """Rosenbrock function with two parameters.
+
+    Source: Problem 1 in More, Garbow and Hillstrom (1981). Function 4 in ``dfovec.f``.
+    The corresponding problem in CUTEst is `ROSENBR
+    <https://bitbucket.org/optrove/sif/src/master/ROSENBR.SIF>`_.
+
+    """
 
     differentiable = True
     convex = False
@@ -717,7 +750,13 @@ def _rosenbrock_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class HelicalValley(BenchmarkFunction):
-    """Helical valley function."""
+    """Helical valley function.
+
+    Source: Problem 7 in More, Garbow and Hillstrom (1981). Function 5 in ``dfovec.f``.
+    The corresponding problem in CUTEst is `HELIX
+    <https://bitbucket.org/optrove/sif/src/master/HELIX.SIF>`_.
+
+    """
 
     # the first residual jumps where x[0] changes its sign and x[1] is negative
     differentiable = False
@@ -770,7 +809,13 @@ def _helical_valley_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class PowellSingular(BenchmarkFunction):
-    """Powell singular function."""
+    """Powell singular function.
+
+    Source: Problem 13 in More, Garbow and Hillstrom (1981). Function 6 in ``dfovec.f``.
+    The corresponding problem in CUTEst is `POWELLSG
+    <https://bitbucket.org/optrove/sif/src/master/POWELLSG.SIF>`_.
+
+    """
 
     differentiable = True
     convex = True
@@ -829,7 +874,13 @@ def _powell_singular_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class FreudensteinRoth(BenchmarkFunction):
-    """Freudenstein and Roth function."""
+    """Freudenstein and Roth function.
+
+    Source: Problem 2 in More, Garbow and Hillstrom (1981). Function 7 in ``dfovec.f``.
+    The corresponding problem in CUTEst is `FREUROTH
+    <https://bitbucket.org/optrove/sif/src/master/FREUROTH.SIF>`_.
+
+    """
 
     differentiable = True
     convex = False
@@ -873,7 +924,13 @@ def _freudenstein_roth_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class Bard(BenchmarkFunction):
-    """Bard function."""
+    """Bard function.
+
+    Source: Problem 3 in More, Garbow and Hillstrom (1981). Function 8 in ``dfovec.f``.
+    The corresponding problem in CUTEst is `BARD
+    <https://bitbucket.org/optrove/sif/src/master/BARD.SIF>`_.
+
+    """
 
     differentiable = True
     min_n_params = 3
@@ -919,7 +976,13 @@ def _bard_gradient(
 @mark.least_squares
 @dataclass(frozen=True)
 class KowalikOsborne(BenchmarkFunction):
-    """Kowalik and Osborne function."""
+    """Kowalik and Osborne function.
+
+    Source: Problem 15 in More, Garbow and Hillstrom (1981). Function 9 in ``dfovec.f``.
+    The corresponding problem in CUTEst is `KOWOSB
+    <https://bitbucket.org/optrove/sif/src/master/KOWOSB.SIF>`_.
+
+    """
 
     differentiable = True
     min_n_params = 4
@@ -963,7 +1026,13 @@ def _kowalik_osborne_gradient(
 @mark.least_squares
 @dataclass(frozen=True)
 class Meyer(BenchmarkFunction):
-    """Meyer function."""
+    """Meyer function.
+
+    Source: Problem 10 in More, Garbow and Hillstrom (1981). Function 10 in
+    ``dfovec.f``. The corresponding problem in CUTEst is `MEYER3
+    <https://bitbucket.org/optrove/sif/src/master/MEYER3.SIF>`_.
+
+    """
 
     differentiable = True
     min_n_params = 3
@@ -1004,7 +1073,13 @@ def _meyer_gradient(
 @mark.least_squares
 @dataclass(frozen=True)
 class Watson(BenchmarkFunction):
-    """Watson function."""
+    """Watson function.
+
+    Source: Problem 20 in More, Garbow and Hillstrom (1981). Function 11 in
+    ``dfovec.f``. The corresponding problem in CUTEst is `WATSON
+    <https://bitbucket.org/optrove/sif/src/master/WATSON.SIF>`_.
+
+    """
 
     differentiable = True
     min_n_params = 2
@@ -1054,7 +1129,13 @@ def _watson_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class Box3D(BenchmarkFunction):
-    """Box three-dimensional function."""
+    """Box three-dimensional function.
+
+    Source: Problem 12 in More, Garbow and Hillstrom (1981). Function 12 in
+    ``dfovec.f``. The corresponding problem in CUTEst is `BOX3
+    <https://bitbucket.org/optrove/sif/src/master/BOX3.SIF>`_.
+
+    """
 
     dim_out: int
     """The number of residuals."""
@@ -1104,7 +1185,13 @@ def _box_3d_gradient(x: NDArray[np.float64], dim_out: int) -> NDArray[np.float64
 @mark.least_squares
 @dataclass(frozen=True)
 class JennrichSampson(BenchmarkFunction):
-    """Jennrich and Sampson function."""
+    """Jennrich and Sampson function.
+
+    Source: Problem 6 in More, Garbow and Hillstrom (1981). Function 13 in ``dfovec.f``.
+    The corresponding problem in CUTEst is `JENSMP
+    <https://bitbucket.org/optrove/sif/src/master/JENSMP.SIF>`_.
+
+    """
 
     dim_out: int
     """The number of residuals."""
@@ -1148,7 +1235,13 @@ def _jennrich_sampson_gradient(
 @mark.least_squares
 @dataclass(frozen=True)
 class BrownDennis(BenchmarkFunction):
-    """Brown and Dennis function."""
+    """Brown and Dennis function.
+
+    Source: Problem 16 in More, Garbow and Hillstrom (1981). Function 14 in
+    ``dfovec.f``. The corresponding problem in CUTEst is `BROWNDEN
+    <https://bitbucket.org/optrove/sif/src/master/BROWNDEN.SIF>`_.
+
+    """
 
     dim_out: int
     """The number of residuals."""
@@ -1193,7 +1286,13 @@ def _brown_dennis_gradient(x: NDArray[np.float64], dim_out: int) -> NDArray[np.f
 @mark.least_squares
 @dataclass(frozen=True)
 class Chebyquad(BenchmarkFunction):
-    """Chebyquad function."""
+    """Chebyquad function.
+
+    Source: Problem 35 in More, Garbow and Hillstrom (1981). Function 15 in
+    ``dfovec.f``. The corresponding problem in CUTEst is `CHEBYQAD
+    <https://bitbucket.org/optrove/sif/src/master/CHEBYQAD.SIF>`_.
+
+    """
 
     dim_out: int
     """The number of residuals. Must not be smaller than the number of parameters."""
@@ -1258,7 +1357,13 @@ def _chebyquad_gradient(x: NDArray[np.float64], dim_out: int) -> NDArray[np.floa
 @mark.least_squares
 @dataclass(frozen=True)
 class BrownAlmostLinear(BenchmarkFunction):
-    """Brown almost-linear function."""
+    """Brown almost-linear function.
+
+    Source: Problem 27 in More, Garbow and Hillstrom (1981). Function 16 in
+    ``dfovec.f``. The corresponding problem in CUTEst is `BROWNAL
+    <https://bitbucket.org/optrove/sif/src/master/BROWNAL.SIF>`_.
+
+    """
 
     differentiable = True
 
@@ -1313,7 +1418,13 @@ def _calculate_products_of_other_params(x: NDArray[np.float64]) -> NDArray[np.fl
 @mark.least_squares
 @dataclass(frozen=True)
 class OsborneOne(BenchmarkFunction):
-    """Osborne 1 function."""
+    """Osborne 1 function.
+
+    Source: Problem 17 in More, Garbow and Hillstrom (1981). Function 17 in
+    ``dfovec.f``. The corresponding problem in CUTEst is `OSBORNEA
+    <https://bitbucket.org/optrove/sif/src/master/OSBORNEA.SIF>`_.
+
+    """
 
     differentiable = True
     min_n_params = 5
@@ -1364,7 +1475,13 @@ def _osborne_one_gradient(
 @mark.least_squares
 @dataclass(frozen=True)
 class OsborneTwo(BenchmarkFunction):
-    """Osborne 2 function."""
+    """Osborne 2 function.
+
+    Source: Problem 19 in More, Garbow and Hillstrom (1981). Function 18 in
+    ``dfovec.f``. The corresponding problem in CUTEst is `OSBORNEB
+    <https://bitbucket.org/optrove/sif/src/master/OSBORNEB.SIF>`_.
+
+    """
 
     differentiable = True
     min_n_params = 11
@@ -1419,7 +1536,13 @@ def _osborne_two_gradient(
 @mark.least_squares
 @dataclass(frozen=True)
 class Bdqrtic(BenchmarkFunction):
-    """Banded quartic function (BDQRTIC)."""
+    """Banded quartic function (BDQRTIC).
+
+    Source: Problem 61 in Conn, Gould, Lescrenier and Toint (1988). Function 19 in
+    ``dfovec.f``. The corresponding problem in CUTEst is `BDQRTIC
+    <https://bitbucket.org/optrove/sif/src/master/BDQRTIC.SIF>`_.
+
+    """
 
     differentiable = True
     min_n_params = 5
@@ -1477,7 +1600,13 @@ def _bdqrtic_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class Cube(BenchmarkFunction):
-    """Cube function."""
+    """Cube function.
+
+    Source: Problem 5 in Buckley (1989). Function 20 in ``dfovec.f``. The corresponding
+    problem in CUTEst is `CUBE
+    <https://bitbucket.org/optrove/sif/src/master/CUBE.SIF>`_.
+
+    """
 
     differentiable = True
     min_n_params = 2
@@ -1516,7 +1645,12 @@ def _cube_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class Mancino(BenchmarkFunction):
-    """Mancino function."""
+    """Mancino function.
+
+    Source: Spedicato (1975). Function 21 in ``dfovec.f``. The corresponding problem in
+    CUTEst is `MANCINO <https://bitbucket.org/optrove/sif/src/master/MANCINO.SIF>`_.
+
+    """
 
     differentiable = True
 
@@ -1568,7 +1702,13 @@ def _calculate_mancino_jac_diagonal(x: NDArray[np.float64]) -> NDArray[np.float6
 @mark.least_squares
 @dataclass(frozen=True)
 class HeartEight(BenchmarkFunction):
-    """Heart function with eight parameters."""
+    """Heart function with eight parameters.
+
+    Source: Dennis, Gay and Vu (1985). Function 22 in ``dfovec.f``. The corresponding
+    problem in CUTEst is `HEART8
+    <https://bitbucket.org/optrove/sif/src/master/HEART8.SIF>`_.
+
+    """
 
     differentiable = True
     min_n_params = 8
@@ -1802,14 +1942,18 @@ MORE_WILD_PROBLEMS: dict[str, BenchmarkProblem] = {
     "freudenstein_roth_good_start": _problem(
         function=FreudensteinRoth(),
         start_x=[0.5, -2],
-        solution_x=freudenstein_roth_solution_x,
-        solution_fun=48.984253679240013,
+        solution_x=[5, 4],
+        # According to table 2 in Cartis and Roberts (2019), the minimum is at 48.98425.
+        # This is a local minimum.
+        solution_fun=0,
     ),
     "freudenstein_roth_bad_start": _problem(
         function=FreudensteinRoth(),
         start_x=[5, -20],
-        solution_x=freudenstein_roth_solution_x,
-        solution_fun=48.984253679240013,
+        solution_x=[5, 4],
+        # According to table 2 in Cartis and Roberts (2019), the minimum is at 48.98425.
+        # This is a local minimum.
+        solution_fun=0,
     ),
     "bard_good_start": _problem(
         function=Bard(),

@@ -29,8 +29,11 @@ This release adds experimental support for **SciPy-style callbacks**, replaces p
   six `flosp2` problems, `hydcar6`, `hydcar20`, `integreq`, `luksan13`, `luksan22`,
   `morebvne`, `msqrta`, `msqrtb`, `oscigrne` and `penalty_1` were wrong. `spmsqrt`
   contained residuals that are always zero. The best known values of `chemrctb`,
-  `freurone` and `luksan12` are lower than before. In the More-Wild set, the start
-  parameters of the `mancino` problems were rounded too much ({ghuser}`janosg`).
+  `freurone` and `luksan12` are lower than before. The solution parameters of `arglble`,
+  `luksan16`, `yatpsq_1` and `yatpsq_2` were removed because they are not unique. In the
+  More-Wild set, the start parameters of the `mancino` problems were rounded too much,
+  the solution parameters of `watson_12` were imprecise and the solution of the
+  `freudenstein_roth` problems was a local minimum ({ghuser}`janosg`).
 - {gh}`749` Supports pandas 3 and Python 3.15 and drops Python 3.12. Following
   [SPEC 0](https://scientific-python.org/specs/spec-0000/), the minimum supported
   versions are now Python 3.13, numpy 2.2, scipy 1.15, pandas 2.3 and plotly 6.0. Fixes

@@ -1,17 +1,18 @@
 """Define the medium scale CUTEst Benchmark Set.
 
-This benchmark set is contains 60 test cases for nonlinear least squares
+This benchmark set contains 60 test cases for nonlinear least squares
 solvers. It was used to benchmark all modern model based non-linear
 derivative free least squares solvers (e.g. POUNDERS, DFOGN, DFOLS).
 
 The parameter dimensions are of medium scale, varying between 25 and 100.
 
-The benchmark set is based on Table 3 in Cartis and Roberts (2019).
-Implementation is based on
-- the original SIF files: https://bitbucket.org/optrove/sif/src/master/
-- on sources cited in the SIF files or,
-- where available, on AMPL implementaions available here:
-- https://vanderbei.princeton.edu/ampl/nlmodels/cute/index.html
+The benchmark set is based on Table 3 in Cartis and Roberts (2019). The docstring of
+each function names the source that is cited in CUTEst and links to the original
+definition. Some implementations are based on the AMPL versions of the problems:
+https://vanderbei.princeton.edu/ampl/nlmodels/cute/index.html
+
+The start parameters, bounds and all residuals are tested against the original
+definitions, see ``.tools/benchmark_references/create_reference_values.py``.
 
 In a few cases, a SIF file contradicts the source it cites or its own description. We
 then follow the source. This is the case for the following problems:
@@ -24,6 +25,35 @@ then follow the source. This is the case for the following problems:
 - watsonne: The squared sum only contains the first twelve parameters and the value
   of 1 / 29 is wrong.
 - yatpsq_1 and yatpsq_2: The multiplier of the row is used for the column.
+
+References:
+- Brown and Saad (1990), Hybrid Krylov Methods for Nonlinear Systems of Equations, SIAM
+  Journal on Scientific and Statistical Computing 11, pp. 450-481.
+- Buckley (1989), Test functions for unconstrained minimization, Technical Report
+  1989CS-3, Dalhousie University.
+- Cartis and Roberts (2019), A derivative-free Gauss-Newton method, Mathematical
+  Programming Computation 11(4), pp. 631-674, https://arxiv.org/abs/1710.11005.
+- Conn, Gould, Lescrenier and Toint (1988), Performance of a multifrontal scheme for
+  partially separable optimization, Report 88/4, FUNDP Namur.
+- Irani, Kamat, Ribbens, Walker and Watson (1991), Experiments with conjugate gradient
+  algorithms for homotopy curve tracking, SIAM Journal on Optimization 1, pp. 222-251.
+- Kaporin and Axelsson (1995), On a class of nonlinear equation solvers based on the
+  residual norm reduction over a sequence of affine subspaces, SIAM Journal on
+  Scientific Computing 16(1).
+- Luksan (1996), Hybrid methods for large sparse nonlinear least squares, Journal of
+  Optimization Theory and Applications 89(3), pp. 575-595,
+  https://doi.org/10.1007/BF02275350.
+- More (1989), A collection of nonlinear model problems, Argonne National Laboratory
+  MCS-P60-0289.
+- More, Garbow and Hillstrom (1981), Testing Unconstrained Optimization Software, ACM
+  Transactions on Mathematical Software 7(1), pp. 17-41,
+  https://doi.org/10.1145/355934.355936.
+- OPTIMA user manual (1989), issue 8, Numerical Optimization Centre, Hatfield
+  Polytechnic.
+- Shadid (1989), Experimental and computational study of the stability of natural
+  convection flow in an inclined enclosure, PhD thesis, University of Minnesota.
+- Toint (1978), Some numerical results using a sparse matrix updating formula in
+  unconstrained optimization, Mathematics of Computation 32(114), pp. 839-852.
 
 """
 
@@ -119,7 +149,13 @@ chnrsbne_alfa = np.array(
 @mark.least_squares
 @dataclass(frozen=True)
 class Luksan11(BenchmarkFunction):
-    """The LUKSAN11 function from the CUTEst collection."""
+    """The LUKSAN11 function from the CUTEst collection.
+
+    Source: Problem 11 in Luksan (1996). Original definition in CUTEst:
+
+    - `LUKSAN11.SIF <https://bitbucket.org/optrove/sif/src/master/LUKSAN11.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -169,7 +205,13 @@ def _luksan11_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class Luksan12(BenchmarkFunction):
-    """The LUKSAN12 function from the CUTEst collection."""
+    """The LUKSAN12 function from the CUTEst collection.
+
+    Source: Problem 12 in Luksan (1996). Original definition in CUTEst:
+
+    - `LUKSAN12.SIF <https://bitbucket.org/optrove/sif/src/master/LUKSAN12.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -246,7 +288,13 @@ def _luksan12_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class Luksan13(BenchmarkFunction):
-    """The LUKSAN13 function from the CUTEst collection."""
+    """The LUKSAN13 function from the CUTEst collection.
+
+    Source: Problem 13 in Luksan (1996). Original definition in CUTEst:
+
+    - `LUKSAN13.SIF <https://bitbucket.org/optrove/sif/src/master/LUKSAN13.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -327,7 +375,13 @@ def _luksan13_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class Luksan14(BenchmarkFunction):
-    """The LUKSAN14 function from the CUTEst collection."""
+    """The LUKSAN14 function from the CUTEst collection.
+
+    Source: Problem 14 in Luksan (1996). Original definition in CUTEst:
+
+    - `LUKSAN14.SIF <https://bitbucket.org/optrove/sif/src/master/LUKSAN14.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -406,7 +460,13 @@ def _luksan14_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class Luksan15(BenchmarkFunction):
-    """The LUKSAN15 function from the CUTEst collection."""
+    """The LUKSAN15 function from the CUTEst collection.
+
+    Source: Problem 15 in Luksan (1996). Original definition in CUTEst:
+
+    - `LUKSAN15.SIF <https://bitbucket.org/optrove/sif/src/master/LUKSAN15.SIF>`_
+
+    """
 
     # The derivative of the absolute value is not defined at zero.
     differentiable = False
@@ -544,7 +604,13 @@ def _sum_overlapping_blocks(
 @mark.least_squares
 @dataclass(frozen=True)
 class Luksan16(BenchmarkFunction):
-    """The LUKSAN16 function from the CUTEst collection."""
+    """The LUKSAN16 function from the CUTEst collection.
+
+    Source: Problem 16 in Luksan (1996). Original definition in CUTEst:
+
+    - `LUKSAN16.SIF <https://bitbucket.org/optrove/sif/src/master/LUKSAN16.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -622,7 +688,13 @@ def _calculate_luksan16_outer_derivative(
 @mark.least_squares
 @dataclass(frozen=True)
 class Luksan17(BenchmarkFunction):
-    """The LUKSAN17 function from the CUTEst collection."""
+    """The LUKSAN17 function from the CUTEst collection.
+
+    Source: Problem 17 in Luksan (1996). Original definition in CUTEst:
+
+    - `LUKSAN17.SIF <https://bitbucket.org/optrove/sif/src/master/LUKSAN17.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -693,7 +765,13 @@ def _calculate_luksan17_derivatives(x: NDArray[np.float64]) -> NDArray[np.float6
 @mark.least_squares
 @dataclass(frozen=True)
 class Luksan21(BenchmarkFunction):
-    """The LUKSAN21 function from the CUTEst collection."""
+    """The LUKSAN21 function from the CUTEst collection.
+
+    Source: Problem 21 in Luksan (1996). Original definition in CUTEst:
+
+    - `LUKSAN21.SIF <https://bitbucket.org/optrove/sif/src/master/LUKSAN21.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -783,7 +861,13 @@ def _create_tridiagonal_matrix(
 @mark.least_squares
 @dataclass(frozen=True)
 class Luksan22(BenchmarkFunction):
-    """The LUKSAN22 function from the CUTEst collection."""
+    """The LUKSAN22 function from the CUTEst collection.
+
+    Source: Problem 22 in Luksan (1996). Original definition in CUTEst:
+
+    - `LUKSAN22.SIF <https://bitbucket.org/optrove/sif/src/master/LUKSAN22.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -854,7 +938,14 @@ def _luksan22_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class Morebvne(BenchmarkFunction):
-    """The MOREBVNE function from the CUTEst collection."""
+    """The MOREBVNE function from the CUTEst collection.
+
+    Source: Problem 28 in More, Garbow and Hillstrom (1981). Original definition in
+    CUTEst:
+
+    - `MOREBVNE.SIF <https://bitbucket.org/optrove/sif/src/master/MOREBVNE.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -912,7 +1003,18 @@ def _calculate_morebvne_jac_diagonal(x: NDArray[np.float64]) -> NDArray[np.float
 @mark.least_squares
 @dataclass(frozen=True)
 class Flosp2(BenchmarkFunction):
-    """The FLOSP2 function from the CUTEst collection."""
+    """The FLOSP2 function from the CUTEst collection.
+
+    Source: Problem SP2 in Shadid (1989). Original definition in CUTEst:
+
+    - `FLOSP2HH.SIF <https://bitbucket.org/optrove/sif/src/master/FLOSP2HH.SIF>`_
+    - `FLOSP2HL.SIF <https://bitbucket.org/optrove/sif/src/master/FLOSP2HL.SIF>`_
+    - `FLOSP2HM.SIF <https://bitbucket.org/optrove/sif/src/master/FLOSP2HM.SIF>`_
+    - `FLOSP2TH.SIF <https://bitbucket.org/optrove/sif/src/master/FLOSP2TH.SIF>`_
+    - `FLOSP2TL.SIF <https://bitbucket.org/optrove/sif/src/master/FLOSP2TL.SIF>`_
+    - `FLOSP2TM.SIF <https://bitbucket.org/optrove/sif/src/master/FLOSP2TM.SIF>`_
+
+    """
 
     a: tuple[float, float, float]
     """Boundary condition of the temperature at the upper boundary. The first entry
@@ -1156,6 +1258,11 @@ def _flosp2_gradient(
 class Oscigrne(BenchmarkFunction):
     """The OSCIGRNE function from the CUTEst collection.
 
+    Source: Defined in CUTEst, based on a problem by Nesterov. Original definition in
+    CUTEst:
+
+    - `OSCIGRNE.SIF <https://bitbucket.org/optrove/sif/src/master/OSCIGRNE.SIF>`_
+
     According to CUTEst, the residuals are the gradient of the "oscillating path"
     function by Nesterov. However, the factor of the second term in each residual is
     ``-4 * rho`` in CUTEst and here, whereas it is ``-8 * rho`` in the gradient. Both
@@ -1227,7 +1334,13 @@ def _calculate_oscigrne_jac_diagonal(x: NDArray[np.float64]) -> NDArray[np.float
 @mark.least_squares
 @dataclass(frozen=True)
 class Spmsqrt(BenchmarkFunction):
-    """The SPMSQRT function from the CUTEst collection."""
+    """The SPMSQRT function from the CUTEst collection.
+
+    Source: Problem 151 in Buckley (1989). Original definition in CUTEst:
+
+    - `SPMSQRT.SIF <https://bitbucket.org/optrove/sif/src/master/SPMSQRT.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -1323,7 +1436,14 @@ def _calculate_jac_of_matrix_products(
 @mark.least_squares
 @dataclass(frozen=True)
 class Semicon2(BenchmarkFunction):
-    """The SEMICON2 function from the CUTEst collection."""
+    """The SEMICON2 function from the CUTEst collection.
+
+    Source: Problem 10 in More (1989). Original definition in CUTEst:
+
+    - `SEMICON2.SIF <https://bitbucket.org/optrove/sif/src/master/SEMICON2.SIF>`_
+    - `SEMICN2U.SIF <https://bitbucket.org/optrove/sif/src/master/SEMICN2U.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -1414,7 +1534,14 @@ def _calculate_semicon2_jac_diagonal(x: NDArray[np.float64]) -> NDArray[np.float
 @mark.least_squares
 @dataclass(frozen=True)
 class Qr3d(BenchmarkFunction):
-    """The QR3D function from the CUTEst collection."""
+    """The QR3D function from the CUTEst collection.
+
+    Source: Private communication by Toint, defined in CUTEst. Original definition in
+    CUTEst:
+
+    - `QR3D.SIF <https://bitbucket.org/optrove/sif/src/master/QR3D.SIF>`_
+
+    """
 
     m: int = 5
     """The number of rows and columns of the matrices Q and R."""
@@ -1563,7 +1690,14 @@ def _calculate_gradient_of_qr_decomposition(
 @mark.least_squares
 @dataclass(frozen=True)
 class Qr3dbd(BenchmarkFunction):
-    """The QR3DBD function from the CUTEst collection."""
+    """The QR3DBD function from the CUTEst collection.
+
+    Source: Private communication by Toint, defined in CUTEst. Original definition in
+    CUTEst:
+
+    - `QR3DBD.SIF <https://bitbucket.org/optrove/sif/src/master/QR3DBD.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -1649,7 +1783,14 @@ def _get_qr3dbd_positions() -> tuple[NDArray[np.int64], NDArray[np.int64]]:
 @mark.least_squares
 @dataclass(frozen=True, eq=False)
 class Eigen(BenchmarkFunction):
-    """The EIGEN function from the CUTEst collection."""
+    """The EIGEN function from the CUTEst collection.
+
+    Source: An idea by Gould, defined in CUTEst. Original definition in CUTEst:
+
+    - `EIGENA.SIF <https://bitbucket.org/optrove/sif/src/master/EIGENA.SIF>`_
+    - `EIGENB.SIF <https://bitbucket.org/optrove/sif/src/master/EIGENB.SIF>`_
+
+    """
 
     matrix: NDArray[np.float64]
     """The symmetric matrix whose eigendecomposition is searched, shape (m, m). The
@@ -1721,7 +1862,14 @@ def _eigen_gradient(
 @mark.least_squares
 @dataclass(frozen=True)
 class ExtendedPowellSingular(BenchmarkFunction):
-    """The extended Powell singular function (POWELLSE in the CUTEst collection)."""
+    """The extended Powell singular function (POWELLSE in the CUTEst collection).
+
+    Source: Problem 13 in More, Garbow and Hillstrom (1981). Original definition in
+    CUTEst:
+
+    - `POWELLSE.SIF <https://bitbucket.org/optrove/sif/src/master/POWELLSE.SIF>`_
+
+    """
 
     differentiable = True
     convex = True
@@ -1782,7 +1930,14 @@ def _extended_powell_singular_gradient(x: NDArray[np.float64]) -> NDArray[np.flo
 @mark.least_squares
 @dataclass(frozen=True)
 class Hydcar(BenchmarkFunction):
-    """The HYDCAR function from the CUTEst collection."""
+    """The HYDCAR function from the CUTEst collection.
+
+    Source: Problems 2a and 2b in More (1989). Original definition in CUTEst:
+
+    - `HYDCAR6.SIF <https://bitbucket.org/optrove/sif/src/master/HYDCAR6.SIF>`_
+    - `HYDCAR20.SIF <https://bitbucket.org/optrove/sif/src/master/HYDCAR20.SIF>`_
+
+    """
 
     n: int
     """The number of plates."""
@@ -2112,7 +2267,14 @@ def _calculate_distillation_jacs(
 @mark.least_squares
 @dataclass(frozen=True)
 class Methane(BenchmarkFunction):
-    """Function of the METHANB8 and METHANL8 problems from the CUTEst collection."""
+    """Function of the METHANB8 and METHANL8 problems from the CUTEst collection.
+
+    Source: Problems 2c and 2d in More (1989). Original definition in CUTEst:
+
+    - `METHANL8.SIF <https://bitbucket.org/optrove/sif/src/master/METHANL8.SIF>`_
+    - `METHANB8.SIF <https://bitbucket.org/optrove/sif/src/master/METHANB8.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -2557,7 +2719,14 @@ def _methane_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class Argtrig(BenchmarkFunction):
-    """The ARGTRIG function from the CUTEst collection."""
+    """The ARGTRIG function from the CUTEst collection.
+
+    Source: Problem 26 in More, Garbow and Hillstrom (1981). Original definition in
+    CUTEst:
+
+    - `ARGTRIG.SIF <https://bitbucket.org/optrove/sif/src/master/ARGTRIG.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -2600,7 +2769,14 @@ def _argtrig_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class Artif(BenchmarkFunction):
-    """The ARTIF function from the CUTEst collection."""
+    """The ARTIF function from the CUTEst collection.
+
+    Source: Irani, Kamat, Ribbens, Walker and Watson (1991). Original definition in
+    CUTEst:
+
+    - `ARTIF.SIF <https://bitbucket.org/optrove/sif/src/master/ARTIF.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -2653,7 +2829,14 @@ def _calculate_artif_jac_diagonal(x: NDArray[np.float64]) -> NDArray[np.float64]
 @mark.least_squares
 @dataclass(frozen=True)
 class Arwhdne(BenchmarkFunction):
-    """The ARWHDNE function from the CUTEst collection."""
+    """The ARWHDNE function from the CUTEst collection.
+
+    Source: Problem 55 in Conn, Gould, Lescrenier and Toint (1988). Original definition
+    in CUTEst:
+
+    - `ARWHDNE.SIF <https://bitbucket.org/optrove/sif/src/master/ARWHDNE.SIF>`_
+
+    """
 
     differentiable = True
     convex = True
@@ -2697,7 +2880,14 @@ def _arwhdne_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class Bdvalues(BenchmarkFunction):
-    """The BDVALUES function from the CUTEst collection."""
+    """The BDVALUES function from the CUTEst collection.
+
+    Source: A variant of problem 28 in More, Garbow and Hillstrom (1981). Original
+    definition in CUTEst:
+
+    - `BDVALUES.SIF <https://bitbucket.org/optrove/sif/src/master/BDVALUES.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -2757,7 +2947,14 @@ def _calculate_bdvalues_jac_diagonal(x: NDArray[np.float64]) -> NDArray[np.float
 @mark.least_squares
 @dataclass(frozen=True)
 class Bratu2d(BenchmarkFunction):
-    """The BRATU2D function from the CUTEst collection."""
+    """The BRATU2D function from the CUTEst collection.
+
+    Source: Problem 3 in More (1989). Original definition in CUTEst:
+
+    - `BRATU2D.SIF <https://bitbucket.org/optrove/sif/src/master/BRATU2D.SIF>`_
+    - `BRATU2DT.SIF <https://bitbucket.org/optrove/sif/src/master/BRATU2DT.SIF>`_
+
+    """
 
     alpha: float
     """The parameter of the Bratu equation."""
@@ -2861,7 +3058,13 @@ def _apply_laplace_matrix(values: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class Bratu3d(BenchmarkFunction):
-    """The BRATU3D function from the CUTEst collection."""
+    """The BRATU3D function from the CUTEst collection.
+
+    Source: Problem 3 in More (1989). Original definition in CUTEst:
+
+    - `BRATU3D.SIF <https://bitbucket.org/optrove/sif/src/master/BRATU3D.SIF>`_
+
+    """
 
     alpha: float
     """The parameter of the Bratu equation."""
@@ -2928,7 +3131,14 @@ def _bratu_3d_gradient(x: NDArray[np.float64], alpha: float) -> NDArray[np.float
 @mark.least_squares
 @dataclass(frozen=True)
 class Broydn3d(BenchmarkFunction):
-    """The BROYDN3D function from the CUTEst collection."""
+    """The BROYDN3D function from the CUTEst collection.
+
+    Source: Problem 30 in More, Garbow and Hillstrom (1981). Original definition in
+    CUTEst:
+
+    - `BROYDN3D.SIF <https://bitbucket.org/optrove/sif/src/master/BROYDN3D.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -2976,6 +3186,11 @@ def _broydn_3d_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @dataclass(frozen=True)
 class BroydnBd(BenchmarkFunction):
     """The BROYDNBD function from the CUTEst collection.
+
+    Source: Problem 31 in More, Garbow and Hillstrom (1981). Original definition in
+    CUTEst:
+
+    - `BROYDNBD.SIF <https://bitbucket.org/optrove/sif/src/master/BROYDNBD.SIF>`_
 
     Squares and cubes are not interchanged in the middle part, as they are in CUTEst. As
     in CUTEst, the residuals do not contain the constant 1 of the function in the
@@ -3037,7 +3252,13 @@ def _get_broydn_bd_neighbors(dim_in: int) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class Cbratu2d(BenchmarkFunction):
-    """The CBRATU2D function from the CUTEst collection."""
+    """The CBRATU2D function from the CUTEst collection.
+
+    Source: Problem 3 in More (1989). Original definition in CUTEst:
+
+    - `CBRATU2D.SIF <https://bitbucket.org/optrove/sif/src/master/CBRATU2D.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -3125,7 +3346,13 @@ def _calculate_cbratu_2d_exponential(
 @mark.least_squares
 @dataclass(frozen=True)
 class Chandheq(BenchmarkFunction):
-    """The CHANDHEQ function from the CUTEst collection."""
+    """The CHANDHEQ function from the CUTEst collection.
+
+    Source: Problem 4 in More (1989). Original definition in CUTEst:
+
+    - `CHANDHEQ.SIF <https://bitbucket.org/optrove/sif/src/master/CHANDHEQ.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -3170,7 +3397,19 @@ def _create_chandheq_kernel(dim: int) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class Chemrcta(BenchmarkFunction):
-    """The CHEMRCTA function from the CUTEst collection."""
+    """The CHEMRCTA function from the CUTEst collection.
+
+    Source: Problem 8, equations 8.6 to 8.9, in More (1989). Original definition in
+    CUTEst:
+
+    - `CHEMRCTA.SIF <https://bitbucket.org/optrove/sif/src/master/CHEMRCTA.SIF>`_
+
+    The constant ``beta`` has no influence, because its two terms cancel out. This is
+    also the case in CUTEst. In other descriptions of tubular reactors, it is
+    multiplied by the difference between the temperature and a reference temperature. We
+    follow CUTEst because we could not access the source.
+
+    """
 
     differentiable = True
     convex = False
@@ -3276,7 +3515,14 @@ def _chemrcta_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class Chemrctb(BenchmarkFunction):
-    """The CHEMRCTB function from the CUTEst collection."""
+    """The CHEMRCTB function from the CUTEst collection.
+
+    Source: Problem 8, equations 8.10 and 8.11, in More (1989). Original definition in
+    CUTEst:
+
+    - `CHEMRCTB.SIF <https://bitbucket.org/optrove/sif/src/master/CHEMRCTB.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -3352,7 +3598,13 @@ def _chemrctb_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class Chnrsbne(BenchmarkFunction):
-    """The CHNRSBNE function from the CUTEst collection."""
+    """The CHNRSBNE function from the CUTEst collection.
+
+    Source: Toint (1978). Original definition in CUTEst:
+
+    - `CHNRSBNE.SIF <https://bitbucket.org/optrove/sif/src/master/CHNRSBNE.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -3406,7 +3658,16 @@ def _chnrsbne_gradient(
 @mark.least_squares
 @dataclass(frozen=True)
 class Drcavty(BenchmarkFunction):
-    """The DRCAVTY function from the CUTEst collection."""
+    """The DRCAVTY function from the CUTEst collection.
+
+    Source: Brown and Saad (1990), with the boundary conditions of Kaporin and Axelsson
+    (1995). Original definition in CUTEst:
+
+    - `DRCAVTY1.SIF <https://bitbucket.org/optrove/sif/src/master/DRCAVTY1.SIF>`_
+    - `DRCAVTY2.SIF <https://bitbucket.org/optrove/sif/src/master/DRCAVTY2.SIF>`_
+    - `DRCAVTY3.SIF <https://bitbucket.org/optrove/sif/src/master/DRCAVTY3.SIF>`_
+
+    """
 
     r: float
     """The Reynolds number."""
@@ -3566,7 +3827,14 @@ def _drcavty_gradient(x: NDArray[np.float64], r: float) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class Freurone(BenchmarkFunction):
-    """The FREURONE function from the CUTEst collection."""
+    """The FREURONE function from the CUTEst collection.
+
+    Source: Problem 2 in More, Garbow and Hillstrom (1981). Original definition in
+    CUTEst:
+
+    - `FREURONE.SIF <https://bitbucket.org/optrove/sif/src/master/FREURONE.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -3618,7 +3886,13 @@ def _freurone_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class Hatfldg(BenchmarkFunction):
-    """The HATFLDG function from the CUTEst collection."""
+    """The HATFLDG function from the CUTEst collection.
+
+    Source: Page 49 in the OPTIMA user manual (1989). Original definition in CUTEst:
+
+    - `HATFLDG.SIF <https://bitbucket.org/optrove/sif/src/master/HATFLDG.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -3681,7 +3955,14 @@ def _hatfldg_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True)
 class Integreq(BenchmarkFunction):
-    """The INTEGREQ function from the CUTEst collection."""
+    """The INTEGREQ function from the CUTEst collection.
+
+    Source: Problem 29 in More, Garbow and Hillstrom (1981). Original definition in
+    CUTEst:
+
+    - `INTEGREQ.SIF <https://bitbucket.org/optrove/sif/src/master/INTEGREQ.SIF>`_
+
+    """
 
     differentiable = True
     convex = False
@@ -3742,7 +4023,14 @@ def _create_integreq_kernel(dim: int) -> NDArray[np.float64]:
 @mark.least_squares
 @dataclass(frozen=True, eq=False)
 class Msqrta(BenchmarkFunction):
-    """The MSQRTA function from the CUTEst collection."""
+    """The MSQRTA function from the CUTEst collection.
+
+    Source: Problems 201 and 204 in Buckley (1989). Original definition in CUTEst:
+
+    - `MSQRTA.SIF <https://bitbucket.org/optrove/sif/src/master/MSQRTA.SIF>`_
+    - `MSQRTB.SIF <https://bitbucket.org/optrove/sif/src/master/MSQRTB.SIF>`_
+
+    """
 
     matrix: NDArray[np.float64]
     """The matrix whose square root is searched, shape (m, m). The number of parameters
@@ -3789,7 +4077,14 @@ def _msqrta_gradient(
 @mark.least_squares
 @dataclass(frozen=True)
 class Penalty1(BenchmarkFunction):
-    """The PENALTY1 function from the CUTEst collection."""
+    """The PENALTY1 function from the CUTEst collection.
+
+    Source: Problem 23 in More, Garbow and Hillstrom (1981). Original definition in
+    CUTEst:
+
+    - `PENALTY1.SIF <https://bitbucket.org/optrove/sif/src/master/PENALTY1.SIF>`_
+
+    """
 
     a: float = 1e-5
     """Scaling factor. All residuals except the last are multiplied by its square
@@ -3830,7 +4125,14 @@ def _penalty_1_gradient(x: NDArray[np.float64], a: float) -> NDArray[np.float64]
 @mark.least_squares
 @dataclass(frozen=True)
 class Penalty2(BenchmarkFunction):
-    """The PENALTY2 function from the CUTEst collection."""
+    """The PENALTY2 function from the CUTEst collection.
+
+    Source: Problem 24 in More, Garbow and Hillstrom (1981). Original definition in
+    CUTEst:
+
+    - `PENLT2NE.SIF <https://bitbucket.org/optrove/sif/src/master/PENLT2NE.SIF>`_
+
+    """
 
     a: float = 1e-10
     """Scaling factor. All residuals except the first and the last are multiplied by
@@ -3890,7 +4192,14 @@ def _penalty_2_gradient(x: NDArray[np.float64], a: float) -> NDArray[np.float64]
 @mark.least_squares
 @dataclass(frozen=True)
 class Vardimne(BenchmarkFunction):
-    """The VARDIMNE function from the CUTEst collection."""
+    """The VARDIMNE function from the CUTEst collection.
+
+    Source: Problem 25 in More, Garbow and Hillstrom (1981). Original definition in
+    CUTEst:
+
+    - `VARDIMNE.SIF <https://bitbucket.org/optrove/sif/src/master/VARDIMNE.SIF>`_
+
+    """
 
     differentiable = True
     convex = True
@@ -3931,6 +4240,10 @@ def _vardimne_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
 @dataclass(frozen=True)
 class Yatpsq1(BenchmarkFunction):
     """The YATP1SQ function from the CUTEst collection.
+
+    Source: An idea by Toint, defined in CUTEst. Original definition in CUTEst:
+
+    - `YATP1CNE.SIF <https://bitbucket.org/optrove/sif/src/master/YATP1CNE.SIF>`_
 
     The multipliers belong to the rows and columns of the matrix, as in the corrected
     version of the problem, YATP1CNE.
@@ -4079,6 +4392,10 @@ def _calculate_yatpsq_gradient(
 @dataclass(frozen=True)
 class Yatpsq2(BenchmarkFunction):
     """The YATP2SQ function from the CUTEst collection.
+
+    Source: An idea by Toint, defined in CUTEst. Original definition in CUTEst:
+
+    - `YATP2CNE.SIF <https://bitbucket.org/optrove/sif/src/master/YATP2CNE.SIF>`_
 
     The multipliers belong to the rows and columns of the matrix, as in the corrected
     version of the problem, YATP2CNE.
@@ -5209,116 +5526,6 @@ solution_x_watson = [
 ]
 
 
-solution_x_yatpsq_1 = (
-    [7.068174358095818] * 100 + [4011.71977601] * 10 + [-4045.836982156094] * 10
-)
-
-solution_x_yatpsq_2 = [0.0500104219] * 100 + [31.74567612] * 10 + [-32.22096803] * 10
-
-solution_x_arglble = [
-    1.47780425,
-    1.95560851,
-    3.92938553,
-    2.91121702,
-    8.01627094,
-    6.85877107,
-    15.21786782,
-    4.82243403,
-    6.00860058,
-    15.03254187,
-    23.28986922,
-    12.71754213,
-    -26.58525249,
-    29.43573564,
-    15.37597436,
-    8.64486806,
-    -29.5319652,
-    11.01720116,
-    -42.30702246,
-    29.06508375,
-    -6.28404714,
-    45.57973843,
-    -20.97480585,
-    24.43508427,
-    -31.03091276,
-    -54.17050498,
-    -28.61801666,
-    57.87147127,
-    51.17010631,
-    29.75194872,
-    -20.71188224,
-    16.28973612,
-    150.20741347,
-    -60.0639304,
-    -83.05993998,
-    21.03440232,
-    91.61798856,
-    -85.61404492,
-    18.37256156,
-    57.1301675,
-    37.08398118,
-    -13.56809428,
-    121.49145482,
-    90.15947687,
-    12.46203868,
-    -42.9496117,
-    -29.66369732,
-    47.87016853,
-    142.29920239,
-    -63.06182553,
-    3.443138,
-    -109.34100996,
-    -194.46227627,
-    -58.23603332,
-    74.84482245,
-    114.74294254,
-    -32.27461444,
-    101.34021261,
-    48.55025892,
-    58.50389743,
-    66.92509996,
-    -42.42376449,
-    -96.64369487,
-    31.57947224,
-    -83.36761354,
-    299.41482695,
-    -67.29433552,
-    -121.1278608,
-    -35.15915764,
-    -167.11987996,
-    -88.92036545,
-    41.06880464,
-    242.22658666,
-    182.23597711,
-    72.43687845,
-    -172.22808985,
-    156.51103949,
-    35.74512311,
-    -129.889251,
-    113.260335,
-    61.76069205,
-    73.16796235,
-    -226.09539309,
-    -28.13618857,
-    -140.01767085,
-    241.98290964,
-    -188.31315279,
-    179.31895373,
-    -102.19596978,
-    23.92407737,
-    -20.6453831,
-    -86.8992234,
-    -260.60293104,
-    -60.32739463,
-    -187.46576175,
-    94.74033707,
-    -26.40609501,
-    283.59840478,
-    -81.00626161,
-    -6.23327543,
-]
-
-
 solution_x_morebvne = [
     -0.00492569804815446,
     -0.0098016460590625,
@@ -6121,109 +6328,6 @@ solution_x_luksan15 = [
     -0.4666353059476335,
 ]
 
-solution_x_luksan16 = [
-    10.23347504140921,
-    20.59876890029168,
-    -35.3558957906405,
-    14.159724748767388,
-    -6.192790944245422,
-    6.904260897808911,
-    -12.426375656338006,
-    7.916405145745939,
-    9.883332945956017,
-    -7.763552251913891,
-    9.829215962712826,
-    -5.460412966230336,
-    -2.0247375676154316,
-    2.292011784517189,
-    -8.854644657757955,
-    6.501718109308879,
-    -10.00818055426963,
-    6.969493641831156,
-    5.794385035460475,
-    -4.827934342605883,
-    -0.3589290720778674,
-    1.7351238328795198,
-    -20.46786870905146,
-    15.073627999686598,
-    -22.38633414526394,
-    14.87045990266218,
-    -9.108444080860473,
-    5.493242761973028,
-    -4.436790715837233,
-    3.35863879246109,
-    -12.778497913669044,
-    9.51430783434134,
-    17.974890839174535,
-    -14.543141451864756,
-    -0.878903552061843,
-    3.937581796604095,
-    -37.95441551229194,
-    27.217302740157244,
-    1.9384003997032608,
-    -5.0732916754344854,
-    -9.834240436833431,
-    9.928282181783743,
-    24.901369369122225,
-    -20.6810518922668,
-    5.609710258509786,
-    0.40845702633880704,
-    7.517485147363342,
-    -6.744213821972444,
-    6.283831933809041,
-    -2.719582209866709,
-    1.1727545558714283,
-    -0.5901766790421645,
-    -10.83801088444533,
-    8.63096398021895,
-    4.262706411344401,
-    -4.302452961158821,
-    -1.1028476495022923,
-    2.413241731236865,
-    -4.9611988982883455,
-    3.2905463368286787,
-    -11.011449594878954,
-    8.354169868673353,
-    17.534906240840428,
-    -14.074846099952074,
-    1.5433478836011245,
-    1.9967416934301132,
-    -5.0398763810168425,
-    2.8962555845029465,
-    -2.503087792307807,
-    2.18971326359533,
-    -5.425121985743007,
-    4.100312921945939,
-    -7.90674647105912,
-    5.736740005101778,
-    -10.955014606035165,
-    7.825133686094932,
-    13.983943593069979,
-    -11.161214770039159,
-    4.399884927901469,
-    -0.7147360927864606,
-    16.135713247282684,
-    -12.343832004737795,
-    -6.450092935863761,
-    7.476113508806722,
-    -22.97438911325564,
-    15.605814430808019,
-    24.62552916846743,
-    -20.02790069712666,
-    32.528132112236335,
-    -20.037974911481278,
-    -1.5215783873530375,
-    3.528694334566693,
-    7.356145013974544,
-    -6.400505214585759,
-    -0.5849689371220534,
-    2.3004991729965987,
-    -7.749666453881994,
-    5.308798604551641,
-    -12.801456405933285,
-    9.38466573197068,
-]
-
 solution_x_luksan17 = [
     -0.8437781517444214,
     5.211601301412691,
@@ -6959,7 +7063,7 @@ CARTIS_ROBERTS_PROBLEMS: dict[str, BenchmarkProblem] = {
         # arglble is the same as linear_rank_one with specific settings
         function=LinearRankOne(dim_out=400),
         start_x=[1] * 100,
-        solution_x=solution_x_arglble,
+        solution_x=None,  # multiple argmins
         solution_fun=99.62547,
     ),
     "argtrig": _problem(
@@ -7195,7 +7299,7 @@ CARTIS_ROBERTS_PROBLEMS: dict[str, BenchmarkProblem] = {
     "luksan16": _problem(
         function=Luksan16(),
         start_x=[-0.8, 1.2, -1.2, 0.8] * 25,
-        solution_x=solution_x_luksan16,
+        solution_x=None,  # multiple argmins
         solution_fun=3.569697,
     ),
     "luksan17": _problem(
@@ -7342,13 +7446,13 @@ CARTIS_ROBERTS_PROBLEMS: dict[str, BenchmarkProblem] = {
     "yatpsq_1": _problem(
         function=Yatpsq1(dim_in=10),
         start_x=[6] * 100 + [0] * 20,
-        solution_x=solution_x_yatpsq_1,
+        solution_x=None,  # multiple argmins
         solution_fun=0,
     ),
     "yatpsq_2": _problem(
         function=Yatpsq2(dim_in=10),
         start_x=[10] * 100 + [0] * 20,
-        solution_x=solution_x_yatpsq_2,
+        solution_x=None,  # multiple argmins
         solution_fun=0,
     ),
 }

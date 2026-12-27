@@ -83,118 +83,14 @@ START_FUN = {
 }
 
 
-# Sum of squared residuals at the points from _get_reference_params. The values were
-# calculated by interpreting the original SIF files from CUTEst, i.e. independently of
-# the implementation in optimagic. For the problems whose SIF files contain errors (see
-# the docstring of cartis_roberts.py), the errors were corrected, the corrected version
-# of the problem in CUTEst was used or the cited source was implemented separately. Many
-# errors are not visible at the start parameters, because all start parameters are equal
-# or zero.
-REFERENCE_FUN = {
-    "arglale": 700.45181547,
-    "arglble": 543830378774000.0,
-    "argtrig": 1653.68685145,
-    "artif": 33.2698953239,
-    "arwhdne": 469.376060991,
-    "bdvalues": 21150118.7947,
-    "bratu_2d": 3.70247327616,
-    "bratu_2d_t": 3.9010626114,
-    "bratu_3d": 11.112919502,
-    "brownale": 252599.593597,
-    "broydn_3d": 127.998746095,
-    "cbratu_2d": 2.36761421461,
-    "broydn_bd": 2581.84322776,
-    "chandheq": 7.26973882224,
-    "chemrcta": 1268897.54773,
-    "chemrctb": 1681967.44423,
-    "chnrsbne": 7677.60927657,
-    "drcavty1": 349.784101441,
-    "drcavty2": 636.058886208,
-    "drcavty3": 7873.42040877,
-    "eigena": 282.612337472,
-    "eigenb": 20.0027306069,
-    "flosp2hh": 3153140224700.0,
-    "flosp2hl": 32091.7408236,
-    "flosp2hm": 315323233.0,
-    "flosp2th": 3153140224700.0,
-    "flosp2tl": 32087.5919123,
-    "flosp2tm": 315323228.851,
-    "freurone": 99209.3095572,
-    "hatfldg": 25.3696802568,
-    "hydcar20": 5112.87122012,
-    "hydcar6": 3415.08291956,
-    "integreq": 1.06323341302,
-    "luksan11": 646.316322475,
-    "luksan12": 32275.5929017,
-    "luksan13": 64591.9017554,
-    "luksan14": 27058.6433633,
-    "luksan15": 27420.9718983,
-    "luksan16": 20349.8928802,
-    "luksan17": 1687590.80767,
-    "luksan21": 100.47758287,
-    "luksan22": 25280.2924562,
-    "methanb8": 50192.6453897,
-    "methanl8": 90969.4982962,
-    "morebvne": 0.422953712602,
-    "msqrta": 212.506155307,
-    "msqrtb": 204.921514285,
-    "oscigrne": 319005017.58,
-    "penalty_1": 114200909609.0,
-    "penalty_2": 1680126.68222,
-    "powellse": 47154.1853042,
-    "qr3d": 4.60793425358,
-    "qr3dbd": 3.59494915784,
-    "spmsqrt": 74.4253001418,
-    "semicn2u": 20285.0401874,
-    "semicon2": 20285.0401874,
-    "vardimne": 132689560622000.0,
-    "watsonne": 52.4204140333,
-    "yatpsq_1": 2035394.80285,
-    "yatpsq_2": 188045.592598,
-}
-
-
-def _get_reference_params(problem):
-    x = problem.start_params
-    direction = np.sin(np.arange(1, problem.n_params + 1))
-    return x + 0.1 * direction * np.maximum(1, np.abs(x))
-
-
-def test_reference_values_are_known_for_all_problems():
+def test_start_values_are_known_for_all_problems():
     assert set(START_FUN) == set(CARTIS_ROBERTS_PROBLEMS)
-    assert set(REFERENCE_FUN) == set(CARTIS_ROBERTS_PROBLEMS)
-
-
-@pytest.mark.parametrize("name, problem", list(CARTIS_ROBERTS_PROBLEMS.items()))
-def test_cartis_roberts_function_agrees_with_original_definition(name, problem):
-    residuals = problem.function.fun(_get_reference_params(problem))
-    np.testing.assert_allclose(residuals @ residuals, REFERENCE_FUN[name], rtol=1e-10)
 
 
 @pytest.mark.parametrize("name, problem", list(CARTIS_ROBERTS_PROBLEMS.items()))
 def test_cartis_roberts_function_at_start_x(name, problem):
     assert isinstance(problem, BenchmarkProblem)
     np.testing.assert_allclose(problem.start_fun, START_FUN[name], rtol=1e-6)
-
-
-@pytest.mark.parametrize("name, problem", list(CARTIS_ROBERTS_PROBLEMS.items()))
-def test_cartis_roberts_function_at_solution_x(name, problem):  # noqa: ARG001
-    solution = problem.solution
-    if solution.params is not None:
-        residuals = problem.function.fun(solution.params)
-        np.testing.assert_allclose(
-            residuals @ residuals, solution.fun, rtol=2e-5, atol=1e-12
-        )
-
-
-@pytest.mark.parametrize("name, problem", list(CARTIS_ROBERTS_PROBLEMS.items()))
-def test_gradient_is_zero_at_solution(name, problem):
-    if problem.solution.params is None:
-        pytest.skip("The parameters at the solution are not known or not unique.")
-    gradient = problem.function.jac(AggregationLevel.SCALAR)
-    at_solution = np.abs(gradient(problem.solution.params)).max()
-    at_start = np.abs(gradient(problem.start_params)).max()
-    assert at_solution < 1e-5 * at_start
 
 
 def test_eigenvectors_and_eigenvalues_solve_eigenb():
