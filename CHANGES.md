@@ -11,7 +11,7 @@ This release adds support for closed form **second derivatives** and experimenta
 support for **SciPy-style callbacks**, replaces pybaum by **optree** for pytree handling
 and uses **pydantic** to validate algorithm options.
 
-- {gh}`NNN` Adds the arguments `hess`, `hess_kwargs`, `hessp` and `hessp_kwargs` to
+- {gh}`761` Adds the arguments `hess`, `hess_kwargs`, `hessp` and `hessp_kwargs` to
   `minimize` and `maximize`. Closed form second derivatives work with all formats of
   params, with scaling and with all constraints that are implemented via
   reparametrizations. Adds the algorithms `scipy_trust_exact`, `scipy_trust_ncg`,
