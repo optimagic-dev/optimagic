@@ -22,6 +22,7 @@ benchmark set:
 """
 
 from dataclasses import dataclass
+from functools import partial
 
 import numpy as np
 from numpy.typing import NDArray
@@ -31,7 +32,9 @@ from optimagic.benchmarking.benchmark_problem import (
     BenchmarkFunction,
     BenchmarkProblem,
     BenchmarkSolution,
+    DerivativeFunction,
 )
+from optimagic.typing import AggregationLevel
 
 
 def get_start_points_mancino(n, a=1):
@@ -543,6 +546,13 @@ class LinearFullRank(BenchmarkFunction):
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _linear_full_rank(x, dim_out=self.dim_out)
 
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_linear_full_rank_jac, dim_out=self.dim_out)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_linear_full_rank_gradient, dim_out=self.dim_out)
+        return None
+
     def supports_n_params(self, n_params: int) -> bool:
         return 1 <= n_params <= self.dim_out
 
@@ -552,6 +562,17 @@ def _linear_full_rank(x: NDArray[np.float64], dim_out: int) -> NDArray[np.float6
     out = np.full(dim_out, -temp)
     out[: len(x)] += x
     return out
+
+
+def _linear_full_rank_jac(x: NDArray[np.float64], dim_out: int) -> NDArray[np.float64]:
+    return np.eye(dim_out, len(x)) - 2 / dim_out
+
+
+def _linear_full_rank_gradient(
+    x: NDArray[np.float64], dim_out: int
+) -> NDArray[np.float64]:
+    fvec = _linear_full_rank(x, dim_out=dim_out)
+    return 2 * (fvec[: len(x)] - 2 / dim_out * fvec.sum())
 
 
 @mark.least_squares
@@ -569,6 +590,13 @@ class LinearRankOne(BenchmarkFunction):
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _linear_rank_one(x, dim_out=self.dim_out)
 
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_linear_rank_one_jac, dim_out=self.dim_out)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_linear_rank_one_gradient, dim_out=self.dim_out)
+        return None
+
     def supports_n_params(self, n_params: int) -> bool:
         return 1 <= n_params <= self.dim_out
 
@@ -578,6 +606,17 @@ def _linear_rank_one(x: NDArray[np.float64], dim_out: int) -> NDArray[np.float64
     sm = np.arange(1, dim_in + 1) @ x
     fvec = np.arange(1, dim_out + 1) * sm - 1.0
     return fvec
+
+
+def _linear_rank_one_jac(x: NDArray[np.float64], dim_out: int) -> NDArray[np.float64]:
+    return np.outer(np.arange(1.0, dim_out + 1), np.arange(1.0, len(x) + 1))
+
+
+def _linear_rank_one_gradient(
+    x: NDArray[np.float64], dim_out: int
+) -> NDArray[np.float64]:
+    fvec = _linear_rank_one(x, dim_out=dim_out)
+    return 2 * (np.arange(1, dim_out + 1) @ fvec) * np.arange(1, len(x) + 1)
 
 
 @mark.least_squares
@@ -595,6 +634,15 @@ class LinearRankOneZeroColumnsRows(BenchmarkFunction):
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _linear_rank_one_zero_columns_rows(x, dim_out=self.dim_out)
 
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_linear_rank_one_zero_columns_rows_jac, dim_out=self.dim_out)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(
+                _linear_rank_one_zero_columns_rows_gradient, dim_out=self.dim_out
+            )
+        return None
+
     def supports_n_params(self, n_params: int) -> bool:
         return 1 <= n_params <= self.dim_out
 
@@ -607,6 +655,25 @@ def _linear_rank_one_zero_columns_rows(
     fvec = np.arange(dim_out) * sm - 1.0
     fvec[-1] = -1.0
     return fvec
+
+
+def _linear_rank_one_zero_columns_rows_jac(
+    x: NDArray[np.float64], dim_out: int
+) -> NDArray[np.float64]:
+    row_factors = np.arange(dim_out, dtype=np.float64)
+    row_factors[-1] = 0
+    column_factors = np.arange(1, len(x) + 1, dtype=np.float64)
+    column_factors[[0, -1]] = 0
+    return np.outer(row_factors, column_factors)
+
+
+def _linear_rank_one_zero_columns_rows_gradient(
+    x: NDArray[np.float64], dim_out: int
+) -> NDArray[np.float64]:
+    fvec = _linear_rank_one_zero_columns_rows(x, dim_out=dim_out)
+    column_factors = np.arange(1, len(x) + 1, dtype=np.float64)
+    column_factors[[0, -1]] = 0
+    return 2 * (np.arange(dim_out - 1) @ fvec[:-1]) * column_factors
 
 
 @mark.least_squares
@@ -623,12 +690,28 @@ class Rosenbrock(BenchmarkFunction):
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _rosenbrock(x)
 
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _rosenbrock_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _rosenbrock_gradient
+        return None
+
 
 def _rosenbrock(x: NDArray[np.float64]) -> NDArray[np.float64]:
     fvec = np.zeros(2)
     fvec[0] = 10 * (x[1] - x[0] ** 2)
     fvec[1] = 1.0 - x[0]
     return fvec
+
+
+def _rosenbrock_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return np.array([[-20 * x[0], 10.0], [-1.0, 0.0]])
+
+
+def _rosenbrock_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    temp = x[1] - x[0] ** 2
+    return np.array([-400 * x[0] * temp - 2 * (1 - x[0]), 200 * temp])
 
 
 @mark.least_squares
@@ -643,6 +726,13 @@ class HelicalValley(BenchmarkFunction):
 
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _helical_valley(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _helical_valley_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _helical_valley_gradient
+        return None
 
 
 def _helical_valley(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -660,6 +750,23 @@ def _helical_valley(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _helical_valley_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    squared_radius = x[0] ** 2 + x[1] ** 2
+    radius = np.sqrt(squared_radius)
+    temp = 50 / (np.pi * squared_radius)
+    return np.array(
+        [
+            [temp * x[1], -temp * x[0], 10.0],
+            [10 * x[0] / radius, 10 * x[1] / radius, 0.0],
+            [0.0, 0.0, 1.0],
+        ]
+    )
+
+
+def _helical_valley_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return 2 * _helical_valley(x) @ _helical_valley_jac(x)
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class PowellSingular(BenchmarkFunction):
@@ -674,6 +781,13 @@ class PowellSingular(BenchmarkFunction):
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _powell_singular(x)
 
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _powell_singular_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _powell_singular_gradient
+        return None
+
 
 def _powell_singular(x: NDArray[np.float64]) -> NDArray[np.float64]:
     fvec = np.zeros(4)
@@ -682,6 +796,34 @@ def _powell_singular(x: NDArray[np.float64]) -> NDArray[np.float64]:
     fvec[2] = (x[1] - 2 * x[2]) ** 2
     fvec[3] = np.sqrt(10.0) * (x[0] - x[3]) ** 2
     return fvec
+
+
+def _powell_singular_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    temp_1 = 2 * (x[1] - 2 * x[2])
+    temp_2 = 2 * np.sqrt(10.0) * (x[0] - x[3])
+    return np.array(
+        [
+            [1.0, 10.0, 0.0, 0.0],
+            [0.0, 0.0, np.sqrt(5.0), -np.sqrt(5.0)],
+            [0.0, temp_1, -2 * temp_1, 0.0],
+            [temp_2, 0.0, 0.0, -temp_2],
+        ]
+    )
+
+
+def _powell_singular_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    temp_1 = 2 * (x[0] + 10 * x[1])
+    temp_2 = 10 * (x[2] - x[3])
+    temp_3 = 4 * (x[1] - 2 * x[2]) ** 3
+    temp_4 = 40 * (x[0] - x[3]) ** 3
+    return np.array(
+        [
+            temp_1 + temp_4,
+            10 * temp_1 + temp_3,
+            temp_2 - 2 * temp_3,
+            -temp_2 - temp_4,
+        ]
+    )
 
 
 @mark.least_squares
@@ -700,12 +842,32 @@ class FreudensteinRoth(BenchmarkFunction):
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _freudenstein_roth(x)
 
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _freudenstein_roth_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _freudenstein_roth_gradient
+        return None
+
 
 def _freudenstein_roth(x: NDArray[np.float64]) -> NDArray[np.float64]:
     fvec = np.zeros(2)
     fvec[0] = -13 + x[0] + ((5 - x[1]) * x[1] - 2) * x[1]
     fvec[1] = -29 + x[0] + ((1.0 + x[1]) * x[1] - 14) * x[1]
     return fvec
+
+
+def _freudenstein_roth_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return np.array(
+        [
+            [1.0, (10 - 3 * x[1]) * x[1] - 2],
+            [1.0, (2 + 3 * x[1]) * x[1] - 14],
+        ]
+    )
+
+
+def _freudenstein_roth_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return 2 * _freudenstein_roth(x) @ _freudenstein_roth_jac(x)
 
 
 @mark.least_squares
@@ -720,6 +882,13 @@ class Bard(BenchmarkFunction):
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _bard(x, y=y_vec)
 
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_bard_jac, y=y_vec)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_bard_gradient, y=y_vec)
+        return None
+
 
 def _bard(x: NDArray[np.float64], y: NDArray[np.float64]) -> NDArray[np.float64]:
     fvec = np.zeros(len(y))
@@ -730,6 +899,21 @@ def _bard(x: NDArray[np.float64], y: NDArray[np.float64]) -> NDArray[np.float64]
         temp = len(y) + 1 - i
         fvec[i - 1] = y[i - 1] - (x[0] + i / (x[1] * temp + x[2] * temp))
     return fvec
+
+
+def _bard_jac(x: NDArray[np.float64], y: NDArray[np.float64]) -> NDArray[np.float64]:
+    dim_out = len(y)
+    u = np.arange(1, dim_out + 1)
+    v = dim_out + 1 - u
+    w = np.where(u <= round(dim_out / 2), u, v)
+    temp = u / (x[1] * v + x[2] * w) ** 2
+    return np.column_stack([-np.ones(dim_out), temp * v, temp * w])
+
+
+def _bard_gradient(
+    x: NDArray[np.float64], y: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    return 2 * _bard(x, y=y) @ _bard_jac(x, y=y)
 
 
 @mark.least_squares
@@ -744,6 +928,13 @@ class KowalikOsborne(BenchmarkFunction):
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _kowalik_osborne(x, y1=v_vec, y2=y2_vec)
 
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_kowalik_osborne_jac, y1=v_vec)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_kowalik_osborne_gradient, y1=v_vec, y2=y2_vec)
+        return None
+
 
 def _kowalik_osborne(
     x: NDArray[np.float64], y1: NDArray[np.float64], y2: NDArray[np.float64]
@@ -752,6 +943,21 @@ def _kowalik_osborne(
     temp2 = y1 * (y1 + x[2]) + x[3]
     fvec = y2 - x[0] * temp1 / temp2
     return fvec
+
+
+def _kowalik_osborne_jac(
+    x: NDArray[np.float64], y1: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    temp1 = y1 * (y1 + x[1])
+    temp2 = y1 * (y1 + x[2]) + x[3]
+    temp3 = x[0] * temp1 / temp2**2
+    return np.column_stack([-temp1 / temp2, -x[0] * y1 / temp2, temp3 * y1, temp3])
+
+
+def _kowalik_osborne_gradient(
+    x: NDArray[np.float64], y1: NDArray[np.float64], y2: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    return 2 * _kowalik_osborne(x, y1=y1, y2=y2) @ _kowalik_osborne_jac(x, y1=y1)
 
 
 @mark.least_squares
@@ -766,6 +972,13 @@ class Meyer(BenchmarkFunction):
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _meyer(x, y=y3_vec)
 
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_meyer_jac, y=y3_vec)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_meyer_gradient, y=y3_vec)
+        return None
+
 
 def _meyer(x: NDArray[np.float64], y: NDArray[np.float64]) -> NDArray[np.float64]:
     temp = 5 * np.arange(1, len(y) + 1) + 45 + x[2]
@@ -773,6 +986,19 @@ def _meyer(x: NDArray[np.float64], y: NDArray[np.float64]) -> NDArray[np.float64
     temp2 = np.exp(temp1)
     fvec = x[0] * temp2 - y
     return fvec
+
+
+def _meyer_jac(x: NDArray[np.float64], y: NDArray[np.float64]) -> NDArray[np.float64]:
+    temp = 5 * np.arange(1, len(y) + 1) + 45 + x[2]
+    temp1 = np.exp(x[1] / temp)
+    temp2 = x[0] * temp1 / temp
+    return np.column_stack([temp1, temp2, -temp2 * x[1] / temp])
+
+
+def _meyer_gradient(
+    x: NDArray[np.float64], y: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    return 2 * _meyer(x, y=y) @ _meyer_jac(x, y=y)
 
 
 @mark.least_squares
@@ -787,6 +1013,13 @@ class Watson(BenchmarkFunction):
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _watson(x)
 
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _watson_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _watson_gradient
+        return None
+
 
 def _watson(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
@@ -799,6 +1032,23 @@ def _watson(x: NDArray[np.float64]) -> NDArray[np.float64]:
     fvec[29] = x[0]
     fvec[30] = x[1] - x[0] ** 2 - 1.0
     return fvec
+
+
+def _watson_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    dim_in = len(x)
+    temp = np.arange(1, 30).reshape(-1, 1) / 29
+    powers = temp ** np.arange(dim_in)
+    jac = np.zeros((31, dim_in))
+    jac[:29, 1:] = np.arange(1, dim_in) * powers[:, :-1]
+    jac[:29] -= 2 * (powers @ x).reshape(-1, 1) * powers
+    jac[29, 0] = 1
+    jac[30, 0] = -2 * x[0]
+    jac[30, 1] = 1
+    return jac
+
+
+def _watson_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return 2 * _watson(x) @ _watson_jac(x)
 
 
 @mark.least_squares
@@ -816,6 +1066,13 @@ class Box3D(BenchmarkFunction):
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _box_3d(x, dim_out=self.dim_out)
 
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_box_3d_jac, dim_out=self.dim_out)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_box_3d_gradient, dim_out=self.dim_out)
+        return None
+
 
 def _box_3d(x: NDArray[np.float64], dim_out: int) -> NDArray[np.float64]:
     fvec = np.zeros(dim_out)
@@ -826,6 +1083,22 @@ def _box_3d(x: NDArray[np.float64], dim_out: int) -> NDArray[np.float64]:
             + (np.exp(-i) - np.exp(-i / 10)) * x[2]
         )
     return fvec
+
+
+def _box_3d_jac(x: NDArray[np.float64], dim_out: int) -> NDArray[np.float64]:
+    i = np.arange(1, dim_out + 1)
+    temp = i / 10
+    return np.column_stack(
+        [
+            -temp * np.exp(-temp * x[0]),
+            temp * np.exp(-temp * x[1]),
+            np.exp(-i) - np.exp(-temp),
+        ]
+    )
+
+
+def _box_3d_gradient(x: NDArray[np.float64], dim_out: int) -> NDArray[np.float64]:
+    return 2 * _box_3d(x, dim_out=dim_out) @ _box_3d_jac(x, dim_out=dim_out)
 
 
 @mark.least_squares
@@ -843,6 +1116,13 @@ class JennrichSampson(BenchmarkFunction):
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _jennrich_sampson(x, dim_out=self.dim_out)
 
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_jennrich_sampson_jac, dim_out=self.dim_out)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_jennrich_sampson_gradient, dim_out=self.dim_out)
+        return None
+
 
 def _jennrich_sampson(x: NDArray[np.float64], dim_out: int) -> NDArray[np.float64]:
     fvec = (
@@ -851,6 +1131,18 @@ def _jennrich_sampson(x: NDArray[np.float64], dim_out: int) -> NDArray[np.float6
         - np.exp(np.arange(1, dim_out + 1) * x[1])
     )
     return fvec
+
+
+def _jennrich_sampson_jac(x: NDArray[np.float64], dim_out: int) -> NDArray[np.float64]:
+    i = np.arange(1, dim_out + 1).reshape(-1, 1)
+    return -i * np.exp(i * x)
+
+
+def _jennrich_sampson_gradient(
+    x: NDArray[np.float64], dim_out: int
+) -> NDArray[np.float64]:
+    fvec = _jennrich_sampson(x, dim_out=dim_out)
+    return 2 * fvec @ _jennrich_sampson_jac(x, dim_out=dim_out)
 
 
 @mark.least_squares
@@ -868,6 +1160,13 @@ class BrownDennis(BenchmarkFunction):
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _brown_dennis(x, dim_out=self.dim_out)
 
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_brown_dennis_jac, dim_out=self.dim_out)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_brown_dennis_gradient, dim_out=self.dim_out)
+        return None
+
 
 def _brown_dennis(x: NDArray[np.float64], dim_out: int) -> NDArray[np.float64]:
     fvec = np.zeros(dim_out)
@@ -877,6 +1176,18 @@ def _brown_dennis(x: NDArray[np.float64], dim_out: int) -> NDArray[np.float64]:
         temp_2 = x[2] + np.sin(temp) * x[3] - np.cos(temp)
         fvec[i - 1] = temp_1**2 + temp_2**2
     return fvec
+
+
+def _brown_dennis_jac(x: NDArray[np.float64], dim_out: int) -> NDArray[np.float64]:
+    temp = np.arange(1, dim_out + 1) / 5
+    temp_1 = 2 * (x[0] + temp * x[1] - np.exp(temp))
+    temp_2 = 2 * (x[2] + np.sin(temp) * x[3] - np.cos(temp))
+    return np.column_stack([temp_1, temp_1 * temp, temp_2, temp_2 * np.sin(temp)])
+
+
+def _brown_dennis_gradient(x: NDArray[np.float64], dim_out: int) -> NDArray[np.float64]:
+    fvec = _brown_dennis(x, dim_out=dim_out)
+    return 2 * fvec @ _brown_dennis_jac(x, dim_out=dim_out)
 
 
 @mark.least_squares
@@ -891,6 +1202,13 @@ class Chebyquad(BenchmarkFunction):
 
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _chebyquad(x, dim_out=self.dim_out)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_chebyquad_jac, dim_out=self.dim_out)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_chebyquad_gradient, dim_out=self.dim_out)
+        return None
 
     def supports_n_params(self, n_params: int) -> bool:
         return 1 <= n_params <= self.dim_out
@@ -915,6 +1233,28 @@ def _chebyquad(x: NDArray[np.float64], dim_out: int) -> NDArray[np.float64]:
     return fvec
 
 
+def _chebyquad_jac(x: NDArray[np.float64], dim_out: int) -> NDArray[np.float64]:
+    # Row i contains the derivatives of the shifted Chebyshev polynomial of degree
+    # i + 1. They are calculated with the derivative of the recurrence relation.
+    dim_in = len(x)
+    jac = np.zeros((dim_out, dim_in))
+    shifted = 2 * x - 1
+    previous, current = np.ones(dim_in), shifted
+    previous_derivative, current_derivative = np.zeros(dim_in), np.full(dim_in, 2.0)
+    for i in range(dim_out):
+        jac[i] = current_derivative
+        next_derivative = (
+            4 * current + 2 * shifted * current_derivative - previous_derivative
+        )
+        previous_derivative, current_derivative = current_derivative, next_derivative
+        previous, current = current, 2 * shifted * current - previous
+    return jac / dim_in
+
+
+def _chebyquad_gradient(x: NDArray[np.float64], dim_out: int) -> NDArray[np.float64]:
+    return 2 * _chebyquad(x, dim_out=dim_out) @ _chebyquad_jac(x, dim_out=dim_out)
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class BrownAlmostLinear(BenchmarkFunction):
@@ -925,6 +1265,13 @@ class BrownAlmostLinear(BenchmarkFunction):
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _brown_almost_linear(x)
 
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _brown_almost_linear_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _brown_almost_linear_gradient
+        return None
+
 
 def _brown_almost_linear(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
@@ -933,6 +1280,34 @@ def _brown_almost_linear(x: NDArray[np.float64]) -> NDArray[np.float64]:
     fvec = x + sm
     fvec[dim_in - 1] = product - 1.0
     return fvec
+
+
+def _brown_almost_linear_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    dim_in = len(x)
+    jac = np.ones((dim_in, dim_in)) + np.eye(dim_in)
+    jac[-1] = _calculate_products_of_other_params(x)
+    return jac
+
+
+def _brown_almost_linear_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _brown_almost_linear(x)
+    gradient = 2 * fvec[:-1].sum() + 2 * fvec[-1] * _calculate_products_of_other_params(
+        x
+    )
+    gradient[:-1] += 2 * fvec[:-1]
+    return gradient
+
+
+def _calculate_products_of_other_params(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Calculate the product of all parameters except the i-th for each i.
+
+    This also works if some parameters are zero, unlike dividing the product of all
+    parameters by each parameter.
+
+    """
+    products_before = np.cumprod(np.append(1.0, x[:-1]))
+    products_after = np.cumprod(np.append(1.0, x[:0:-1]))[::-1]
+    return products_before * products_after
 
 
 @mark.least_squares
@@ -947,6 +1322,13 @@ class OsborneOne(BenchmarkFunction):
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _osborne_one(x, y=y4_vec)
 
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_osborne_one_jac, y=y4_vec)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_osborne_one_gradient, y=y4_vec)
+        return None
+
 
 def _osborne_one(x: NDArray[np.float64], y: NDArray[np.float64]) -> NDArray[np.float64]:
     temp = 10 * np.arange(len(y))
@@ -954,6 +1336,29 @@ def _osborne_one(x: NDArray[np.float64], y: NDArray[np.float64]) -> NDArray[np.f
     temp_2 = np.exp(-x[4] * temp)
     fvec = y - (x[0] + x[1] * temp_1 + x[2] * temp_2)
     return fvec
+
+
+def _osborne_one_jac(
+    x: NDArray[np.float64], y: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    temp = 10 * np.arange(len(y))
+    temp_1 = np.exp(-x[3] * temp)
+    temp_2 = np.exp(-x[4] * temp)
+    return np.column_stack(
+        [
+            -np.ones(len(y)),
+            -temp_1,
+            -temp_2,
+            x[1] * temp * temp_1,
+            x[2] * temp * temp_2,
+        ]
+    )
+
+
+def _osborne_one_gradient(
+    x: NDArray[np.float64], y: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    return 2 * _osborne_one(x, y=y) @ _osborne_one_jac(x, y=y)
 
 
 @mark.least_squares
@@ -968,6 +1373,13 @@ class OsborneTwo(BenchmarkFunction):
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _osborne_two(x, y=y5_vec)
 
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_osborne_two_jac, y=y5_vec)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_osborne_two_gradient, y=y5_vec)
+        return None
+
 
 def _osborne_two(x: NDArray[np.float64], y: NDArray[np.float64]) -> NDArray[np.float64]:
     temp_array = np.zeros((4, len(y)))
@@ -980,6 +1392,30 @@ def _osborne_two(x: NDArray[np.float64], y: NDArray[np.float64]) -> NDArray[np.f
     return fvec
 
 
+def _osborne_two_jac(
+    x: NDArray[np.float64], y: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    temp = np.arange(len(y)) / 10
+    exp_term = np.exp(-x[4] * temp)
+    distances = temp.reshape(-1, 1) - x[8:]
+    peaks = np.exp(-x[5:8] * distances**2)
+    return np.column_stack(
+        [
+            -exp_term,
+            -peaks,
+            x[0] * temp * exp_term,
+            x[1:4] * distances**2 * peaks,
+            -2 * x[1:4] * x[5:8] * distances * peaks,
+        ]
+    )
+
+
+def _osborne_two_gradient(
+    x: NDArray[np.float64], y: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    return 2 * _osborne_two(x, y=y) @ _osborne_two_jac(x, y=y)
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Bdqrtic(BenchmarkFunction):
@@ -990,6 +1426,13 @@ class Bdqrtic(BenchmarkFunction):
 
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _bdqrtic(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _bdqrtic_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _bdqrtic_gradient
+        return None
 
 
 def _bdqrtic(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -1007,6 +1450,30 @@ def _bdqrtic(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _bdqrtic_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    dim_in = len(x)
+    n_terms = dim_in - 4
+    i = np.arange(n_terms)
+    jac = np.zeros((2 * n_terms, dim_in))
+    jac[i, i] = -4
+    for k in range(4):
+        jac[n_terms + i, i + k] = 2 * (k + 1) * x[i + k]
+    jac[n_terms:, -1] = 10 * x[-1]
+    return jac
+
+
+def _bdqrtic_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n_terms = len(x) - 4
+    fvec = _bdqrtic(x)
+    linear_part, quartic_part = fvec[:n_terms], fvec[n_terms:]
+    gradient = np.zeros(len(x))
+    gradient[:n_terms] = -8 * linear_part
+    for k in range(4):
+        gradient[k : k + n_terms] += 4 * (k + 1) * x[k : k + n_terms] * quartic_part
+    gradient[-1] += 20 * x[-1] * quartic_part.sum()
+    return gradient
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class Cube(BenchmarkFunction):
@@ -1018,11 +1485,32 @@ class Cube(BenchmarkFunction):
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _cube(x)
 
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _cube_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _cube_gradient
+        return None
+
 
 def _cube(x: NDArray[np.float64]) -> NDArray[np.float64]:
     fvec = 10 * (x - np.roll(x, 1) ** 3)
     fvec[0] = x[0] - 1.0
     return fvec
+
+
+def _cube_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    jac = 10 * np.eye(len(x)) + np.diag(-30 * x[:-1] ** 2, -1)
+    jac[0, 0] = 1
+    return jac
+
+
+def _cube_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _cube(x)
+    gradient = 20 * fvec
+    gradient[0] = 2 * fvec[0]
+    gradient[:-1] -= 60 * x[:-1] ** 2 * fvec[1:]
+    return gradient
 
 
 @mark.least_squares
@@ -1034,6 +1522,13 @@ class Mancino(BenchmarkFunction):
 
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _mancino(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _mancino_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _mancino_gradient
+        return None
 
 
 def _mancino(x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -1048,6 +1543,28 @@ def _mancino(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return fvec
 
 
+def _mancino_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return np.diag(_calculate_mancino_jac_diagonal(x))
+
+
+def _mancino_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return 2 * _mancino(x) * _calculate_mancino_jac_diagonal(x)
+
+
+def _calculate_mancino_jac_diagonal(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Calculate the derivative of each residual with respect to its own parameter.
+
+    All other derivatives are zero.
+
+    """
+    i = np.arange(1, len(x) + 1)
+    temp = np.sqrt(x.reshape(-1, 1) ** 2 + i.reshape(-1, 1) / i)
+    sin = np.sin(np.log(temp))
+    cos = np.cos(np.log(temp))
+    inner = sin**5 + cos**5 + 5 * sin**4 * cos - 5 * cos**4 * sin
+    return 1400 + (inner * x.reshape(-1, 1) / temp).sum(axis=1)
+
+
 @mark.least_squares
 @dataclass(frozen=True)
 class HeartEight(BenchmarkFunction):
@@ -1059,6 +1576,13 @@ class HeartEight(BenchmarkFunction):
 
     def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         return _heart_eight(x, y=heart_eight_y_vec)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _heart_eight_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_heart_eight_gradient, y=heart_eight_y_vec)
+        return None
 
 
 def _heart_eight(x: NDArray[np.float64], y: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -1097,6 +1621,67 @@ def _heart_eight(x: NDArray[np.float64], y: NDArray[np.float64]) -> NDArray[np.f
         - y[7]
     )
     return fvec
+
+
+def _heart_eight_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    a, b, c, d, t, u, v, w = x
+    tv = t**2 - v**2
+    uw = u**2 - w**2
+    return np.array(
+        [
+            [1, 1, 0, 0, 0, 0, 0, 0],
+            [0, 0, 1, 1, 0, 0, 0, 0],
+            [t, u, -v, -w, a, b, -c, -d],
+            [v, w, t, u, c, d, a, b],
+            [
+                tv,
+                uw,
+                -2 * t * v,
+                -2 * u * w,
+                2 * (a * t - c * v),
+                2 * (b * u - d * w),
+                -2 * (a * v + c * t),
+                -2 * (b * w + d * u),
+            ],
+            [
+                2 * t * v,
+                2 * u * w,
+                tv,
+                uw,
+                2 * (c * t + a * v),
+                2 * (d * u + b * w),
+                2 * (a * t - c * v),
+                2 * (b * u - d * w),
+            ],
+            [
+                t * (t**2 - 3 * v**2),
+                u * (u**2 - 3 * w**2),
+                v * (v**2 - 3 * t**2),
+                w * (w**2 - 3 * u**2),
+                3 * a * tv - 6 * c * t * v,
+                3 * b * uw - 6 * d * u * w,
+                -3 * c * tv - 6 * a * t * v,
+                -3 * d * uw - 6 * b * u * w,
+            ],
+            [
+                -v * (v**2 - 3 * t**2),
+                -w * (w**2 - 3 * u**2),
+                t * (t**2 - 3 * v**2),
+                u * (u**2 - 3 * w**2),
+                3 * c * tv + 6 * a * t * v,
+                3 * d * uw + 6 * b * u * w,
+                3 * a * tv - 6 * c * t * v,
+                3 * b * uw - 6 * d * u * w,
+            ],
+        ],
+        dtype=np.float64,
+    )
+
+
+def _heart_eight_gradient(
+    x: NDArray[np.float64], y: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    return 2 * _heart_eight(x, y=y) @ _heart_eight_jac(x)
 
 
 # ======================================================================================

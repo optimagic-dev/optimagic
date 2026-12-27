@@ -102,7 +102,7 @@ def test_problems_can_be_selected_by_properties():
 
     assert not any(p.has_bounds for p in problems.values())
     assert not any(p.has_nonlinear_constraints for p in problems.values())
-    assert not any(p.function.has_jac for p in problems.values())
+    assert all(p.function.has_jac for p in problems.values())
     assert {p.function.problem_type for p in problems.values()} == {
         AggregationLevel.LEAST_SQUARES
     }
