@@ -509,9 +509,10 @@ class LikelihoodResult:
                 self._cache[args] = free_cov
             elif self._converter.has_transforming_constraints:
                 msg = (
-                    "seed is set to None and constraints are transforming. This leads "
-                    "to randomness in the result. To avoid random behavior, choose a "
-                    "non-None seed."
+                    "Inference with transforming constraints uses random samples. "
+                    "For reproducible results, pass a fixed seed to the inference "
+                    "method, for example result.se(seed=123) or "
+                    "result.summary(seed=123)."
                 )
                 warnings.warn(msg)
 
