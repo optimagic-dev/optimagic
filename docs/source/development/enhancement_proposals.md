@@ -14,4 +14,6 @@ ep-00-governance-model.md
 ep-01-pytrees.md
 ep-02-typing.md
 ep-03-alignment.md
+ep-04-benchmarking.md
+ep-05-logging.md
 ```
