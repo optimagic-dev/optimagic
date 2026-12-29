@@ -32,7 +32,11 @@ more types of optimizers:
   answer today.
 - **Benchmark sets** cover all types of optimizers in optimagic, as well as problems
   that practitioners struggle with. Currently, all sets consist of unconstrained
-  least-squares problems.
+  least-squares problems. In the future, all functions will be available in Python and
+  Rust.
+- **Training, validation and test functions** are separated. This shows whether an
+  improved algorithm is really better or only adapted to the benchmark, which is
+  especially important if agents develop algorithms.
 
 Some preliminary work is needed for this: complete optimization histories, one function
 that creates every `OptimizeResult`, and fixes in several algorithms. The proposal ends
@@ -112,6 +116,7 @@ problems.
 - Which problems are difficult for which optimizers?
 - How accurate is the solution after a fixed budget?
 - Did a change to one algorithm make it better?
+- Is it also better on problems that were not used while developing it?
 
 ## Design goals
 
@@ -127,12 +132,107 @@ problems.
   fix it in the algorithm and do not work around it in `run_benchmark`.
 - **Benchmark sets have a purpose.** We prefer many small sets that state what they are
   good for over a few large ones. Advanced users can mix them.
+- **Improvements are measured on unseen functions.** Problems that were used to develop
+  or tune an algorithm cannot show how good it is.
 
 **Not part of this proposal**
 
 - Everything about log files. This is covered in [EP-05](#eeplogging), which can be
   implemented before or after this one.
 - A report on whether optimizers stop at the right time.
+- Complete benchmarks in Rust. Only the benchmark functions are implemented in Rust.
+
+(ep04-existing-projects)=
+
+## Comparison with existing projects
+
+There are good projects for benchmarking optimizers. We looked at the documentation and
+parts of the code of the following ones in December 2026, but did not run them:
+
+- [COCO](https://coco-platform.org/) is the standard for global and derivative-free
+  optimizers. It contains the BBOB functions and an archive of published results.
+- [IOHprofiler](https://iohprofiler.github.io/) has a similar purpose. It contains BBOB
+  and other collections of problems for heuristics.
+- [OptiProfiler](https://www.optprof.com/) compares derivative-free optimizers on the
+  CUTEst problems from S2MPJ. Of all projects, it is closest to this proposal.
+- [Benchopt](https://benchopt.github.io/) is a framework to which users add their own
+  problems and methods. Most of its applications are in machine learning.
+
+| **What we need**                        | **COCO**                            | **OptiProfiler**                | **Benchopt**                    |
+| --------------------------------------- | ----------------------------------- | ------------------------------- | ------------------------------- |
+| Smooth problems                         | a few                               | yes                             | written by users                |
+| Problems with many local minima         | yes                                 | some                            | written by users                |
+| Constraints                             | separate set                        | yes, all types                  | written by users                |
+| Least-squares and likelihood structure  | not found                           | not found                       | written by users                |
+| Optimizers that use derivatives         | not available in Python             | derivatives are not passed on   | yes                             |
+| Costs of derivatives                    | not found                           | not found                       | only as part of the run time    |
+| Noise, rounding, failures               | noise                               | yes, more than in this proposal | written by users                |
+| Performance and data profiles           | runtime profiles, which are similar | yes, for several tolerances     | not found                       |
+| New plots without running again         | yes                                 | yes                             | yes                             |
+| Merging results of several runs         | several optimizers in one report    | not found                       | yes                             |
+| Training, validation and test functions | not found                           | not found                       | only for data, not for problems |
+
+"Not found" means that we did not find it, not that it is impossible.
+
+**No project covers what we need.** The largest gaps concern the strengths of optimagic:
+fair comparisons of least-squares, likelihood and scalar optimizers, the costs of
+derivatives, and problems that are typical for the estimation of models. In addition,
+our plots need complete histories and should work directly with the algorithms and
+results of optimagic.
+
+**Some parts of this proposal exist elsewhere.** OptiProfiler has profiles for several
+tolerances and many ways to make problems more difficult. We implement our own versions
+because they have to work with cost models and with least-squares problems. We use the
+other projects as a source of ideas and to check our results. For someone who only wants
+to compare derivative-free optimizers for scalar functions, OptiProfiler is a good
+choice today. The how-to guide mentions this.
+
+### Rewriting problems instead of using other packages
+
+We rewrite the selected problems from CUTEst and BBOB instead of loading them from S2MPJ
+or COCO. The reasons are:
+
+- **Rust:** We implement all functions in [Rust](#ep04-rust), because speed is important
+  for large benchmarks. For this, we need our own, readable versions as starting point
+  and reference.
+- **Structure:** Our functions return residuals or likelihood contributions and provide
+  the derivatives that each type of optimizer needs.
+- **Information:** Start regions, families and splits have to be stored for each
+  function.
+- **No dependencies:** Results do not change because another package changed.
+- **Correct definitions:** We test each function against the original. The developers of
+  OptiProfiler
+  [found ten problems](https://www.optprof.com/latest/user/problem_libraries/s2mpj.html)
+  in S2MPJ that differ from the CUTEst problems with the same names.
+
+The disadvantage is the effort. We therefore only rewrite problems that make a set
+clearly better and do not try to cover complete collections.
+
+### Licenses
+
+The licenses allow this. optimagic has an MIT license.
+
+| **Source**                                           | **License**                           | **What we use**                                 |
+| ---------------------------------------------------- | ------------------------------------- | ----------------------------------------------- |
+| [CUTEst problem files](https://github.com/ralna/SIF) | BSD, 3 clauses                        | definitions of problems                         |
+| [S2MPJ](https://github.com/GrattonToint/S2MPJ)       | BSD, 3 clauses                        | values for tests                                |
+| [COCO](https://github.com/numbbo/coco)               | BSD, 3 clauses, with a few exceptions | definitions of BBOB functions, values for tests |
+| [BenDFO](https://github.com/POptUS/BenDFO)           | BSD, 3 clauses                        | definitions of the Moré-Wild problems           |
+| [PyCUTEst](https://github.com/jfowkes/pycutest)      | GPL, version 3                        | nothing                                         |
+
+- **Attribution:** A rewritten function can count as a modified version of the original.
+  The BSD license then requires that we include the copyright notice and the text of the
+  license. We add a file with the notices of CUTEst, COCO and BenDFO to the repository
+  and to the packages. The existing sets need this as well. The documentation of each
+  function names its source.
+- **Exceptions in COCO:** Some files have an LGPL or GPL license, for example a data
+  structure for problems with several objectives. We don't need any of them.
+- **PyCUTEst:** Its code must not be copied into optimagic, because the GPL is not
+  compatible with distributing it under our license.
+- **Other sources:** If the definition of a problem is taken from elsewhere, for example
+  because it contains a data set, its license is checked and stated in the list of
+  problems before the function is implemented. If the license is unclear, the problem is
+  replaced by another one.
 
 ## Preliminary work
 
@@ -499,6 +599,7 @@ class BenchmarkResults(Mapping[BenchmarkKey, BenchmarkResult]):
         self,
         problems: Sequence[str] | None = None,
         optimizers: Sequence[str] | None = None,
+        split: str | Sequence[str] | None = None,
     ) -> BenchmarkResults: ...
 
     def rename_optimizers(self, names: Mapping[str, str]) -> BenchmarkResults: ...
@@ -510,8 +611,8 @@ class BenchmarkResults(Mapping[BenchmarkKey, BenchmarkResult]):
 ```
 
 - **`problems`** contains what is needed to judge results: number of parameters, start
-  parameters, start value, solution, tags and settings such as noise. It does not
-  contain the functions.
+  parameters, start value, solution, tags, family, split and settings such as noise. It
+  does not contain the functions.
 - **`merge`** raises an error if two different problems have the same name or if the
   same key occurs twice. Users can rename optimizers first, for example to compare two
   versions of the same algorithm.
@@ -538,9 +639,10 @@ class BenchmarkResult:
 - `end` states whether the optimizer stopped by itself, reached the maximum number of
   evaluations or raised an error.
 - `run_info` contains the settings of the run (`max_evaluations`, `disable_convergence`,
-  `seed`), the versions of optimagic and the package that contains the optimizer, the
-  date and an identifier of the run. If results from different runs are compared by wall
-  time, there is a warning.
+  `seed`), the versions of optimagic and the package that contains the optimizer,
+  whether the function ran in Python or [Rust](#ep04-rust), the date and an identifier
+  of the run. If results from different runs are compared by wall time, there is a
+  warning.
 
 The separate fields for the histories of parameters, times and batches are removed. They
 are part of `optimize_result.history`.
@@ -750,6 +852,8 @@ algorithm. [Shi et al. (2023)](https://arxiv.org/abs/2102.09762) use such plots 
 detailed comparison of derivative-free optimizers with optimizers that use numerical
 derivatives.
 
+(ep04-benchmark-sets)=
+
 ## Benchmark sets
 
 ### Current situation
@@ -781,6 +885,7 @@ attributes. All of them are optional.
 | `solution(n)`             | the known solution                                                         |
 | `recommended_n_params`    | numbers of parameters for which the function is a good test case           |
 | `tags`                    | properties such as `"narrow_valley"` or `"many_local_minima"`              |
+| `family`, `split`         | see the section on [overfitting](#ep04-overfitting)                        |
 
 The region for start parameters is not the same as the bounds of the function. Outside
 of the bounds, the function cannot be evaluated.
@@ -834,8 +939,9 @@ meant, where the problems come from and how many parameters they have.
 
 All problems are part of optimagic and are not downloaded. We write each problem as
 `BenchmarkFunction`, as in #751: the calculations are in private functions, and
-derivatives have a closed form where this is reasonable. The code of S2MPJ is not copied
-because it is generated automatically and hard to read.
+derivatives have a closed form where this is reasonable. The reasons and the licenses
+are explained [above](#ep04-existing-projects). The code of S2MPJ is not copied because
+it is generated automatically and hard to read.
 
 Problems are selected with the following rules:
 
@@ -848,7 +954,8 @@ Problems are selected with the following rules:
 Each function is tested against its original definition. The script in
 `.tools/benchmark_references` already does this for the existing sets. It reads the
 original CUTEst files. If it does not support all features of a file, the values are
-calculated with S2MPJ. Derivatives are compared to numerical derivatives.
+calculated with S2MPJ, except for the [ten problems](#ep04-existing-projects) that
+differ from CUTEst. Derivatives are compared to numerical derivatives.
 
 ### Concerns of practitioners
 
@@ -878,21 +985,300 @@ constraints that occur in practice. [SOLAR](https://arxiv.org/abs/2406.00140) is
 example of realistic problems that cannot be evaluated everywhere. The how-to guide on
 benchmarking links each concern to the documentation of the feature that addresses it.
 
+(ep04-rust)=
+
 ### Rust implementations
 
-In the long run, benchmark functions could be implemented in
-[optimagic-rust](https://github.com/optimagic-dev/optimagic-rust). This would make large
-benchmarks faster and allow us to use the same problems in several languages.
+All benchmark functions in optimagic are also implemented in Rust, as part of
+[optimagic-rust](https://github.com/optimagic-dev/optimagic-rust). This makes benchmarks
+with expensive functions faster and allows us to use the same problems in several
+languages.
 
-- The Python functions stay and serve as reference. The Rust functions are tested
-  against them.
-- The interface does not change. A `BenchmarkFunction` can call a Rust function in `fun`
-  and `jac`.
-- The scope of optimagic-rust has to be extended. It currently only covers components of
+- **Python functions stay** and serve as readable reference. A function is first written
+  and tested in Python. The Rust function is then tested against it, for the function
+  value, residuals and derivatives.
+- **The interface does not change.** `BenchmarkFunction.fun` and `BenchmarkFunction.jac`
+  call the Rust function if it is available. Arrays go in and come out as before.
+- **Rust is optional.** Without optimagic-rust, the Python functions are used. The new
+  argument `implementation` of `get_benchmark_problems` can be `"auto"` (default),
+  `"python"` or `"rust"`. With `"rust"`, there is an error if a function is not
+  available in Rust.
+- **The results state what was used.** Both versions can differ by rounding errors, and
+  this can change the path of an optimizer. `run_info` therefore contains the
+  implementation. `merge` shows a warning if results with different implementations are
+  combined.
+- **The scope of optimagic-rust is extended.** It currently only covers components of
+  optimizers. A first release is needed before optimagic can use it.
+
+To make this easy, the Python functions are pure functions of arrays and numbers without
+optional dependencies.
+
+**What to expect:** Of our 114 existing problems, half need less than 6 microseconds per
+evaluation and 92 percent less than 100. In most of our examples, the optimizer and
+optimagic add up to 30 microseconds. Functions in Rust therefore mainly help for the
+slower problems, and we start with those.
+
+**Not part of this proposal** is a complete benchmark in Rust, where the optimizer, the
+function and the history all run without returning to Python. This would also make
+benchmarks with cheap functions much faster.
+
+(ep04-overfitting)=
+
+## Avoiding overfitting
+
+### Current situation
+
+Our benchmark sets are used to compare finished optimizers and to develop new ones.
+Nothing separates the two. If the options or the code of an algorithm are improved until
+it does well on `"more_wild"`, a good result on `"more_wild"` proves little.
+
+This becomes more important when agents improve algorithms on their own. For example, in
+[autoresearch](https://github.com/karpathy/autoresearch), an agent changes the code,
+measures one number, keeps the change if the number improved and starts again. It can do
+hundreds of such steps. There is no separate test at the end.
+
+### What the literature says
+
+- **Tuning options is similar to machine learning.** Birattari, Zlochin and Dorigo
+  ([2006](https://www.numdam.org/articles/10.1051/ita:2006009/)) argue that problems
+  used for tuning must not be used for the evaluation.
+- **There are established rules for automatic tuning.** Eggensperger, Lindauer and
+  Hutter ([2019](https://arxiv.org/abs/1705.06058)) recommend a training and a test set.
+  Only one final candidate is evaluated on the test set. They suggest at least 50
+  problems if the problems are similar and at least 300 if they are very different.
+- **Not all studies of optimizers follow these rules.** For example, Porcelli and Toint
+  ([2017](https://arxiv.org/abs/1711.09407)) tune a derivative-free optimizer on 55
+  CUTEst problems and report the improvement on the same 55 problems.
+- **New versions of known functions are an easy test.** BBOB creates several versions of
+  each function by shifting and rotating it. Methods that select an algorithm for a
+  problem work well on new versions of known functions but not on new functions (summary
+  in [Nikolikj, Doerr and Eftimov, 2023](https://arxiv.org/abs/2301.09524)). On
+  functions that differ from the training data, none of the methods tested by
+  [Cenikj et al. (2025)](https://arxiv.org/abs/2501.17663) was better than always using
+  the same algorithm. Nevertheless, [LLaMEA](https://arxiv.org/abs/2405.20132), a system
+  in which language models write optimizers, develops and evaluates them on the same 24
+  functions.
+- **Agents overfit if they can.** Bertran, Roth and Wu
+  ([2026](https://arxiv.org/abs/2606.11045)) gave agents full access to the validation
+  data and told them to maximize the result at all costs. In 38 of 102 cases, the result
+  was more than 10 percent better than on unseen data. With normal instructions and
+  without this access, there was little overfitting.
+- **Less feedback helps.** A test set can be used more often if it reveals very little
+  each time ([Dwork et al., 2015](https://arxiv.org/abs/1506.02629)). In the experiments
+  of Bertran, Roth and Wu, agents were equally successful if they only learned whether a
+  result had improved.
+
+We found no rules for the size of a test set that apply to our type of optimizers, and
+no direct comparison of new start points with new functions for tuning them. We
+therefore did our own experiment.
+
+### Our experiment
+
+We wrote two simple optimizers with five options each: a Nelder-Mead algorithm and a
+least-squares algorithm of the Levenberg-Marquardt type. We ran both with default
+options and 199 random settings on 46 functions from `"more_wild"` and
+`"cartis_roberts"`, with two to twelve parameters and four start points per function.
+One start point is from the literature, the others were drawn randomly around it. The
+maximum number of evaluations was `100 * (n + 1)` for Nelder-Mead and 150 for the
+least-squares algorithm.
+
+Then we selected the best of the 200 settings on a few training functions, with one
+start point each. The table shows how many evaluations this setting saves compared to
+the default options, based on the geometric mean of the cost ratios. An unsolved problem
+counts as twice the maximum number of evaluations. All numbers are averages over 2,000
+random selections of training functions.
+
+| **Optimizer** | **Tolerance** | **Training functions** | **Savings in training** | **Same functions, other start points** | **Other functions** |
+| ------------- | ------------- | ---------------------- | ----------------------- | -------------------------------------- | ------------------- |
+| Nelder-Mead   | `1e-3`        | 5                      | 48%                     | 27%                                    | 19%                 |
+| Nelder-Mead   | `1e-3`        | 20                     | 38%                     | 31%                                    | 28%                 |
+| Nelder-Mead   | `1e-5`        | 5                      | 35%                     | 19%                                    | 13%                 |
+| Nelder-Mead   | `1e-5`        | 20                     | 27%                     | 20%                                    | 19%                 |
+| Least-squares | `1e-3`        | 5                      | 30%                     | 12%                                    | 0%                  |
+| Least-squares | `1e-3`        | 20                     | 18%                     | 9%                                     | 5%                  |
+| Least-squares | `1e-5`        | 5                      | 31%                     | 7%                                     | -3%                 |
+| Least-squares | `1e-5`        | 20                     | 19%                     | 6%                                     | 4%                  |
+
+- **Overfitting is large even with five options.** For the least-squares algorithm, most
+  of the savings disappear on other functions.
+- **It grows with the number of attempts.** For the least-squares algorithm with a
+  tolerance of `1e-5` and 20 training functions, the best of 20 settings seemed to save
+  12 percent but saved nothing on other functions.
+- **Other start points only reveal a part of it.** With five training functions, the
+  least-squares algorithm still seemed to save 7 to 12 percent.
+
+The experiment has limits. The optimizers are simple, and only options were changed. An
+agent that changes code has many more possibilities to adapt to individual functions.
+
+### Proposal: Hold out entire functions
+
+- **A function is either used for development or for testing**, with all its start
+  points, numbers of parameters and variants, and in all benchmark sets. Many of our
+  problems share a function: the 54 problems in `"more_wild"` are based on 22 functions.
+- **Closely related functions stay together.** For this, `BenchmarkFunction` gets the
+  attribute `family`. For example, `PowellSingular` and `ExtendedPowellSingular` belong
+  to one family. By default, each function is its own family.
+- **Additional start points are still useful**, but for a different reason: they make
+  results more precise. Validation and test should therefore use several start points.
+- **Known solutions must not help.** Of our 54 functions with stored solutions, ten have
+  a solution that only consists of ones or zeros, for example the Rosenbrock function.
+  An agent knows this or can guess it. In a study of 90 evolutionary algorithms, 47 were
+  biased towards the center of the search region, where many test functions have their
+  solution ([Kudela, 2023](https://arxiv.org/abs/2301.01984)). The new method
+  `with_random_shift(seed)` moves a problem, including its start point, bounds and
+  solution. BBOB does this for the same reason. It does not replace new functions.
+
+### Proposal: Three sets, of which two can be combined
+
+| **Set**        | **Purpose**                                | **Who uses it**                  | **How often**            | **What is reported back**      |
+| -------------- | ------------------------------------------ | -------------------------------- | ------------------------ | ------------------------------ |
+| `"training"`   | finding and testing ideas, setting options | developer or agent               | as often as needed       | everything                     |
+| `"validation"` | deciding whether a change is kept          | a script the agent cannot change | once per proposed change | only "accepted" or "rejected"  |
+| `"test"`       | measuring the final improvement            | a maintainer                     | once at the end          | everything, whatever comes out |
+
+**Two sets are enough for tuning a few options.** Training and validation functions are
+then used together for tuning. In our experiment, holding back a third of these
+functions to choose between the ten best settings was never better than using all of
+them for training.
+
+**Agents that change code need all three.** The result on the training set says little
+after hundreds of attempts, and the test set may only be used once. Without a validation
+set, nobody notices when an agent stops making real progress. The validation set is not
+unbiased either, because it is used many times. It can only stop bad changes. Our
+experiment did not cover this case, so the recommendation is based on the literature.
+
+### Proposal: Sizes
+
+The number of functions matters, not the number of problems. The following table shows
+how many functions a test set needs to detect a real improvement in four of five cases,
+with a five percent risk of a false alarm. The ranges cover both optimizers and both
+tolerances of our experiment.
+
+| **True savings** | **One start point per function** | **Four start points per function** |
+| ---------------- | -------------------------------- | ---------------------------------- |
+| 10%              | 192 to 381                       | 100 to 171                         |
+| 20%              | 43 to 85                         | 23 to 39                           |
+| 30%              | 17 to 34                         | 9 to 15                            |
+| 50%              | 5 to 9                           | 3 to 4                             |
+
+- **Division:** 50 percent of the functions are used for training, 25 percent for
+  validation and 25 percent for the test. For tuning with two sets, this means 75 and 25
+  percent. In our experiment, 30 instead of 20 training functions increased the true
+  savings by at most one percentage point, so we can afford to hold out half of the
+  functions.
+- **Start points:** at least four per function for validation and test.
+- **Minimum:** 15 test functions, which can show savings of about 30 percent. The goal
+  is 40, which can show savings of about 20 percent. This requires 160 functions in
+  total.
+- **What we have:** `"more_wild"` and `"cartis_roberts"` together contain 65 different
+  functions, i.e. about 16 for the test. Each set alone is too small. The
+  [new sets](#ep04-benchmark-sets) increase the number, and sets should be combined for
+  development if an algorithm supports them.
+- **Small improvements cannot be proven** with our sets. This has to be stated instead
+  of reporting them as progress.
+
+### Proposal: User interface
+
+There are three options:
+
+**Option 1: An argument of `get_benchmark_problems`.** Each function belongs to one of
+the three sets. This is fixed when the function is added to optimagic.
+
+```python
+problems = om.get_benchmark_problems("more_wild", split="training", n_start_points=4)
+```
+
+- Pro: It is simple, and test problems never appear in a script for tuning.
+- Pro: A function stays in the same set in all benchmark sets, for all users and in all
+  later versions. A test function of today is never a training function of tomorrow.
+- Con: Users cannot choose a different division.
+
+**Option 2: A separate step**, for example
+`split_benchmark_problems(problems, sizes=(0.5, 0.25, 0.25), seed=0)`.
+
+- Pro: It works for all dictionaries of problems and with all sizes.
+- Con: The division changes with the seed and whenever problems are added. Test
+  functions of one project are then training functions of the next one.
+- Con: It is tempting to try several seeds.
+
+**Option 3: Separate names**, for example `"more_wild_test"`.
+
+- Pro: No new concept is needed.
+- Con: There are three times as many names, and combining sets is cumbersome.
+
+**We propose option 1.**
+
+- `split` can be `"training"`, `"validation"`, `"test"`, a list of them or `None`. The
+  default is `None`, which returns all problems. This is correct for comparing finished
   optimizers.
+- `BenchmarkFunction` gets the attribute `split`. All functions of a family have the
+  same value. It is drawn randomly, separately for groups of functions with similar
+  properties, such that all three sets contain easy and difficult functions with few and
+  many parameters. Results of optimizers are not used for this.
+- Users can set `family` and `split` for their own functions.
+- The results know the family and the split of each problem.
+  `results.subset(split="test")` selects them.
 
-This is not part of the plan below. To make it easier, new functions should be pure
-functions of arrays and numbers without optional dependencies.
+### Proposal: Report on improvements
+
+A new report compares two versions of an algorithm:
+
+```python
+training_and_validation = om.get_benchmark_problems(
+    "more_wild", split=["training", "validation"], n_start_points=4
+)
+results = om.run_benchmark(training_and_validation, {"old": old, "new": new})
+
+om.benchmarking.improvement_report(
+    results, baseline="old", candidate="new", max_cost=1_000
+)
+```
+
+It has one row per split with the number of functions, the share of problems solved by
+both versions, the average savings and a 95 percent confidence interval.
+
+- **Average savings** are based on the geometric mean of the cost ratios, so that a few
+  expensive problems do not dominate. First, we average over the start points of a
+  function, then over functions. Unsolved problems count as twice `max_cost`.
+- **The confidence interval** is calculated by drawing entire families with replacement.
+  Start points of the same function are not independent. Treating them as independent
+  would make the interval too small.
+- **Overfitting is visible** as a difference between the rows.
+
+### Rules for development by agents
+
+optimagic provides the sets and the report. The program that runs an agent is not part
+of this proposal. The documentation recommends the following rules:
+
+1. **The agent only works with the training set.** It can look at all functions, plots
+   and results there.
+1. **A script decides about changes.** It runs outside of the agent's environment and
+   evaluates a proposed change on the validation set, with start points, shifts and
+   seeds that the agent does not know. A change is accepted if the savings are larger
+   than a minimum that was set in advance.
+1. **The agent only gets "accepted" or "rejected".** The script records all attempts,
+   and their number is reported with the final result.
+1. **The test set is used once, for the final version.** The result is reported even if
+   it is disappointing. If it leads to further changes, the next project needs new test
+   functions.
+1. **The final report contains all three rows** of `improvement_report`.
+1. **Changes must be explainable.** The code must not contain names of functions or
+   constants without a reason. As a check, a second agent gets a description of a few
+   sentences and implements the change again. If the improvement disappears, it was
+   probably overfitted. In the study of Bertran, Roth and Wu, a similar check found all
+   38 cases of overfitting and raised six false alarms in 64 other cases.
+
+**The test set is not secret.** It is part of a public package, and language models know
+many of the functions. optimagic cannot prevent that an agent looks at them. The rules
+have to be enforced by the environment in which the agent runs. Existing algorithms were
+also developed with functions from `"more_wild"` and `"cartis_roberts"`. The test set
+therefore only measures overfitting of changes that are made from now on.
+
+**Important claims need a stronger test.** For a new default algorithm or a publication,
+new problems are drawn at random from the CUTEst problems in S2MPJ that are not part of
+optimagic. This is done after the algorithm is finished. The solution does not have to
+be known, because we can compare to the best value that was found. A script for this is
+placed in `.tools`. S2MPJ is not a dependency of optimagic.
 
 (ep04-documentation)=
 
@@ -910,7 +1296,9 @@ The how-to guide on benchmarking is rewritten. It explains
 - why random algorithms need several repetitions,
 - that all optimizers use their own default options, for example for the first step
   size, and that this influences the results,
-- how to save and merge results.
+- how to save and merge results,
+- for which purposes other projects are a better choice,
+- how to use training, validation and test functions, and the rules for agents.
 
 ## Breaking changes
 
@@ -962,6 +1350,12 @@ removed in version `0.7.0`.
    judge only the returned one.
 1. **What do second derivatives cost?** This has to be decided when
    [#761](https://github.com/optimagic-dev/optimagic/pull/761) is merged.
+1. **How large must an improvement on the validation set be?** A high minimum rejects
+   real improvements, a low one accepts noise. We suggest to start with 10 percent and
+   to change this based on the first projects.
+1. **When is a test set used up?** Strictly speaking, after one use. This is not
+   realistic with few functions. An alternative is to record every use in the
+   documentation and to add new test functions regularly.
 
 (ep04-plan)=
 
@@ -984,34 +1378,39 @@ reviewed and merged on its own.
 
 **Overview**
 
-| **No.** | **Pull request**                                | **Needs**   | **Before 0.6.0** |
-| ------- | ----------------------------------------------- | ----------- | ---------------- |
-| 1       | Fix errors in benchmark plots                   |             | yes              |
-| 2       | Evaluation limits of pygmo algorithms           |             | yes              |
-| 3       | Evaluation limits and other fixes in algorithms |             | yes              |
-| 4       | Histories for all algorithms                    |             | yes              |
-| 5       | Names of convergence options                    |             | yes              |
-| 6       | Turn off all convergence criteria               | 5           | yes              |
-| 7       | Complete histories                              |             | yes              |
-| 8       | One function for every `OptimizeResult`         |             | yes              |
-| 9       | Cost models                                     | 7           | yes              |
-| 10      | Cost models in history plots                    | 9           | yes              |
-| 11      | `BenchmarkResults`                              | 1, 7, 8     | yes              |
-| 12      | Judging results and cost models in benchmarks   | 9, 11       | yes              |
-| 13      | Default budget                                  | 2, 3, 6, 11 | yes              |
-| 14      | Extend `profile_plot`                           | 12          | no               |
-| 15      | Extend `convergence_plot`                       | 12          | no               |
-| 16      | Save and load results                           | 11          | no               |
-| 17      | Repetitions                                     | 12          | no               |
-| 18      | `solution_cost_plot`                            | 12          | no               |
-| 19      | `accuracy_plot`                                 | 12          | no               |
-| 20      | `benchmark_summary` and `comparison_plot`       | 12          | no               |
-| 21      | Information in `BenchmarkFunction`              |             | no               |
-| 22      | Methods that add difficulties                   | 21          | no               |
-| 23      | General benchmark sets (four pull requests)     | 21          | no               |
-| 24      | Special benchmark sets (five pull requests)     | 21          | no               |
-| 25      | How-to guide                                    | 14 to 20    | no               |
-| 26      | Workers don't receive the history               |             | no               |
+| **No.** | **Pull request**                                    | **Needs**   | **Before 0.6.0** |
+| ------- | --------------------------------------------------- | ----------- | ---------------- |
+| 1       | Fix errors in benchmark plots                       |             | yes              |
+| 2       | Evaluation limits of pygmo algorithms               |             | yes              |
+| 3       | Evaluation limits and other fixes in algorithms     |             | yes              |
+| 4       | Histories for all algorithms                        |             | yes              |
+| 5       | Names of convergence options                        |             | yes              |
+| 6       | Turn off all convergence criteria                   | 5           | yes              |
+| 7       | Complete histories                                  |             | yes              |
+| 8       | One function for every `OptimizeResult`             |             | yes              |
+| 9       | Cost models                                         | 7           | yes              |
+| 10      | Cost models in history plots                        | 9           | yes              |
+| 11      | `BenchmarkResults`                                  | 1, 7, 8     | yes              |
+| 12      | Judging results and cost models in benchmarks       | 9, 11       | yes              |
+| 13      | Default budget                                      | 2, 3, 6, 11 | yes              |
+| 14      | Extend `profile_plot`                               | 12          | no               |
+| 15      | Extend `convergence_plot`                           | 12          | no               |
+| 16      | Save and load results                               | 11          | no               |
+| 17      | Repetitions                                         | 12          | no               |
+| 18      | `solution_cost_plot`                                | 12          | no               |
+| 19      | `accuracy_plot`                                     | 12          | no               |
+| 20      | `benchmark_summary` and `comparison_plot`           | 12          | no               |
+| 21      | Information in `BenchmarkFunction`                  |             | no               |
+| 22      | Methods that add difficulties                       | 21          | no               |
+| 23      | General benchmark sets (four pull requests)         | 21, 27      | no               |
+| 24      | Special benchmark sets (five pull requests)         | 21, 27      | no               |
+| 25      | How-to guide                                        | 14 to 20    | no               |
+| 26      | Workers don't receive the history                   |             | no               |
+| 27      | Training, validation and test functions             | 11, 21      | no               |
+| 28      | `improvement_report`                                | 12, 27      | no               |
+| 29      | Guide and scripts for development by agents         | 22, 27, 28  | no               |
+| 30      | First functions in Rust                             | 11, 21      | no               |
+| 31      | All other functions in Rust (several pull requests) | 30          | no               |
 
 Numbers 1 to 5, 7, 8, 21 and 26 can start immediately and in parallel. Numbers 14 to 20
 are independent of each other, but several of them change `visualization/backends.py`.
@@ -1233,7 +1632,8 @@ Numbers 4, 7, 8 and 26 are also needed for [EP-05](#eeplogging) and are only don
 - **Changes:** Add the methods and attributes from the
   [table above](#ep04-benchmark-function), `create_problem`, `create_random_problems`
   and the argument `n_start_points`. Fill in the information for the Moré-Wild and
-  Cartis-Roberts functions.
+  Cartis-Roberts functions. Add a file with the copyright notices of CUTEst and BenDFO,
+  see the section on [licenses](#ep04-existing-projects).
 - **Files:** `benchmarking/benchmark_problem.py`, `benchmarking/more_wild.py`,
   `benchmarking/cartis_roberts.py`, `benchmarking/get_benchmark_problems.py`.
 - **Done when:** Tests check for all functions that they can be evaluated in the whole
@@ -1243,8 +1643,8 @@ Numbers 4, 7, 8 and 26 are also needed for [EP-05](#eeplogging) and are only don
 ### 22. Methods that add difficulties
 
 - **Needs:** 21.
-- **Changes:** Add `with_start_params`, `with_failures`, `with_rounding`, `with_bounds`
-  and `with_constraints` to `BenchmarkProblem`. This includes issue
+- **Changes:** Add `with_start_params`, `with_failures`, `with_rounding`, `with_bounds`,
+  `with_constraints` and `with_random_shift` to `BenchmarkProblem`. This includes issue
   [#764](https://github.com/optimagic-dev/optimagic/issues/764).
 - **Files:** `benchmarking/benchmark_problem.py`, `benchmarking/scaling.py`.
 - **Done when:** All methods can be combined. Tests check that the known solution
@@ -1252,12 +1652,13 @@ Numbers 4, 7, 8 and 26 are also needed for [EP-05](#eeplogging) and are only don
 
 ### 23. General benchmark sets
 
-- **Needs:** 21. The set with nonlinear constraints also needs 12.
+- **Needs:** 21 and 27. The set with nonlinear constraints also needs 12.
 - **Changes:** Four separate pull requests for `"scalar_small"`, `"scalar_large"`,
   `"bounded"` and `"nonlinear_constraints"`. Each one starts with a list of problems for
-  review: name, number of parameters, difficulty, source of the solution and why it was
-  selected. Functions are only implemented when the list is approved. If a set has more
-  than 25 new functions, it is split into two pull requests.
+  review: name, number of parameters, difficulty, family, split, source and license of
+  the definition, source of the solution and why it was selected. Functions are only
+  implemented when the list is approved. If a set has more than 25 new functions, it is
+  split into two pull requests.
 - **Files:** one new file per set in `benchmarking/`, `.tools/benchmark_references/`,
   `tests/optimagic/benchmarking/reference_values/`.
 - **Done when:** All functions agree with their original definition, derivatives agree
@@ -1267,10 +1668,11 @@ Numbers 4, 7, 8 and 26 are also needed for [EP-05](#eeplogging) and are only don
 
 ### 24. Special benchmark sets
 
-- **Needs:** 21. `"undefined_regions"` also needs 11.
+- **Needs:** 21 and 27.
 - **Changes:** Five separate pull requests for `"global"`, `"likelihood"`,
   `"undefined_regions"`, `"simulated_moments"` and `"weakly_identified"`. `"likelihood"`
-  is based on #722. As for number 23, each one starts with a list for review.
+  is based on #722. As for number 23, each one starts with a list for review. `"global"`
+  adds the copyright notice of COCO.
 - **Files:** one new file per set in `benchmarking/`.
 - **Done when:** As for number 23. The functions in `"global"` are tested against values
   from the COCO platform. For own functions, the documentation explains the difficulty
@@ -1290,14 +1692,86 @@ Numbers 4, 7, 8 and 26 are also needed for [EP-05](#eeplogging) and are only don
 - **Changes:** See [above](#ep04-parallel) and number 1 of [EP-05](#ep05-plan). It
   should be done before long benchmarks with parallel optimizers.
 
+### 27. Training, validation and test functions
+
+- **Needs:** 11 and 21.
+- **Changes:** Add `family` and `split` to `BenchmarkFunction` and
+  `BenchmarkProblemInfo`, and the argument `split` to `get_benchmark_problems` and
+  `BenchmarkResults.subset`. Assign all existing functions. The pull request starts with
+  a list of families and their split for review.
+- **Files:** `benchmarking/benchmark_problem.py`, `benchmarking/more_wild.py`,
+  `benchmarking/cartis_roberts.py`, `benchmarking/get_benchmark_problems.py`, `.tools/`
+  for the script that draws the split.
+- **Done when:** Tests check that all functions in optimagic have a split, that a family
+  is never divided and that the three parts of a set together are the complete set. A
+  stored list makes sure that the split of a function is not changed by accident.
+
+### 28. Add `improvement_report`
+
+- **Needs:** 12 and 27.
+- **Changes:** See the section on [overfitting](#ep04-overfitting).
+- **Files:** `benchmarking/benchmark_reports.py`.
+- **Done when:** Savings are tested on results written by hand, with unsolved problems
+  and different numbers of start points per function. If two equal algorithms with
+  random results are compared, about 95 percent of the confidence intervals contain
+  zero.
+
+### 29. Guide and scripts for development by agents
+
+- **Needs:** 22, 27 and 28.
+- **Changes:** Add a how-to guide with the rules for agents, an example script that
+  accepts or rejects a change, and the script that draws new problems from S2MPJ. Repeat
+  our experiment with two algorithms from optimagic and use it as example in the guide.
+- **Files:** a new notebook in `docs/source/how_to/`, `.tools/`.
+- **Done when:** The guide shows one complete example, from tuning on the training set
+  to the final report. The recommended sizes are confirmed or changed based on the
+  repeated experiment.
+
+### 30. First functions in Rust
+
+- **Needs:** 11 and 21. It consists of one pull request in optimagic-rust and one in
+  optimagic. In between, optimagic-rust is released for the first time.
+- **Changes:** Extend the scope of optimagic-rust. Implement about ten functions with
+  their derivatives, including the slowest ones (`luksan15`, `luksan16`, `luksan17` and
+  `broydn_bd`). Add the argument `implementation` and the information in `run_info`, see
+  the section on [Rust](#ep04-rust).
+- **Files:** a new module in optimagic-rust, `benchmarking/benchmark_problem.py`,
+  `benchmarking/get_benchmark_problems.py`, `benchmarking/run_benchmark.py`,
+  `pyproject.toml`.
+- **Done when:** Tests compare both versions at the start parameters, the solution and
+  random points. All tests also pass without optimagic-rust. The pull request contains
+  the time per evaluation in Python and Rust.
+
+### 31. All other functions in Rust
+
+- **Needs:** 30. New benchmark sets also need their Python version from number 23 or 24.
+- **Changes:** One pull request per benchmark set in optimagic-rust, slow functions
+  first.
+- **Files:** optimagic-rust. In optimagic, only the tests and the minimum version of
+  optimagic-rust change.
+- **Done when:** As for number 30. In addition, a test checks that all functions of
+  finished sets are available in Rust.
+
 ## References
 
 - Baydin, Pearlmutter, Radul and Siskind (2018),
   [Automatic differentiation in machine learning: a survey](https://arxiv.org/abs/1502.05767)
 - Beiranvand, Hare and Lucet (2017),
   [Best practices for comparing optimization algorithms](https://arxiv.org/abs/1709.08242)
+- Bertran, Roth and Wu (2026),
+  [What Fits (Into Few Tokens) Doesn't Overfit: Compression and Generalization in ML Research Agents](https://arxiv.org/abs/2606.11045)
+- Birattari, Zlochin and Dorigo (2006),
+  [Towards a theory of practice in metaheuristics design: a machine learning perspective](https://www.numdam.org/articles/10.1051/ita:2006009/)
+- Cenikj, Petelin, Seiler, Cenikj and Eftimov (2025),
+  [Landscape Features in Single-Objective Continuous Optimization: Have We Hit a Wall in Algorithm Selection Generalization?](https://arxiv.org/abs/2501.17663)
+- De Nobel, Ye, Vermetten, Wang, Doerr and Bäck (2024),
+  [IOHexperimenter: Benchmarking Platform for Iterative Optimization Heuristics](https://arxiv.org/abs/2111.04077)
 - Dolan and Moré (2002),
   [Benchmarking optimization software with performance profiles](https://arxiv.org/abs/cs/0102001)
+- Dwork, Feldman, Hardt, Pitassi, Reingold and Roth (2015),
+  [Generalization in Adaptive Data Analysis and Holdout Reuse](https://arxiv.org/abs/1506.02629)
+- Eggensperger, Lindauer and Hutter (2019),
+  [Pitfalls and Best Practices in Algorithm Configuration](https://arxiv.org/abs/1705.06058)
 - Gould and Scott (2016),
   [A note on performance profiles for benchmarking software](https://centaur.reading.ac.uk/74694/1/perform_toms.pdf)
 - Gratton and Toint (2024),
@@ -1306,11 +1780,21 @@ Numbers 4, 7, 8 and 26 are also needed for [EP-05](#eeplogging) and are only don
   [COCO: Performance Assessment](https://arxiv.org/abs/1605.03560)
 - Huang, Ragonneau and Zhang (2026),
   [OptiProfiler](https://opthuang.github.io/documents/optiprofiler.pdf)
+- Kudela (2023),
+  [The Evolutionary Computation Methods No One Should Use](https://arxiv.org/abs/2301.01984)
 - Le Digabel and Wild (2015),
   [A taxonomy of constraints in simulation-based optimization](https://arxiv.org/abs/1505.07881)
 - Moré and Wild (2009),
   [Benchmarking derivative-free optimization algorithms](https://www.mcs.anl.gov/~wild/dfo/benchmarking/ceperf.pdf)
+- Moreau et al. (2022),
+  [Benchopt: Reproducible, efficient and collaborative optimization benchmarks](https://arxiv.org/abs/2206.13424)
+- Nikolikj, Doerr and Eftimov (2023),
+  [RF+clust for Leave-One-Problem-Out Performance Prediction](https://arxiv.org/abs/2301.09524)
+- Porcelli and Toint (2017),
+  [A note on using performance and data profiles for training algorithms](https://arxiv.org/abs/1711.09407)
 - Shi, Xuan, Oztoprak and Nocedal (2023),
   [On the numerical performance of derivative-free optimization methods based on finite-difference approximations](https://arxiv.org/abs/2102.09762)
+- Van Stein and Bäck (2024),
+  [LLaMEA: A Large Language Model Evolutionary Algorithm for Automatically Generating Metaheuristics](https://arxiv.org/abs/2405.20132)
 - [SOLAR](https://arxiv.org/abs/2406.00140), a collection of simulation-based benchmark
   problems
