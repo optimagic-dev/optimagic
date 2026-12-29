@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+import optimagic as om
 from optimagic.optimizers.neldermead import (
     _gao_han,
     _init_algo_params,
@@ -133,3 +134,73 @@ def test_fides_stop_after_one_iteration():
     )
     assert not res["success"]
     assert res["n_iterations"] == 1
+
+
+@pytest.mark.parametrize("n_cores", [1, 2])
+def test_neldermead_parallel_collects_history(n_cores):
+    result = om.minimize(
+        lambda x: x @ x,
+        np.array([1.0, -5.0, 3.0]),
+        algorithm="neldermead_parallel",
+        algo_options={"n_cores": n_cores, "stopping_maxiter": 3},
+    )
+    history = result.history
+    assert history is not None
+    assert len(history.fun) > 4
+    np.testing.assert_allclose(history.fun, [sphere(x) for x in history.params])
+    assert len(om.criterion_plot(result).data) > 0
+
+
+def test_neldermead_parallel_history_uses_custom_batch_evaluator():
+    batch_lengths = []
+
+    def custom_batch_evaluator(func, arguments, *, n_cores, **kwargs):
+        batch_lengths.append(len(arguments))
+        return [func(x) for x in arguments]
+
+    result = om.minimize(
+        lambda x: x @ x,
+        np.array([1.0, -5.0, 3.0]),
+        algorithm="neldermead_parallel",
+        algo_options={
+            "n_cores": 2,
+            "stopping_maxiter": 3,
+            "batch_evaluator": custom_batch_evaluator,
+        },
+    )
+    assert result.history is not None
+    assert batch_lengths[0] == 4
+    assert sum(batch_lengths) == len(result.history.fun)
+
+
+def test_neldermead_parallel_run_benchmark():
+    problems = om.get_benchmark_problems("example")
+    name = "helical_valley_good_start"
+    results = om.run_benchmark(
+        problems={name: problems[name]},
+        optimize_options={
+            "parallel": {
+                "algorithm": "neldermead_parallel",
+                "algo_options": {"n_cores": 2},
+            }
+        },
+        max_criterion_evaluations=3,
+        error_handling="raise",
+    )
+    result = results[name, "parallel"]
+    assert len(result["criterion_history"]) > 0
+    assert len(result["criterion_history"]) == len(result["params_history"])
+
+
+def test_neldermead_parallel_records_shrink_evaluations():
+    # A constant objective makes both contraction attempts fail, so the
+    # initial four points, two reflections, two contractions and four shrunk
+    # points must all be present in the history.
+    result = om.minimize(
+        lambda x: 1.0,  # noqa: ARG005
+        np.array([1.0, -5.0, 3.0]),
+        algorithm="neldermead_parallel",
+        algo_options={"n_cores": 2, "stopping_maxiter": 1},
+    )
+    assert result.history is not None
+    np.testing.assert_array_equal(result.history.fun, np.ones(12))

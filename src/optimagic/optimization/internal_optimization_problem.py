@@ -263,6 +263,12 @@ class InternalOptimizationProblem:
         new._history = History(self.direction)
         return new
 
+    def with_batch_evaluator(self, batch_evaluator: BatchEvaluator) -> Self:
+        """Use a different batch evaluator while retaining the problem's history."""
+        new = copy(self)
+        new._batch_evaluator = batch_evaluator
+        return new
+
     def with_error_handling(self, error_handling: ErrorHandling) -> Self:
         new = copy(self)
         new._error_handling = error_handling
