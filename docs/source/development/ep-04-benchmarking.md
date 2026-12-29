@@ -37,6 +37,9 @@ more types of optimizers:
 - **Training, validation and test functions** are separated. This shows whether an
   improved algorithm is really better or only adapted to the benchmark, which is
   especially important if agents develop algorithms.
+- **Documentation** explains how to do good benchmarks, for people and for agents. There
+  are guides for comparing optimizers and for developing algorithms, and a skill that
+  leads agents through the same steps.
 
 Some preliminary work is needed for this: complete optimization histories, one function
 that creates every `OptimizeResult`, and fixes in several algorithms. The proposal ends
@@ -117,6 +120,11 @@ problems.
 - How accurate is the solution after a fixed budget?
 - Did a change to one algorithm make it better?
 - Is it also better on problems that were not used while developing it?
+
+**Users get little advice**
+
+- The documentation shows how to call the functions but not how to do a good benchmark.
+  There is nothing on developing or tuning algorithms, and nothing for agents.
 
 ## Design goals
 
@@ -1147,6 +1155,8 @@ set, nobody notices when an agent stops making real progress. The validation set
 unbiased either, because it is used many times. It can only stop bad changes. Our
 experiment did not cover this case, so the recommendation is based on the literature.
 
+(ep04-sizes)=
+
 ### Proposal: Sizes
 
 The number of functions matters, not the number of problems. The following table shows
@@ -1245,10 +1255,14 @@ both versions, the average savings and a 95 percent confidence interval.
   would make the interval too small.
 - **Overfitting is visible** as a difference between the rows.
 
+(ep04-agent-rules)=
+
 ### Rules for development by agents
 
 optimagic provides the sets and the report. The program that runs an agent is not part
-of this proposal. The documentation recommends the following rules:
+of this proposal. The documentation recommends the following rules. They are also part
+of the [skill for agents](#ep04-skill). Advice that applies to all developers is in the
+section on [documentation](#ep04-development-guide).
 
 1. **The agent only works with the training set.** It can look at all functions, plots
    and results there.
@@ -1284,21 +1298,263 @@ placed in `.tools`. S2MPJ is not a dependency of optimagic.
 
 ## Documentation
 
-The how-to guide on benchmarking is rewritten. It explains
+### Current situation
 
-- which plot answers which question and how to choose a benchmark set,
-- what cost models are, when to use which one and what they cannot show,
-- why convergence criteria are turned off,
-- how solid, dashed and horizontal lines in profiles are interpreted,
-- why performance profiles only identify the best optimizer and that `comparison_plot`
-  should be used to compare two optimizers,
-- why problems of very different sizes should not be mixed blindly,
-- why random algorithms need several repetitions,
-- that all optimizers use their own default options, for example for the first step
-  size, and that this influences the results,
-- how to save and merge results,
-- for which purposes other projects are a better choice,
-- how to use training, validation and test functions, and the rules for agents.
+There is one how-to guide. It shows how to call the functions but gives little advice:
+
+- It does not explain how to choose problems, how many are needed or which plot answers
+  which question.
+- It does not mention typical mistakes, for example comparing numerical with closed form
+  derivatives without counting their costs.
+- There is nothing on using benchmarks to develop or tune algorithms. Overfitting is not
+  mentioned.
+- The benchmark sets are not described.
+- Agents get no guidance. They find the functions but not the rules for using them.
+
+This is a problem because benchmarks are easy to run and easy to misuse. A wrong
+benchmark does not raise an error. It produces a plot that looks convincing.
+
+### Proposal: One place for each type of information
+
+| **Document**                                      | **Question it answers**                         | **Status**     |
+| ------------------------------------------------- | ----------------------------------------------- | -------------- |
+| How-to guide "How to compare optimizers"          | Which optimizer is best for my type of problem? | rewrite        |
+| How-to guide "How to develop and tune algorithms" | Is my change a real improvement?                | new            |
+| Explanation "Background on benchmarking"          | Why do we do it this way?                       | new            |
+| Reference "Benchmark sets"                        | What is in a set, and what is it good for?      | new, generated |
+| Docstrings                                        | What does this function or argument do?         | extend         |
+| [Skill](#ep04-skill) for agents                   | What do I have to do, in which order?           | new            |
+
+- **The how-to guides** each follow one complete example, from the question to a short
+  written conclusion. Best practices are explained at the step where they matter and
+  repeated as a checklist at the end.
+- **The background page** explains performance profiles, cost models, tolerances and
+  overfitting, with the literature and the experiments from this proposal. The guides
+  link to it and stay short.
+- **The list of benchmark sets** is created from the code when the documentation is
+  built. For each set, it shows the purpose, the source and the suitable optimizers. For
+  each function, it shows the family, the split, the recommended numbers of parameters
+  and the tags. It therefore cannot become outdated.
+
+### Best practices for comparing optimizers
+
+The first guide covers the following points. Most of them follow the recommendations of
+Beiranvand, Hare and Lucet (2017) and
+[Bartz-Beielstein et al. (2020)](https://arxiv.org/abs/2007.03488).
+
+**Before running anything**
+
+- **Start with a question**, for example "Which optimizer should I use for a likelihood
+  function with 20 parameters and closed form derivatives?". It determines the problems,
+  the cost model and the plot.
+- **Choose problems that are similar to your own.** Do not mix problems of very
+  different sizes or types and then look at one average. If you have a fast version of
+  your own problem, add it.
+- **Use enough problems.** Beiranvand, Hare and Lucet recommend at least 20. With fewer
+  problems, the result is an example and not a benchmark.
+- **Compare what can be compared.** Give all optimizers the same start points and the
+  same information. Either tune all optimizers or none. Remember that default options
+  differ, for example for the first step size.
+
+**Running**
+
+- **Start small**, with few problems and a low limit on evaluations. Look at the
+  `traceback_report` before you start a long run.
+- **Leave convergence criteria turned off**, unless the question is when optimizers
+  stop.
+- **Use several repetitions for random algorithms.**
+- **Save the results**, and merge them with later runs instead of running everything
+  again.
+
+**Interpreting and reporting**
+
+- **Choose the cost model that fits your application.** Check whether the conclusion
+  changes with other prices. If it does, report that.
+- **Look at more than one plot and tolerance.** The guide has a table that maps
+  questions to plots:
+
+| **Question**                                   | **Plot or report**                                                    |
+| ---------------------------------------------- | --------------------------------------------------------------------- |
+| Which optimizer solves most problems?          | `profile_plot` with several tolerances                                |
+| How accurate is the solution after my budget?  | `accuracy_plot`                                                       |
+| Which problems are difficult for an optimizer? | `solution_cost_plot`                                                  |
+| What happens on one problem?                   | `convergence_plot`                                                    |
+| Which of two optimizers is better, and where?  | `comparison_plot`                                                     |
+| Is the new version of an algorithm better?     | `improvement_report`                                                  |
+| Did something go wrong?                        | `traceback_report`, share of exhausted budgets in `benchmark_summary` |
+
+- **Read the plots correctly.** This covers solid, dashed and horizontal lines, and that
+  performance profiles only identify the best optimizer. For a comparison of two
+  optimizers, `comparison_plot` is better.
+- **Report what others need to repeat the benchmark:** question, problems, optimizers
+  with their options, how the options were chosen, cost model, limits, repetitions,
+  seeds and versions. Most of this is stored in the results.
+- **Report failures and limits.** This includes problems that an otherwise good
+  optimizer cannot solve.
+
+The guide also explains for which purposes other projects are a better choice.
+
+(ep04-development-guide)=
+
+### Best practices for developing algorithms
+
+The second guide is written for people who develop or tune algorithms, with or without
+agents. Overfitting is its main topic. The division of the functions, the sizes and the
+rules for agents are defined in the section on [overfitting](#ep04-overfitting). The
+guide explains them with one example and adds the following advice.
+
+**Overfitting is more than tuning options**
+
+A benchmark can be overfitted in several ways. The guide describes each of them and what
+helps against it:
+
+| **What is adapted to the benchmark?**                                                                        | **What helps?**                                                     |
+| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| **Options and code:** They are changed until the training problems are solved faster.                        | Entire functions are held out.                                      |
+| **Ideas:** A developer looks at test problems and then has an idea that helps exactly there.                 | Only look at individual problems from the training set.             |
+| **The way of judging:** The tolerance, budget, cost model or set with the best result is chosen.             | These are written down before the first run.                        |
+| **Random numbers:** The best of several seeds is reported.                                                   | Final runs use new seeds and several repetitions.                   |
+| **Special properties:** The algorithm profits from solutions at zero or one, or from the usual start points. | `with_random_shift` and additional start points.                    |
+| **Selection of problems:** Problems with bad results are removed because they are "unusual".                 | Problems are only removed for reasons that don't depend on results. |
+| **Known results:** Defaults are copied from an algorithm that was tuned on the same functions.               | The report states where the options come from.                      |
+
+**Before the first change**
+
+1. **Write down the goal**: the type of problem, benchmark sets, tolerances, cost model,
+   `max_cost` and the smallest improvement that would be worth the additional code.
+1. **Check that the improvement can be detected** with the available number of
+   functions. Beiranvand, Hare and Lucet recommend 100 or more problems for comparing
+   two versions of the same algorithm. Our [table of sizes](#ep04-sizes) is more precise
+   because it distinguishes functions from start points.
+1. **Freeze the old version** as baseline and save its results. Always compare to this
+   version and not only to the previous attempt. Otherwise, many small changes that are
+   just noise look like progress.
+1. **Make sure that the algorithm is correct.** Errors in an implementation often only
+   make an algorithm slower. Unit tests of single steps find them, profiles don't.
+
+**While developing**
+
+1. **Learn from single problems of the training set.** `solution_cost_plot` shows where
+   the algorithm is slow and `convergence_plot` shows what happens there.
+1. **State a reason before testing a change**: Why should it help, and for which
+   problems? If it helps for other problems than expected, find out why before you keep
+   it.
+1. **Change one thing at a time**, and use the same start points and seeds for both
+   versions.
+1. **Prefer changes that help a little on many functions** over changes that help a lot
+   on a few. `comparison_plot` shows the difference. As a check, remove the two
+   functions with the largest improvement. The change should still be useful.
+1. **Prefer options that don't have to be exact.** If the improvement disappears when an
+   option is 20 percent larger or smaller, it is probably overfitted. For the same
+   reason, prefer round numbers.
+1. **Add as few options and special cases as possible.** Each one is another way to
+   overfit.
+1. **Look at the other tolerances and at the cost that is not counted**, for example the
+   time the algorithm itself needs.
+1. **Keep a list of all attempts**, including those that did not work. The number of
+   attempts is needed to judge the final result, and nobody repeats a failed idea.
+
+**At the end**
+
+1. **Simplify.** Remove each new part once and check on the training set whether the
+   result gets worse. If not, the part is deleted.
+1. **Use the test set once** and report the result for all three sets.
+1. **Compare to the best alternatives**, not only to the old version. Tune them with the
+   same effort or state that this was not done.
+1. **Describe where the new version is worse.**
+1. **Save the results and the script** with the pull request, so that the next change
+   can be compared to them.
+
+**Signs of overfitting**
+
+The guide ends with a list of warning signs. One of them is enough to stop and check:
+
+- The improvement is much larger for training than for validation.
+- Most of the improvement comes from one or two functions.
+- It disappears with a slightly different tolerance, budget, option value or seed.
+- It disappears if problems are shifted.
+- There were many attempts since the last accepted change.
+- Nobody can explain in two sentences why the change helps.
+
+The numbers of 20 percent and two functions are rules of thumb. They are checked when we
+[repeat our experiment](#ep04-plan) with real algorithms.
+
+(ep04-skill)=
+
+### Skill for agents
+
+A skill is a folder with a file `SKILL.md`. Agents always see its short description and
+read the rest when a task matches. The [format](https://agentskills.io/specification) is
+used by many agents. A draft of the skill is in
+[a separate document](ep-04-benchmarking-skill.md).
+
+**Why the guides are not enough:** Agents may start without searching for a guide. The
+guides are also long, because they teach concepts and show plots. An agent needs the
+steps, the rules it would otherwise break and a way to check that it is done.
+
+**Content**
+
+- **`SKILL.md`** contains the steps of every benchmark, from the question to the report.
+  Each step says when it is finished.
+- **`references/algorithm-development.md`** contains the rules against overfitting. It
+  has to be read before an algorithm is changed or tuned. It is a separate file because
+  it is not needed for comparing existing optimizers.
+- **Links to the documentation** for explanations and details. We already publish each
+  page as Markdown, which is easy to read for agents.
+
+**What is repeated and what is linked:** Rules that lead to wrong results if they are
+ignored are part of the skill, because agents may not follow a link or have no internet
+access. Explanations, examples and lists of functions or arguments are only linked. The
+guides are the authoritative source. If a rule changes, both are changed in the same
+pull request.
+
+**Special advice for agents**
+
+- **Read numbers, not images.** All plots return their data with `return_data=True`.
+- **Estimate the duration first.** Run a small version, extrapolate and ask before
+  starting something that takes longer than 30 minutes.
+- **Report before acting on surprising results.** Large improvements are more often
+  errors than breakthroughs.
+- **Do not change the rules of the game.** Problems, tolerances and budgets stay as they
+  were written down, unless the user agrees to change them.
+- **Separate facts from interpretation** in the final report.
+
+**A skill is advice and not protection.** An agent can ignore it. For automatic
+development, the [rules](#ep04-agent-rules) still have to be enforced by the environment
+in which the agent runs.
+
+**One or two skills?** We propose one skill for comparing optimizers and developing
+algorithms, because most steps are the same. The disadvantage is that an agent has to
+open a second file to see the rules against overfitting. If tests show that agents skip
+it, we create two skills.
+
+**Where is the skill stored?**
+
+- **Option 1: Only in the repository.** It is easy to maintain but only reaches
+  contributors.
+- **Option 2: In a separate repository or marketplace.** Users can install it, but it
+  can differ from the installed version of optimagic.
+- **Option 3: In the package**, as
+  `src/optimagic/.agents/skills/optimagic-benchmarking/`.
+  [Shiny](https://shiny.posit.co/py/get-started/agent-skills.html) and
+  [Docling](https://docling-project.github.io/docling/usage/agent_skills/) do this.
+  Users run [`uvx library-skills`](https://library-skills.io/) in their project, which
+  creates links to the skills of all installed packages. For Claude Code, they add
+  `--claude`.
+
+**We propose option 3.** The skill always fits the installed version, and there is only
+one copy. In the repository, one line in `AGENTS.md` points to it. The folder has to be
+added to `artifacts` in the build settings of `pyproject.toml`. We tried this: without
+the setting, the folder is missing in the package.
+
+**How do we know that it works?**
+
+- Automatic tests run all code examples of the skill on a small set and check that the
+  package contains the skill.
+- Before the skill is merged and after larger changes, an agent does the same tasks with
+  and without it. The tasks contain typical traps, for example an optimizer that only
+  looks good because its derivatives are not counted, or a request to tune an option on
+  `"more_wild"` and report the improvement. Advice that makes no difference is removed.
 
 ## Breaking changes
 
@@ -1404,13 +1660,14 @@ reviewed and merged on its own.
 | 22      | Methods that add difficulties                       | 21          | no               |
 | 23      | General benchmark sets (four pull requests)         | 21, 27      | no               |
 | 24      | Special benchmark sets (five pull requests)         | 21, 27      | no               |
-| 25      | How-to guide                                        | 14 to 20    | no               |
+| 25      | Documentation on comparing optimizers               | 14 to 20    | no               |
 | 26      | Workers don't receive the history                   |             | no               |
 | 27      | Training, validation and test functions             | 11, 21      | no               |
 | 28      | `improvement_report`                                | 12, 27      | no               |
-| 29      | Guide and scripts for development by agents         | 22, 27, 28  | no               |
+| 29      | Guide and scripts for developing algorithms         | 22, 27, 28  | no               |
 | 30      | First functions in Rust                             | 11, 21      | no               |
 | 31      | All other functions in Rust (several pull requests) | 30          | no               |
+| 32      | Skill for agents                                    | 25, 29      | no               |
 
 Numbers 1 to 5, 7, 8, 21 and 26 can start immediately and in parallel. Numbers 14 to 20
 are independent of each other, but several of them change `visualization/backends.py`.
@@ -1678,13 +1935,17 @@ Numbers 4, 7, 8 and 26 are also needed for [EP-05](#eeplogging) and are only don
   from the COCO platform. For own functions, the documentation explains the difficulty
   and the known solution is derived or calculated with several optimizers.
 
-### 25. How-to guide
+### 25. Documentation on comparing optimizers
 
 - **Needs:** 14 to 20. Benchmark sets are added when they are finished.
-- **Changes:** Rewrite the guide as described in the section on
-  [documentation](#ep04-documentation).
-- **Files:** `docs/source/how_to/how_to_benchmarking.ipynb`.
-- **Done when:** All points are covered and the notebook runs without errors.
+- **Changes:** Rewrite the how-to guide, and add the background page and the list of
+  benchmark sets, as described in the section on [documentation](#ep04-documentation).
+- **Files:** `docs/source/how_to/how_to_benchmarking.ipynb`,
+  `docs/source/explanation/benchmarking.md`, `docs/source/reference/benchmark_sets.md`.
+- **Done when:** All points for comparing optimizers are covered and the guide contains
+  one complete example with a written conclusion. The list of sets is created from the
+  code, and a test checks that each set has a description. The documentation builds
+  without errors.
 
 ### 26. Workers don't receive the history
 
@@ -1716,15 +1977,17 @@ Numbers 4, 7, 8 and 26 are also needed for [EP-05](#eeplogging) and are only don
   random results are compared, about 95 percent of the confidence intervals contain
   zero.
 
-### 29. Guide and scripts for development by agents
+### 29. Guide and scripts for developing algorithms
 
 - **Needs:** 22, 27 and 28.
-- **Changes:** Add a how-to guide with the rules for agents, an example script that
-  accepts or rejects a change, and the script that draws new problems from S2MPJ. Repeat
-  our experiment with two algorithms from optimagic and use it as example in the guide.
-- **Files:** a new notebook in `docs/source/how_to/`, `.tools/`.
-- **Done when:** The guide shows one complete example, from tuning on the training set
-  to the final report. The recommended sizes are confirmed or changed based on the
+- **Changes:** Add the [guide](#ep04-development-guide) on developing and tuning
+  algorithms, an example script that accepts or rejects a change, and the script that
+  draws new problems from S2MPJ. Repeat our experiment with two algorithms from
+  optimagic and use it as example in the guide.
+- **Files:** `docs/source/how_to/how_to_develop_algorithms.ipynb`, `.tools/`.
+- **Done when:** The guide shows one complete example, from the written plan and tuning
+  on the training set to the final report. It covers all forms and signs of overfitting.
+  The recommended sizes and the rules of thumb are confirmed or changed based on the
   repeated experiment.
 
 ### 30. First functions in Rust
@@ -1752,8 +2015,23 @@ Numbers 4, 7, 8 and 26 are also needed for [EP-05](#eeplogging) and are only don
 - **Done when:** As for number 30. In addition, a test checks that all functions of
   finished sets are available in Rust.
 
+### 32. Skill for agents
+
+- **Needs:** 25 and 29.
+- **Changes:** Add the [skill](#ep04-skill), based on the
+  [draft](ep-04-benchmarking-skill.md), include it in the package and point to it in
+  `AGENTS.md`. Explain in the documentation how users install it. Delete the draft.
+- **Files:** `src/optimagic/.agents/skills/optimagic-benchmarking/`, `pyproject.toml`,
+  `AGENTS.md`, both how-to guides.
+- **Done when:** Tests run the code examples, check the format of the skill and find it
+  in the built package. The pull request shows how an agent solved at least five tasks
+  with and without the skill. In the tasks on developing algorithms, the agent with the
+  skill never loads test problems without permission.
+
 ## References
 
+- Bartz-Beielstein, Doerr, van den Berg, Bossek et al. (2020),
+  [Benchmarking in Optimization: Best Practice and Open Issues](https://arxiv.org/abs/2007.03488)
 - Baydin, Pearlmutter, Radul and Siskind (2018),
   [Automatic differentiation in machine learning: a survey](https://arxiv.org/abs/1502.05767)
 - Beiranvand, Hare and Lucet (2017),
