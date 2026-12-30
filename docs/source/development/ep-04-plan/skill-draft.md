@@ -156,7 +156,7 @@ on the problems you work with is not evidence for this.
    - without the two functions that improved most,
    - with new option values 20 percent larger and smaller,
    - at a second tolerance,
-   - with `with_random_shift`.
+   - with `random_shift=True` in `get_benchmark_problems`.
 6. Write the result into the list, also if the change is rejected.
 
 The code must work without knowing the benchmark: use information from the optimization

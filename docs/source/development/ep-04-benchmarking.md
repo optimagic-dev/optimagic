@@ -478,42 +478,76 @@ There are four sets: `"more_wild"`, `"cartis_roberts"`, `"example"` and `"estima
 - They only contain unconstrained least-squares problems.
 - `"estimagic"` mixes problems of very different sizes and purposes.
 - It is not documented what a set is good for.
-- A `BenchmarkFunction` cannot be used to create new problems, because it does not
-  contain reasonable parameters. In tranquilo-dev, additional start points were drawn
-  for each problem because results with few problems were not reliable.
+- There is no way to get problems with additional start points. In tranquilo-dev, they
+  were drawn for each problem because results with few problems were not reliable.
 
 (ep04-benchmark-function)=
 
-### Information in a `BenchmarkFunction`
+### Information in `BenchmarkFunction` and `BenchmarkProblem`
 
-We want to create problems with different numbers of parameters and different start
-points from one function. `BenchmarkFunction` therefore gets the following methods and
-attributes. All of them are optional.
+The same function can be used in several problems. Of the 22 functions in `"more_wild"`,
+13 have a good and a bad start point, and six are used with several numbers of
+parameters. There is no single correct choice for a function. We therefore keep the
+separation from #751:
 
-| **Name**                  | **Content**                                                                |
-| ------------------------- | -------------------------------------------------------------------------- |
-| `default_start_params(n)` | the start parameters from the literature                                   |
-| `start_region(n)`         | bounds of a region from which random start parameters can be drawn         |
-| `search_region(n)`        | finite bounds that contain the global minimum; needed by global optimizers |
-| `solution(n)`             | the known solution                                                         |
-| `recommended_n_params`    | numbers of parameters for which the function is a good test case           |
-| `tags`                    | properties such as `"narrow_valley"` or `"many_local_minima"`              |
-| `family`, `split`         | see the section on [overfitting](#ep04-overfitting)                        |
+- **`BenchmarkFunction`** only contains what is true for all problems with this
+  function.
+- **`BenchmarkProblem`** contains everything that was chosen for one problem, such as
+  the start parameters and thereby the number of parameters.
 
-The region for start parameters is not the same as the bounds of the function. Outside
-of the bounds, the function cannot be evaluated.
-
-With this information, new problems can be created:
+`BenchmarkFunction` gets a method for the solution and three attributes:
 
 ```python
-function = om.benchmarking.Rosenbrock()
+class BenchmarkFunction(ABC):
+    # already in #751: fun, jac, bounds, constraints, min_n_params, max_n_params,
+    # supports_n_params, differentiable, convex, multimodal
 
-problem = function.create_problem(n_params=10)
-problems = function.create_random_problems(n_params=10, n_problems=5, seed=0)
+    tags: frozenset[str] = frozenset()
+    """Other properties of the function, for example "narrow_valley"."""
+
+    family: str | None = None
+    """Name of a group of closely related functions, for example "bratu" for Bratu2d and
+    Bratu3d. They always belong to the same split. By default, each function is its own
+    family."""
+
+    split: Literal["training", "validation", "test"] | None = None
+    """The set to which the function belongs when algorithms are developed."""
+
+    def solution(self, n_params: int) -> BenchmarkSolution | None:
+        """The solution without additional bounds or constraints, if it is known."""
+        return None
 ```
 
-`get_benchmark_problems` gets the argument `n_start_points`. The first start point is
-always the one from the literature. Others are drawn from the start region.
+`family` and `split` are explained in the section on [overfitting](#ep04-overfitting).
+
+`BenchmarkProblem` gets a region for additional start points:
+
+```python
+@dataclass(frozen=True)
+class BenchmarkProblem:
+    # already in #751; noise, scaling, bounds and constraints are not shown
+    function: BenchmarkFunction
+    start_params: NDArray[np.float64]
+
+    solution: BenchmarkSolution | None = None
+    """New: If None, the solution of the function is used, unless the problem has its
+    own bounds or constraints. They could change the solution."""
+
+    start_region: Bounds | None = None
+    """New: The region from which additional start parameters are drawn. If None, it is
+    a box around start_params."""
+```
+
+`get_benchmark_problems` gets the argument `n_start_points`. With `n_start_points=4`,
+each problem is repeated with three additional start points. The first one is always the
+one from the literature. Problems with a good and a bad start point have separate
+regions, so a bad start point stays bad.
+
+**Numbers of parameters** are chosen for each benchmark set. The documentation of a set
+lists them.
+
+**Global optimizers** need finite bounds. These are the `bounds` of a problem, so no
+additional attribute is needed.
 
 ### Proposed sets
 
@@ -523,12 +557,18 @@ meant, where the problems come from and how many parameters they have.
 
 **General sets**
 
-| **Name**                  | **Content**                                                  | **Source** |
-| ------------------------- | ------------------------------------------------------------ | ---------- |
-| `"scalar_small"`          | smooth functions with few parameters, not least-squares      | CUTEst     |
-| `"scalar_large"`          | smooth functions with about 50 to several hundred parameters | CUTEst     |
-| `"bounded"`               | problems with bounds that matter at the solution             | CUTEst     |
-| `"nonlinear_constraints"` | problems with nonlinear equality or inequality constraints   | CUTEst     |
+| **Name**                  | **Content**                                                      | **Source** |
+| ------------------------- | ---------------------------------------------------------------- | ---------- |
+| `"scalar_small"`          | smooth functions with few parameters, not least-squares          | CUTEst     |
+| `"scalar_large"`          | smooth functions with about 50 to several hundred parameters     | CUTEst     |
+| `"bounded"`               | problems whose solution changes because of the bounds            | CUTEst     |
+| `"linear_constraints"`    | problems whose solution changes because of linear constraints    | CUTEst     |
+| `"nonlinear_constraints"` | problems whose solution changes because of nonlinear constraints | CUTEst     |
+
+There are two sets with constraints because they are suitable for different optimizers.
+optimagic converts linear constraints by changing the parameters. Linear equality
+constraints therefore work with all 92 algorithms, and inequality constraints with the
+85 that support bounds. Only ten algorithms support nonlinear constraints.
 
 **Special sets**
 
@@ -545,7 +585,7 @@ meant, where the problems come from and how many parameters they have.
   them to Python in [S2MPJ](https://github.com/GrattonToint/S2MPJ), under a BSD license.
 - **BBOB** is the standard set for global optimizers. It belongs to the
   [COCO platform](https://arxiv.org/abs/1605.03560), which also has a BSD license. All
-  functions have a search region and a known minimum.
+  problems have finite bounds and a known minimum.
 - **`"estimagic"`** is deprecated. Users can combine sets if they need a mix.
 
 ### How problems are implemented
@@ -563,6 +603,9 @@ Problems are selected with the following rules:
 - Problems within a set are clearly different. Several versions of the same function are
   only used if they pose different difficulties.
 - No problem is chosen or excluded because of the performance of a particular optimizer.
+- In `"bounded"`, `"linear_constraints"` and `"nonlinear_constraints"`, the solution is
+  clearly different from the one without bounds or constraints. It is not enough if the
+  minimum of the function happens to lie on the boundary.
 
 Each function is tested against its original definition. The script in
 `.tools/benchmark_references` already does this for the existing sets. It reads the
@@ -570,33 +613,97 @@ original CUTEst files. If it does not support all features of a file, the values
 calculated with S2MPJ, except for the [ten problems](#ep04-existing-projects) that
 differ from CUTEst. Derivatives are compared to numerical derivatives.
 
-### Concerns of practitioners
+(ep04-difficulties)=
 
-Some concerns can be added to any problem. For these, `BenchmarkProblem` already has
-`with_noise` and `with_scaling`, and similar methods are added.
-[OptiProfiler](https://opthuang.github.io/documents/optiprofiler.pdf) (Huang, Ragonneau
-and Zhang, 2026) uses the same approach. Other concerns need their own problems.
+### Difficulties from practice
 
-| **Concern**                                   | **In benchmarks**                             | **What optimagic offers**                          |
-| --------------------------------------------- | --------------------------------------------- | -------------------------------------------------- |
-| Parameters have very different magnitudes     | `with_scaling` (exists)                       | `scaling` argument                                 |
-| Function values are noisy                     | `with_noise` (exists)                         | noise-robust optimizers, step sizes of derivatives |
-| Start parameters are far from the solution    | `with_start_params`                           | multistart, global optimizers                      |
-| The function fails from time to time          | `with_failures`                               | `error_handling="continue"`                        |
-| Function values are rounded                   | `with_rounding`                               | derivative-free optimizers                         |
-| Some parameters are at their bounds           | `with_bounds`, set `"bounded"`                | optimizers that support bounds                     |
-| Parameters have to fulfill constraints        | `with_constraints`, `"nonlinear_constraints"` | constraints that are handled by optimagic          |
-| The function is undefined in some regions     | set `"undefined_regions"`                     | bounds, `error_handling="continue"`                |
-| Simulated moments have jumps                  | set `"simulated_moments"`                     | derivative-free least-squares optimizers           |
-| Some parameters are hardly identified         | set `"weakly_identified"`                     | reports on convergence and sensitivity             |
-| There are many local minima                   | set `"global"`                                | multistart, global optimizers                      |
-| The function is slow but there are many cores | options such as `batch_size`                  | parallel optimizers, `batch_evaluator`             |
+The functions of our users are often noisy, badly scaled or undefined in some regions.
+There are two ways to get such difficulties into a benchmark:
 
-Added bounds and constraints are chosen such that the known solution stays valid.
+- **Arguments of `get_benchmark_problems`** add a difficulty to all problems of a set.
+  Everything else stays the same, so this shows how one difficulty changes the results.
+  [OptiProfiler](https://opthuang.github.io/documents/optiprofiler.pdf) (Huang,
+  Ragonneau and Zhang, 2026) uses the same approach.
+- **Separate benchmark sets** are needed if the difficulty is a property of the function
+  or changes the solution, or if the added version is too simple.
+
+For undefined regions and jumps, we propose both.
+
+#### Arguments of `get_benchmark_problems`
+
+| **Difficulty**                             | **Argument**        | **Base class**              | **Implementations**                         | **Status** |
+| ------------------------------------------ | ------------------- | --------------------------- | ------------------------------------------- | ---------- |
+| Function values are noisy                  | `noise`             | `BenchmarkNoise`            | additive, multiplicative                    | in #751    |
+| Parameters have very different magnitudes  | `scaling`           | `BenchmarkScaler`           | evenly spaced factors                       | in #751    |
+| The function is undefined in some regions  | `undefined_regions` | `BenchmarkUndefinedRegions` | everything behind a plane, several balls    | new        |
+| The function is piecewise flat             | `plateaus`          | `BenchmarkPlateaus`         | rounded parameters, rounded function values | new        |
+| Start parameters are far from the solution | `n_start_points`    | none                        | see [above](#ep04-benchmark-function)       | new        |
+
+All arguments with a base class work like `noise` and `scaling`: `False` is the default,
+`True` selects a standard version, and an object gives full control. Users can write
+their own subclasses.
+
+```python
+problems = om.get_benchmark_problems(
+    "more_wild",
+    undefined_regions=om.benchmarking.HalfSpaceUndefinedRegions(distance=0.1),
+    plateaus=om.benchmarking.RoundedParamsPlateaus(step_size=0.01),
+    noise=True,
+)
+```
+
+The two new base classes are as small as the existing ones:
+
+```python
+class BenchmarkUndefinedRegions(ABC):
+    @abstractmethod
+    def contains(self, params, start_params, solution_params) -> bool:
+        """Whether the function is undefined at params."""
+
+
+class BenchmarkPlateaus(ABC):
+    @abstractmethod
+    def evaluate(self, fun, params, solution_params):
+        """Evaluate fun such that the result is piecewise flat."""
+```
+
+- **The known solution stays valid.** Undefined regions contain neither the start
+  parameters nor the solution, and rounding does not change the solution.
+- **The parameters at the solution must be known** for this. That is the case for 91 of
+  our 114 problems. The others are left out, and a warning lists them.
+- **Undefined means** that the function raises an error or returns `NaN`. Users can
+  choose between the two.
+- **Only noise is removed when we judge results.** Undefined regions and plateaus are
+  part of the problem.
+
+**Why not one general interface?** The existing classes could be used for more than
+their names suggest. A scaler could round the parameters, and noise could be `NaN` in
+some regions. However, a problem has only one scaler, so rounding could not be combined
+with scaling. And because noise is removed when we judge results, optimizers would get
+credit for points where the function is undefined. Separate arguments are easy to find,
+can be combined and are always applied in the same order. For all other changes, no
+interface is needed: `get_benchmark_problems` returns a dictionary of problems, and
+users can replace each problem by a modified one.
+
+#### Separate benchmark sets
+
+| **Difficulty**               | **Set**                   | **Why an argument is not enough**                                                                                                                |
+| ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Undefined regions            | `"undefined_regions"`     | Added regions have simple shapes. The set contains curved boundaries, narrow paths to the solution and functions that explode near the boundary. |
+| Simulated moments with jumps | `"simulated_moments"`     | In simulations, the jumps have a different size and position for each moment.                                                                    |
+| Bounds                       | `"bounded"`               | The bounds have to change the solution. If we add such bounds to an existing problem, we don't know the new solution.                            |
+| Linear constraints           | `"linear_constraints"`    | Same reason as for bounds.                                                                                                                       |
+| Nonlinear constraints        | `"nonlinear_constraints"` | Same reason as for bounds.                                                                                                                       |
+| Weakly identified parameters | `"weakly_identified"`     | This is a property of the function.                                                                                                              |
+| Many local minima            | `"global"`                | This is a property of the function.                                                                                                              |
+
 [Le Digabel and Wild (2015)](https://arxiv.org/abs/1505.07881) describe the types of
 constraints that occur in practice. [SOLAR](https://arxiv.org/abs/2406.00140) is an
-example of realistic problems that cannot be evaluated everywhere. The how-to guide on
-benchmarking links each concern to the documentation of the feature that addresses it.
+example of realistic problems that cannot be evaluated everywhere.
+
+The problems in `"undefined_regions"` should be neither trivial nor hopeless. We check
+this with several types of optimizers: each problem is solved by at least one of them
+but not by all.
 
 (ep04-rust)=
 
@@ -737,9 +844,10 @@ agent that changes code has many more possibilities to adapt to individual funct
   a solution that only consists of ones or zeros, for example the Rosenbrock function.
   An agent knows this or can guess it. In a study of 90 evolutionary algorithms, 47 were
   biased towards the center of the search region, where many test functions have their
-  solution ([Kudela, 2023](https://arxiv.org/abs/2301.01984)). The new method
-  `with_random_shift(seed)` moves a problem, including its start point, bounds and
-  solution. BBOB does this for the same reason. It does not replace new functions.
+  solution ([Kudela, 2023](https://arxiv.org/abs/2301.01984)). With the new argument
+  `random_shift=True`, `get_benchmark_problems` moves each problem, including its start
+  point, bounds and solution. BBOB does this for the same reason. It does not replace
+  new functions.
 
 ### Proposal: Three sets, of which two can be combined
 
@@ -1209,14 +1317,29 @@ class BenchmarkResults(Mapping[BenchmarkKey, BenchmarkResult]):
     def load(cls, path: str | Path) -> BenchmarkResults: ...
 ```
 
-- **`problems`** contains what is needed to judge results: number of parameters, start
-  parameters, start value, solution, tags, family, split and settings such as noise. It
-  does not contain the functions.
 - **`merge`** raises an error if two different problems have the same name or if the
   same key occurs twice. Users can rename optimizers first, for example to compare two
   versions of the same algorithm.
 - **Plots and reports** get the results as only positional argument, e.g.
   `om.profile_plot(results)`.
+
+`BenchmarkProblemInfo` contains what is needed to judge results, but not the functions:
+
+```python
+@dataclass(frozen=True)
+class BenchmarkProblemInfo:
+    n_params: int
+    start_params: NDArray[np.float64]
+    start_fun: float
+    solution: BenchmarkSolution | None
+    tags: frozenset[str]
+    family: str
+    split: Literal["training", "validation", "test"] | None
+    noise: BenchmarkNoise | None
+    scaler: BenchmarkScaler | None
+    undefined_regions: BenchmarkUndefinedRegions | None
+    plateaus: BenchmarkPlateaus | None
+```
 
 A single result looks as follows:
 
@@ -1224,26 +1347,45 @@ A single result looks as follows:
 @dataclass(frozen=True)
 class BenchmarkResult:
     optimize_result: OptimizeResult
+
     noise_free_fun: NDArray[np.float64]
+    """Function value without noise, one entry per evaluation."""
+
     params_distance: NDArray[np.float64] | None
+    """Distance to the known solution, one entry per evaluation."""
+
     constraint_violation: NDArray[np.float64] | None
+    """Violation of the constraints, one entry per evaluation."""
+
     end: Literal["stopped", "budget", "error"]
+    """Whether the optimizer stopped by itself, reached the maximum number of
+    evaluations or raised an error."""
+
     run_info: BenchmarkRunInfo
     traceback: str | None = None
+
+
+@dataclass(frozen=True)
+class BenchmarkRunInfo:
+    run_id: str
+    date: datetime
+    max_evaluations: int
+    disable_convergence: bool
+    seed: int | None
+    optimagic_version: str
+
+    optimizer_package: str
+    """The package that contains the optimizer, for example "scipy"."""
+
+    optimizer_package_version: str
+
+    implementation: Literal["python", "rust"]
+    """Whether the benchmark function ran in Python or Rust."""
 ```
 
-- `noise_free_fun`, `params_distance` and `constraint_violation` have one entry per
-  evaluation. They are calculated directly after the optimization, while the benchmark
-  function is still available. The distance is the one to the known solution.
-
-- `end` states whether the optimizer stopped by itself, reached the maximum number of
-  evaluations or raised an error.
-
-- `run_info` contains the settings of the run (`max_evaluations`, `disable_convergence`,
-  `seed`), the versions of optimagic and the package that contains the optimizer,
-  whether the function ran in Python or [Rust](#ep04-rust), the date and an identifier
-  of the run. If results from different runs are compared by wall time or with recorded
-  overhead, there is a warning.
+The arrays with one entry per evaluation are calculated directly after the optimization,
+while the benchmark function is still available. If results with different `run_id` are
+compared by wall time or with recorded overhead, there is a warning.
 
 The separate fields for the histories of parameters, times and batches are removed. They
 are part of `optimize_result.history`.
@@ -1457,8 +1599,8 @@ benchmark does not raise an error. It produces a plot that looks convincing.
   link to it and stay short.
 - **The list of benchmark sets** is created from the code when the documentation is
   built. For each set, it shows the purpose, the source and the suitable optimizers. For
-  each function, it shows the family, the split, the recommended numbers of parameters
-  and the tags. It therefore cannot become outdated.
+  each function, it shows the family, the split, the numbers of parameters for which it
+  is used and the tags. It therefore cannot become outdated.
 
 ### Best practices for comparing optimizers
 
@@ -1543,7 +1685,7 @@ helps against it:
 | **Ideas:** A developer looks at test problems and then has an idea that helps exactly there.                 | Only look at individual problems from the training set.             |
 | **The way of judging:** The tolerance, budget, cost model or set with the best result is chosen.             | These are written down before the first run.                        |
 | **Random numbers:** The best of several seeds is reported.                                                   | Final runs use new seeds and several repetitions.                   |
-| **Special properties:** The algorithm profits from solutions at zero or one, or from the usual start points. | `with_random_shift` and additional start points.                    |
+| **Special properties:** The algorithm profits from solutions at zero or one, or from the usual start points. | `random_shift=True` and additional start points.                    |
 | **Selection of problems:** Problems with bad results are removed because they are "unusual".                 | Problems are only removed for reasons that don't depend on results. |
 | **Known results:** Defaults are copied from an algorithm that was tuned on the same functions.               | The report states where the options come from.                      |
 
@@ -1843,24 +1985,59 @@ def create_optimize_result(
     """
 ```
 
-`ProblemInfo` contains everything that is known when the optimization starts: direction,
-start parameters, start value, name and `solver_type` of the algorithm, and the number
-of free parameters.
+`ProblemInfo` contains everything that is known when the optimization starts:
 
-For an unfinished optimization, the result is filled as follows:
+```python
+@dataclass(frozen=True)
+class ProblemInfo:
+    direction: Direction
+    start_params: PyTree
+    start_fun: float
+    algorithm: str
+    solver_type: AggregationLevel
 
-| **Field**                                                       | **Value**                                     |
-| --------------------------------------------------------------- | --------------------------------------------- |
-| `params`, `fun`                                                 | best evaluation so far                        |
-| `start_params`, `start_fun`, `algorithm`, `direction`, `n_free` | same as for a finished optimization           |
-| `history`, `convergence_report`, `n_fun_evals`, `n_jac_evals`   | based on the evaluations so far               |
-| `success`                                                       | `False`                                       |
-| `message`                                                       | explains that the optimization did not finish |
-| all others                                                      | `None`                                        |
+    n_free: int
+    """Number of free parameters."""
 
-`OptimizeResult` gets the new field `finished: bool`. `minimize` and `maximize` still
-raise an error if an optimization fails. `run_benchmark` uses an internal variant that
-returns the unfinished result together with the error.
+    n_optimizations: int | None = None
+    """Planned number of local optimizations. None without multistart."""
+```
+
+For an unfinished optimization, the result is filled as follows. Fields that are not
+shown are `None`.
+
+```python
+@dataclass
+class OptimizeResult:
+    # best evaluation so far
+    params: PyTree
+    fun: float
+
+    # same as for a finished optimization
+    start_params: PyTree
+    start_fun: float
+    algorithm: str
+    direction: str
+    n_free: int
+
+    # based on the evaluations so far
+    history: History | None
+    convergence_report: dict[str, Any] | None
+    n_fun_evals: int | None
+    n_jac_evals: int | None
+
+    finished: bool
+    """New: False for an unfinished optimization."""
+
+    success: bool | None
+    """False."""
+
+    message: str | None
+    """Explains that the optimization did not finish."""
+```
+
+`minimize` and `maximize` still raise an error if an optimization fails. `run_benchmark`
+uses an internal variant that returns the unfinished result together with the error.
 
 ### Fixes in algorithms
 
@@ -2004,8 +2181,8 @@ or COCO. The reasons are:
   and reference.
 - **Structure:** Our functions return residuals or likelihood contributions and provide
   the derivatives that each type of optimizer needs.
-- **Information:** Start regions, families and splits have to be stored for each
-  function.
+- **Information:** We have to store start regions for each problem, and families and
+  splits for each function.
 - **No dependencies:** Results do not change because another package changed.
 - **Correct definitions:** We test each function against the original. The developers of
   OptiProfiler

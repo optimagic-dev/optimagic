@@ -200,95 +200,120 @@ A log is a list of records. There are three types:
 @dataclass(frozen=True)
 class StartRecord:
     step: int
+    """The part of an optimization to which the record belongs, see below."""
+
     step_type: Literal["optimization", "multistart", "exploration"]
+
     problem_info: ProblemInfo
+    """The class from EP-04. Contains everything that is known at the start."""
+
     time: float
+    """The date and time at which the step started."""
+
     clock: float
+    """Value of the clock that measures durations, at the same moment as time. With
+    both, the time of an evaluation can be converted to a date."""
 
 
 @dataclass(frozen=True)
 class EvaluationRecord:
     step: int
+
     number: int
+    """Position in the history. Parallel evaluations can arrive in another order."""
+
     batch: int
+    """Entry of History.batches. States which evaluations were done at the same time."""
+
     params: PyTree
     fun: float | None
     task: EvalTask
     start_time: float
     stop_time: float
+
     overhead: float
+    """Seconds that the optimizer itself needed before this evaluation."""
+
     constraint_time: float
+    """Seconds that nonlinear constraints needed before this evaluation."""
+
     info: dict[str, Any] | None = None
+    """Additional information that was returned by the user's function."""
+
     contributions: PyTree | None = None
+    """Residuals or likelihood contributions. Only with store_contributions=True."""
+
     error: str | None = None
+    """The error message if the evaluation failed."""
 
 
 @dataclass(frozen=True)
 class EndRecord:
     step: int
+
     result: OptimizeResult | None
+    """The final result without the history, which is already in the log."""
+
     error: str | None = None
 
 
 LogRecord = StartRecord | EvaluationRecord | EndRecord
 ```
 
-- **`step`** states to which part of an optimization a record belongs. Without
-  multistart, there is only step 0. With multistart, step 0 is the whole optimization,
-  step 1 the exploration, and each local optimization has its own step.
-- **`problem_info`** is the class from EP-04. It contains everything that is known when
-  the optimization starts, for example the direction and the start parameters. For
-  multistart, it also contains the planned number of optimizations.
-- **`time` and `clock`** are the date and the value of the clock that measures durations
-  at the same moment. With them, the time of an evaluation can be converted to a date.
-- **`number`** is the position of an evaluation in the history. Parallel evaluations can
-  arrive in a different order.
-- **`batch`** is the entry of `History.batches`. It states which evaluations were done
-  at the same time. [Cost models](#ep04-parallel-costs) need it.
-- **`overhead` and `constraint_time`** are the seconds that the optimizer itself and the
-  nonlinear constraints needed before this evaluation. They are
+- **Steps:** Without multistart, there is only step 0. With multistart, step 0 is the
+  whole optimization, step 1 the exploration, and each local optimization has its own
+  step.
+- **Batches** are needed by [cost models](#ep04-parallel-costs).
+- **Overhead and time for constraints** are
   [measured by optimagic](#ep04-record-overhead). If several points were submitted
   together, only the evaluation with the lowest number has these times, the others have
   zero. They are known before the evaluations start, so evaluations can still be logged
   one by one.
-- **`result`** is the final result without the history, because the evaluations are
-  already in the log. If one of its fields cannot be saved, the field is set to `None`
-  and there is a warning.
+- **Results that cannot be saved:** If a field of the final result cannot be saved, it
+  is set to `None` and there is a warning.
 
 `EvaluationRecord` replaces the two classes `HistoryEntry` and `IterationState`.
 
 **Additional information:** `info` and `error` are always part of the history, with or
-without a log. Users only return `info` if they want to use it. `contributions` are the
-residuals of a least-squares function or the likelihood contributions. They can be
-large: with 10,000 residuals and 5,000 evaluations, they need 400 megabytes. They are
-only stored with `store_contributions=True`. Failed evaluations are the ones with an
-`error`.
+without a log. Users only return `info` if they want to use it. `contributions` are not
+stored by default because they can be large: with 10,000 residuals and 5,000
+evaluations, they need 400 megabytes.
 
 ## Writing logs
 
 ### Interface
 
-`logging` can be `None`, a path, or a `Logger`:
+`logging` can be `None`, a path, or a `Logger`. A path is the same as
+`om.FileLogger(path)`:
 
 ```python
 om.minimize(..., logging="my_log.db")
 
-om.minimize(
-    ...,
-    logging=om.FileLogger(
-        "my_log.db",
-        if_exists="replace",
-        write_every=100,
-        write_after_seconds=10,
-        store_contributions=False,
-    ),
-)
+om.minimize(..., logging=om.FileLogger("my_log.db", if_exists="replace"))
 ```
 
-- **`if_exists`** is `"raise"` (the default) or `"replace"`. The option `"extend"` is
-  removed. A log contains one optimization, which can be a multistart optimization.
-- A path is the same as `om.FileLogger(path)`. The extension of the file does not
-  matter.
+`FileLogger` has the following options:
+
+```python
+@dataclass
+class FileLogger(Logger):
+    path: str | Path
+    """The extension of the file does not matter."""
+
+    if_exists: Literal["raise", "replace"] = "raise"
+
+    write_every: int = 100
+    """Write when there are this many unwritten evaluations."""
+
+    write_after_seconds: float = 10
+    """Write when the last time something was written is longer ago than this."""
+
+    store_contributions: bool = False
+    """Whether residuals or likelihood contributions are stored."""
+```
+
+The option `if_exists="extend"` is removed. A log contains one optimization, which can
+be a multistart optimization.
 
 ### When records are written
 
@@ -450,9 +475,22 @@ crashed. The message of the result states both possibilities and the time of the
 evaluation.
 
 **Exploration:** The points of the exploration are filtered and sorted by one function
-that is used by multistart and by the reader. `run_explorations` returns an
-`ExplorationResult` with parameters, function values and history. The direction is part
-of the log and is no longer an argument for reading it.
+that is used by multistart and by the reader. `run_explorations` returns:
+
+```python
+@dataclass(frozen=True)
+class ExplorationResult:
+    params: list[PyTree]
+    """The points with a valid function value, sorted from best to worst."""
+
+    fun: list[float]
+    """The function values in the same order."""
+
+    history: History
+    """All evaluations in the order in which they were done."""
+```
+
+The direction is part of the log and is no longer an argument for reading it.
 
 ### Results after errors and interruptions
 

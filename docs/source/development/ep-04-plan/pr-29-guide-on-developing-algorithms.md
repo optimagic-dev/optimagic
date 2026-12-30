@@ -1,6 +1,6 @@
 # 29. Guide and scripts for developing algorithms
 
-**Needs:** [22](pr-22-methods-that-add-difficulties.md),
+**Needs:** [22](pr-22-arguments-that-add-difficulties.md),
 [27](pr-27-training-validation-test.md) and [28](pr-28-improvement-report.md).
 
 ## Changes
