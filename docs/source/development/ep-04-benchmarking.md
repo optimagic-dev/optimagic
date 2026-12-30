@@ -36,7 +36,7 @@ more types of optimizers:
   especially important if agents develop algorithms.
 - **Plots and reports** show clearly where a comparison is limited, for example because
   an optimizer ran out of evaluations. There are new plots for questions that we cannot
-  answer today.
+  answer today, and three [scalar metrics](#ep04-scalar-metrics) to rank optimizers.
 - **Benchmark results** are stored in one object that can be saved, loaded, merged and
   filtered. A new plot, another cost model or one more optimizer never requires running
   the other optimizers again.
@@ -854,7 +854,9 @@ both versions, the average savings and a 95 percent confidence interval.
 
 - **Average savings** are based on the geometric mean of the cost ratios, so that a few
   expensive problems do not dominate. First, we average over the start points of a
-  function, then over functions. Unsolved problems count as twice `max_cost`.
+  function, then over functions. The cost of each problem is calculated as in
+  [`cost_score`](#ep04-scalar-metrics), with the same defaults for tolerances and
+  unsolved problems.
 - **The confidence interval** is calculated by drawing entire families with replacement.
   Start points of the same function are not independent. Treating them as independent
   would make the interval too small.
@@ -894,6 +896,171 @@ of the ratio of their costs, sorted by size. This is useful to judge a change to
 algorithm. [Shi et al. (2023)](https://arxiv.org/abs/2102.09762) use such plots for a
 detailed comparison of derivative-free optimizers with optimizers that use numerical
 derivatives.
+
+(ep04-scalar-metrics)=
+
+## Scalar metrics
+
+A scalar metric condenses all results of an optimizer into one number. This loses
+information but makes it possible to rank optimizers. Currently, there is no such
+number: `rank_report` ranks optimizers separately for each problem.
+
+There are three families of scalar metrics in the literature. We propose one function
+for each of them:
+
+|                       | **`profile_score`**                                       | **`cost_score`**                                      | **`convergence_score`**                          |
+| --------------------- | --------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------ |
+| **What it measures**  | how close an optimizer is to the best one on each problem | average cost of solving a problem                     | average accuracy during the entire run           |
+| **Family**            | area under a profile                                      | average run time with a penalty                       | area over the convergence curve                  |
+| **Unit**              | 0 to 1, higher is better                                  | same as the cost model, lower is better               | 0 to 1, higher is better                         |
+| **Unsolved problems** | no points                                                 | count as twice `max_cost`                             | count with the accuracy that was reached         |
+| **Main advantage**    | belongs to a well-known plot                              | easy to interpret: half the score means half the cost | needs neither a penalty nor a list of tolerances |
+| **Main disadvantage** | changes if optimizers are added or removed                | the penalty is arbitrary                              | hard to interpret                                |
+
+### Common rules
+
+All three functions have the results as only positional argument, for example
+`om.benchmarking.cost_score(results)`, and return one number per optimizer.
+
+- **`cost_model`** works as in all plots.
+- **`max_cost`** is the budget for each problem. Everything after it is ignored. As for
+  `max_evaluations`, it can be a number or a function of the number of parameters. The
+  default is the price of `100 * (n + 1)` function evaluations. This is a tenth of the
+  default for `max_evaluations`, so runs are long enough even if an optimizer evaluates
+  ten points in parallel. There is a warning if an unsolved run used up its evaluations
+  before `max_cost`. With `cost_model="walltime"`, `max_cost` has to be set.
+- **`y_precision`** is `(1e-1, 1e-3, 1e-5, 1e-7)` by default. `profile_score` and
+  `cost_score` average over these tolerances, because the best optimizer can depend on
+  the tolerance. `convergence_score` only needs the strictest one.
+- **All problems and tolerances have the same weight.** With `return_data=True`, the
+  functions return the values for each problem, so users can choose other weights.
+- **Optimizers must have results for the same problems.** Otherwise, there is an error.
+  An optimization that raised an error is judged by the evaluations before the error.
+
+In the following code, `costs` has one column per optimizer and one row for each
+combination of problem and tolerance. Costs are infinite if a problem was not solved
+within `max_cost`.
+
+### `profile_score`
+
+An optimizer gets one point for a problem if it has the lowest cost of all optimizers.
+It gets no points if it needs `max_ratio` times the lowest cost or does not solve the
+problem. In between, points decrease with the logarithm of the cost: with the default
+`max_ratio=20`, an optimizer that needs twice the lowest cost gets 0.77 points.
+
+```python
+def profile_score(costs, max_ratio=20):
+    ratios = costs.div(costs.min(axis=1), axis=0)
+    points = 1 - np.log(ratios) / np.log(max_ratio)
+    return points.clip(0, 1).fillna(0).mean()
+```
+
+This is exactly the area under the performance profile with a logarithmic x-axis that
+ends at `max_ratio`, divided by the length of the axis. The area does not have to be
+calculated numerically.
+
+- **Sources:** Porcelli and Toint ([2017](https://arxiv.org/abs/1711.09407)) tune an
+  algorithm by maximizing such an area.
+  [OptiProfiler](https://opthuang.github.io/documents/optiprofiler.pdf) and the AlgoPerf
+  benchmark for neural networks ([Dahl et al., 2023](https://arxiv.org/abs/2306.07179))
+  use it to score optimizers.
+- **Default:** Porcelli and Toint also use profiles that end at 20. In our test below,
+  94 percent of all solved cases needed less than 20 times the lowest cost.
+
+### `cost_score`
+
+This is the geometric mean of the costs. Unsolved problems count as `penalty_factor`
+times `max_cost`. The default is two.
+
+```python
+def cost_score(costs, max_cost, penalty_factor=2):
+    unsolved = penalty_factor * max_cost
+    costs = costs.where(np.isfinite(costs), unsolved, axis=0)
+    return np.exp(np.log(costs).mean())
+```
+
+- **Sources:** Hutter et al. ([2009](https://arxiv.org/abs/1401.3492)) introduce the
+  penalized average run time with a factor of ten. The SAT competition 2021 used two.
+  Graham, Leyton-Brown and Roughgarden ([2023](https://arxiv.org/abs/2205.13028))
+  criticize that the factor is arbitrary.
+- **Difference to the sources:** They use the arithmetic mean. It is dominated by the
+  most expensive problems, and the penalty has a large influence.
+  [COCO](https://arxiv.org/abs/1605.03560) also requires logarithms before costs of
+  different functions are averaged.
+
+### `convergence_score`
+
+The accuracy after each evaluation is the number of correct digits, as in
+`accuracy_plot`, divided by the number of digits that `y_precision` requires. The score
+is the average accuracy between the first evaluation and `max_cost`. If an optimizer
+stops earlier, it keeps its last accuracy.
+
+```python
+def convergence_score(cost, missing, max_cost, y_precision=1e-7, fun=1.0):
+    accuracy = np.log(missing.clip(y_precision, 1)) / np.log(y_precision)
+    limits = np.log(np.append(cost, max_cost).clip(fun, max_cost))
+    return np.sum(accuracy * np.diff(limits)) / np.log(max_cost / fun)
+```
+
+This is the calculation for one run. `cost` and `missing` have one entry per evaluation,
+`missing` is the smallest share of the possible improvement that was still missing so
+far, and `fun` is the price of a function evaluation. The scores of all runs are
+averaged.
+
+- **Sources:** López-Ibáñez and Stützle
+  ([2014](https://doi.org/10.1016/j.ejor.2013.10.043)) use such an area to tune
+  algorithms. In [LLaMEA](https://arxiv.org/abs/2405.20132), it is the feedback for
+  language models that write optimizers. López-Ibáñez et al.
+  ([2024](https://arxiv.org/abs/2404.02031)) show how it is related to the runtime
+  profiles in COCO.
+- **Difference to LLaMEA:** LLaMEA uses a linear axis for the cost. With a budget of
+  1,100 evaluations, it would hardly matter whether a problem is solved after 20 or 40
+  evaluations. We use a logarithmic axis, so that a factor of two always has the same
+  weight. For this reason, `cost_model="walltime"` is not supported: there is no price
+  of a function evaluation at which the axis could start.
+
+### How much do the defaults matter?
+
+We tested the three functions with 12 optimizers on the 54 Moré-Wild problems, using the
+prices of `"autodiff"`. `profile_score` and `cost_score` lead to the same order. In
+`convergence_score`, only BFGS and NEWUOA switch places, with scores of 0.366 and 0.369.
+
+This is not a coincidence. With a logarithmic axis, `convergence_score` is a rescaled
+`cost_score` that averages over all tolerances and has a penalty factor of one. The
+table shows by how many places an optimizer moves at most if one default is changed:
+
+| **Change**                                                        | **`profile_score`** | **`cost_score`** | **`convergence_score`** |
+| ----------------------------------------------------------------- | ------------------- | ---------------- | ----------------------- |
+| `max_cost` for 20 to 200 instead of 100 times `n + 1` evaluations | 1                   | 1                | 2                       |
+| only one of the four tolerances                                   | 2                   | 2                |                         |
+| `y_precision` between `1e-4` and `1e-10`                          |                     |                  | 2                       |
+| `max_ratio` between 10 and 100                                    | 1                   |                  |                         |
+| `max_ratio=2`                                                     | 5                   |                  |                         |
+| `penalty_factor` between 1 and 10                                 |                     | 1                |                         |
+| arithmetic instead of geometric mean                              |                     | 4                |                         |
+
+The defaults are therefore not critical when different optimizers are compared, as long
+as costs are compared on a logarithmic scale and there are several tolerances. We did
+not test how well the scores detect small changes to one algorithm.
+
+### Existing implementations
+
+The licenses of the following projects would allow us to copy code. We don't recommend
+it, because each score only needs a few lines once `get_solution_costs` and
+`get_benchmark_data` exist. We read the code but did not run it.
+
+- **[OptiProfiler](https://github.com/optiprofiler/optiprofiler)** (BSD, 3 clauses)
+  calculates areas exactly and has tests for this. We adopt the idea to average over
+  tolerances. We don't adopt two defaults: the profile ends shortly after the last jump
+  of any optimizer, and scores are divided by the best score. Both make scores depend
+  even more on the other optimizers.
+- **[IOHinspector](https://github.com/IOHprofiler/IOHinspector)** (BSD, 3 clauses) has
+  the best implementation of the area over the convergence curve that we found. It is
+  exact, supports linear and logarithmic axes and has a clear rule for runs that stop
+  early, which we adopt. Its code is written for polars and its own data format. We
+  suggest using it to calculate reference values for our tests.
+- **[AlgoPerf](https://github.com/mlcommons/algorithmic-efficiency)** (Apache 2.0)
+  approximates the area with 100 points and is tied to its own set of problems.
 
 ## Running benchmarks
 
@@ -1962,7 +2129,7 @@ parallel. It says what changed and how to get the old numbers.
 
 ## Implementation
 
-The work is divided into 32 pull requests. Each of them can be done by one person or
+The work is divided into 33 pull requests. Each of them can be done by one person or
 agent, and can be reviewed and merged on its own. They are described in a
 [separate plan](ep-04-plan/plan.md), with one document per pull request.
 
@@ -1983,6 +2150,8 @@ contains more examples, background information and tests.
   [Towards a theory of practice in metaheuristics design: a machine learning perspective](https://www.numdam.org/articles/10.1051/ita:2006009/)
 - Cenikj, Petelin, Seiler, Cenikj and Eftimov (2025),
   [Landscape Features in Single-Objective Continuous Optimization: Have We Hit a Wall in Algorithm Selection Generalization?](https://arxiv.org/abs/2501.17663)
+- Dahl, Schneider, Nado, Agarwal et al. (2023),
+  [Benchmarking Neural Network Training Algorithms](https://arxiv.org/abs/2306.07179)
 - De Nobel, Ye, Vermetten, Wang, Doerr and Bäck (2024),
   [IOHexperimenter: Benchmarking Platform for Iterative Optimization Heuristics](https://arxiv.org/abs/2111.04077)
 - Dolan and Moré (2002),
@@ -1993,16 +2162,24 @@ contains more examples, background information and tests.
   [Pitfalls and Best Practices in Algorithm Configuration](https://arxiv.org/abs/1705.06058)
 - Gould and Scott (2016),
   [A note on performance profiles for benchmarking software](https://centaur.reading.ac.uk/74694/1/perform_toms.pdf)
+- Graham, Leyton-Brown and Roughgarden (2023),
+  [Formalizing Preferences Over Runtime Distributions](https://arxiv.org/abs/2205.13028)
 - Gratton and Toint (2024),
   [S2MPJ and CUTEst optimization problems for Matlab, Python and Julia](https://arxiv.org/abs/2407.07812)
 - Hansen, Auger, Brockhoff, Tušar and Tušar (2016),
   [COCO: Performance Assessment](https://arxiv.org/abs/1605.03560)
 - Huang, Ragonneau and Zhang (2026),
   [OptiProfiler](https://opthuang.github.io/documents/optiprofiler.pdf)
+- Hutter, Hoos, Leyton-Brown and Stützle (2009),
+  [ParamILS: An Automatic Algorithm Configuration Framework](https://arxiv.org/abs/1401.3492)
 - Kudela (2023),
   [The Evolutionary Computation Methods No One Should Use](https://arxiv.org/abs/2301.01984)
 - Le Digabel and Wild (2015),
   [A taxonomy of constraints in simulation-based optimization](https://arxiv.org/abs/1505.07881)
+- López-Ibáñez and Stützle (2014),
+  [Automatically improving the anytime behaviour of optimisation algorithms](https://doi.org/10.1016/j.ejor.2013.10.043)
+- López-Ibáñez, Vermetten, Dreo and Doerr (2024),
+  [Using the Empirical Attainment Function for Analyzing Single-objective Black-box Optimization Algorithms](https://arxiv.org/abs/2404.02031)
 - Moré and Wild (2009),
   [Benchmarking derivative-free optimization algorithms](https://www.mcs.anl.gov/~wild/dfo/benchmarking/ceperf.pdf)
 - Moreau et al. (2022),

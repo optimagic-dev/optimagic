@@ -1,7 +1,7 @@
 # 28. Add `improvement_report`
 
-**Needs:** [12](pr-12-judging-results-and-cost-models.md) and
-[27](pr-27-training-validation-test.md).
+**Needs:** [12](pr-12-judging-results-and-cost-models.md),
+[27](pr-27-training-validation-test.md) and [33](pr-33-scalar-metrics.md).
 
 ## Changes
 

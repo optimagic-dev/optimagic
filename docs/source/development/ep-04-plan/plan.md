@@ -71,11 +71,12 @@ Paths in the documents are relative to `src/optimagic`, unless they start with `
 | 25      | [Documentation on comparing optimizers](pr-25-documentation-on-comparing-optimizers.md)     | [14](pr-14-extend-profile-plot.md) to [20](pr-20-benchmark-summary-and-comparison-plot.md)                                                                          | no               |
 | 26      | [Workers don't receive the history](pr-26-workers-without-history.md)                       |                                                                                                                                                                     | no               |
 | 27      | [Training, validation and test functions](pr-27-training-validation-test.md)                | [11](pr-11-benchmark-results.md), [21](pr-21-information-in-benchmark-function.md)                                                                                  | no               |
-| 28      | [`improvement_report`](pr-28-improvement-report.md)                                         | [12](pr-12-judging-results-and-cost-models.md), [27](pr-27-training-validation-test.md)                                                                             | no               |
+| 28      | [`improvement_report`](pr-28-improvement-report.md)                                         | [12](pr-12-judging-results-and-cost-models.md), [27](pr-27-training-validation-test.md), [33](pr-33-scalar-metrics.md)                                              | no               |
 | 29      | [Guide and scripts for developing algorithms](pr-29-guide-on-developing-algorithms.md)      | [22](pr-22-methods-that-add-difficulties.md), [27](pr-27-training-validation-test.md), [28](pr-28-improvement-report.md)                                            | no               |
 | 30      | [First functions in Rust](pr-30-first-functions-in-rust.md)                                 | [11](pr-11-benchmark-results.md), [21](pr-21-information-in-benchmark-function.md)                                                                                  | no               |
 | 31      | [All other functions in Rust (several pull requests)](pr-31-all-other-functions-in-rust.md) | [30](pr-30-first-functions-in-rust.md)                                                                                                                              | no               |
 | 32      | [Skill for agents](pr-32-skill-for-agents.md)                                               | [25](pr-25-documentation-on-comparing-optimizers.md), [29](pr-29-guide-on-developing-algorithms.md)                                                                 | no               |
+| 33      | [Scalar metrics](pr-33-scalar-metrics.md)                                                   | [12](pr-12-judging-results-and-cost-models.md)                                                                                                                      | no               |
 
 Numbers 1 to 5, 7, 8, 21 and 26 can start immediately and in parallel. Numbers 14 to 20
 are independent of each other, but several of them change `visualization/backends.py`.
@@ -142,4 +143,5 @@ pr-29-guide-on-developing-algorithms.md
 pr-30-first-functions-in-rust.md
 pr-31-all-other-functions-in-rust.md
 pr-32-skill-for-agents.md
+pr-33-scalar-metrics.md
 ```
