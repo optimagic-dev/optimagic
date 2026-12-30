@@ -28,8 +28,10 @@ class MultistartOptions:
 
     n_samples: int | None = None
     """The number of points at which the objective function is evaluated during the
-    exploration phase. If None, n_samples is set to 100 times the number of
-    parameters."""
+    exploration phase. When generating a sample, this count includes the initial
+    parameters, so one explores only the initial point. If no sample size is set,
+    use ten times stopping_maxopt when provided, otherwise 100 times the number of
+    internal parameters."""
 
     stopping_maxopt: int | None = None
     """The maximum number of local optimizations to run. Defaults to 10% of n_samples.

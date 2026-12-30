@@ -256,6 +256,10 @@ def _draw_exploration_sample(
                 f"soft_{name}_bounds for all parameters."
             )
 
+    # The start parameters already supply the sole exploration point.
+    if n_samples == 0:
+        return np.empty((0, len(x)))
+
     if method == "sobol":
         # Draw `n` points from the open interval (lower, upper)^d.
         # Note that scipy uses the half-open interval [lower, upper)^d internally.

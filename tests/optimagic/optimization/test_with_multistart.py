@@ -58,6 +58,23 @@ def _switch_sign(func):
     return wrapper
 
 
+@pytest.mark.parametrize("method", ["random", "sobol", "halton", "latin_hypercube"])
+def test_multistart_with_one_exploration_point(method):
+    x = np.array([1.0, 2.0])
+    result = minimize(
+        fun=sos_scalar,
+        params=x,
+        bounds=Bounds(lower=-5 * np.ones(2), upper=5 * np.ones(2)),
+        algorithm="scipy_lbfgsb",
+        multistart=om.MultistartOptions(n_samples=1, sampling_method=method),
+    )
+    info = result.multistart_info
+    assert info is not None
+    aaae(info.exploration_sample, [x])
+    assert len(info.local_optima) == 1
+    assert result.fun == pytest.approx(0, abs=1e-8)
+
+
 @pytest.mark.parametrize("criterion, direction", test_cases)
 def test_multistart_optimization_with_sum_of_squares_at_defaults(
     criterion, direction, params
