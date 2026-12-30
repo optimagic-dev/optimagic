@@ -1,7 +1,3 @@
----
-orphan: true
----
-
 # Draft of the benchmarking skill for EP-04
 
 This document belongs to [EP-04](#ep04-skill). It contains a draft of the skill for
@@ -42,7 +38,10 @@ Choosing values:
 - **Sets:** match type, size and constraints of the user's problem. Use at least 20
   problems. Keep sets with very different sizes in separate analyses.
 - **Cost model:** the default prices describe automatic differentiation. If users would
-  have numerical derivatives, use `cost_model="numerical"`.
+  have numerical derivatives, use `cost_model="numerical"`. By default, the time that the
+  optimizers themselves need is ignored. If a function evaluation takes less than about a
+  second, or if a new optimizer is evaluated, also use a cost model with
+  `include_overhead=True` and set `fun` to the duration of an evaluation in seconds.
 - **Repetitions:** at least 10 if an optimizer is random.
 - **Fairness:** tune all optimizers or none.
 

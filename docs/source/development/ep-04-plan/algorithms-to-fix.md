@@ -1,7 +1,3 @@
----
-orphan: true
----
-
 # Algorithms to fix for EP-04
 
 This document belongs to [EP-04](#eepbenchmarking). It lists algorithms that do not
@@ -17,6 +13,15 @@ function, once with a limit of 300 and once with 3,000 evaluations. Closed form
 derivatives were used where they exist. `pounders` raised an [error](#ep04-pounders).
 The nevergrad optimizers and `tao_pounders` were not installed and still have to be
 tested. Algorithms can have problems that did not show up on this problem.
+
+| **Section**                         | **Pull request**                                                                     |
+| ----------------------------------- | ------------------------------------------------------------------------------------ |
+| Limits on the number of evaluations | [2](pr-02-budgets-of-pygmo-algorithms.md), [3](pr-03-budgets-of-other-algorithms.md) |
+| Missing histories                   | [4](pr-04-histories-for-all-algorithms.md)                                           |
+| Names of convergence options        | [5](pr-05-names-of-convergence-options.md)                                           |
+| Very strict convergence criteria    | [6](pr-06-turn-off-convergence-criteria.md)                                          |
+| Start parameters close to bounds    | [3](pr-03-budgets-of-other-algorithms.md)                                            |
+| Random numbers without seed         | [3](pr-03-budgets-of-other-algorithms.md)                                            |
 
 ## Limits on the number of evaluations
 

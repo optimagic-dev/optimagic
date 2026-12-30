@@ -132,7 +132,7 @@ Two parts of [EP-04](#eepbenchmarking) are needed for both proposals. The propos
 is implemented first includes them:
 
 - [**Complete histories**](#ep04-histories): Entries know their task, start and stop
-  time, and which evaluations were submitted together.
+  time, the overhead of the optimizer, and which evaluations were done at the same time.
 - [**One function that creates every `OptimizeResult`**](#ep04-create-result), also for
   unfinished optimizations.
 
@@ -155,8 +155,9 @@ exactly the evaluations that are in the log. The other three have no history:
   two batches: first all reflection points, then all second points that are needed. The
   evaluated points stay the same.
 
-Afterwards, the option `disable_history` of `mark.minimizer` is removed. The nevergrad
-algorithms were not installed for this test, but they already use `problem.batch_fun`.
+Afterwards, the option `disable_history` of `mark.minimizer` is deprecated. The
+nevergrad algorithms were not installed for this test, but they already use
+`problem.batch_fun`.
 
 ### Workers don't receive the history
 
@@ -215,6 +216,8 @@ class EvaluationRecord:
     task: EvalTask
     start_time: float
     stop_time: float
+    overhead: float
+    constraint_time: float
     info: dict[str, Any] | None = None
     contributions: PyTree | None = None
     error: str | None = None
@@ -240,6 +243,14 @@ LogRecord = StartRecord | EvaluationRecord | EndRecord
   at the same moment. With them, the time of an evaluation can be converted to a date.
 - **`number`** is the position of an evaluation in the history. Parallel evaluations can
   arrive in a different order.
+- **`batch`** is the entry of `History.batches`. It states which evaluations were done
+  at the same time. [Cost models](#ep04-parallel-costs) need it.
+- **`overhead` and `constraint_time`** are the seconds that the optimizer itself and the
+  nonlinear constraints needed before this evaluation. They are
+  [measured by optimagic](#ep04-record-overhead). If several points were submitted
+  together, only the evaluation with the lowest number has these times, the others have
+  zero. They are known before the evaluations start, so evaluations can still be logged
+  one by one.
 - **`result`** is the final result without the history, because the evaluations are
   already in the log. If one of its fields cannot be saved, the field is set to `None`
   and there is a warning.
@@ -514,7 +525,7 @@ class Logger(LogReader):
 class MemoryLogger(Logger): ...
 
 
-class FileLogger(MemoryLogger): ...
+class FileLogger(Logger): ...
 
 
 class History:
@@ -525,18 +536,38 @@ class History:
 ```
 
 - `logging=None` means `MemoryLogger()`. This is what we call history collection now.
+
 - `FileLogger` also keeps the records in memory by default. With `keep_in_memory=False`,
   they are only in the file and are read when someone accesses the history. For the
   user, both look the same.
+
 - `History` keeps all its methods, such as `fun_data` and `params_data`. It is a view on
   the records of one step.
+
 - All options have one place: the logger. An example is
   `logging=om.MemoryLogger(store_contributions=True)`. `run_benchmark` can use
   `MemoryLogger(store_params=False)` for the option it needs in EP-04.
-- `collect_history` is removed. It currently has no effect. For the rare case that
+
+- `collect_history` is deprecated. It currently has no effect. For the rare case that
   nothing should be stored, there is `om.NoLogger()`.
-- Custom loggers that only write, like the one above, inherit from `MemoryLogger`
-  instead of `Logger`, and call `super().write(records)`.
+
+- Custom loggers that only write, like the one above, contain a `MemoryLogger` that
+  stores the records:
+
+  ```python
+  class PrintLogger(om.Logger):
+      def __init__(self):
+          self._memory = om.MemoryLogger()
+
+      def write(self, records):
+          self._memory.write(records)
+          for rec in records:
+              if isinstance(rec, om.EvaluationRecord):
+                  print(f"{rec.step=}, {rec.number=}, {rec.fun=}")
+
+      def read_records(self):
+          return self._memory.read_records()
+  ```
 
 If a result is saved with `to_pickle` or sent to another process, the records are saved
 with it. If the records are only in a file that was moved or deleted, accessing the
@@ -550,7 +581,7 @@ history raises an error with the path of the file.
 | **Arguments of `minimize`**                   | `collect_history` and `logging`                                | `logging`                                                               |
 | **Options such as `store_contributions`**     | needed for history and logger                                  | only in the logger                                                      |
 | **Histories that are larger than the memory** | `res.history` is `None`; users have to read the log themselves | `res.history` works, but loads the records when it is used              |
-| **Custom loggers**                            | only have to write                                             | must also be able to return the records, or inherit from `MemoryLogger` |
+| **Custom loggers**                            | only have to write                                             | must also be able to return the records, e.g. with a `MemoryLogger`     |
 | **Dependence on files**                       | a result never depends on a file                               | a result depends on the file with `keep_in_memory=False`                |
 | **Errors in a custom logger**                 | the history is not affected                                    | can also damage the history                                             |
 | **Changes in existing code**                  | small; `History` gets a new method                             | larger; `History` is rewritten and is always needed, even without a log |
@@ -565,7 +596,7 @@ Option A is better if we expect many custom loggers that send data somewhere els
 we want to change as little as possible before version `0.6.0`.
 
 The choice does not affect most pull requests. It has to be made before
-[number 7](#ep05-pr-options).
+[pull request 7](ep-05-plan/pr-07-connect-loggers-and-histories.md).
 
 ## Alternatives we considered
 
@@ -618,7 +649,9 @@ The how-to guide on logging is rewritten and covers
 ## Breaking changes
 
 All of these changes are made before version `0.6.0`. Removed names raise an error that
-shows the new code.
+shows the new code. There is no deprecation period for them, because we would have to
+keep the old logger and the dependency on `sqlalchemy` until version `0.7.0`. This is
+one of the exceptions in the [rules for compatibility](#ep04-compatibility) in EP-04.
 
 | **Before**                                             | **After**                                            |
 | ------------------------------------------------------ | ---------------------------------------------------- |
@@ -632,11 +665,20 @@ shows the new code.
 | `reader.read_start_params()`                           | `reader.read_optimize_result().start_params`         |
 | `reader.read_iteration(i)`                             | `reader.read_records()`, or entry `i` of the history |
 | `reader.problem_df`                                    | removed; the information is part of the result       |
-| `collect_history=False` has no effect                  | option A: works; option B: argument removed          |
-| `disable_history` in `mark.minimizer`                  | removed; all algorithms collect a history            |
 
 If someone opens a log from an earlier version, the error message explains that it can
 only be read with a version before `0.6.0`.
+
+## Deprecations
+
+The following arguments still work in version `0.6.0`, but show a `FutureWarning`. They
+are removed in version `0.7.0`.
+
+- **`disable_history` in `mark.minimizer`** is ignored, because all algorithms collect a
+  history.
+- **`collect_history` in `minimize` and `maximize`** is only deprecated with option B.
+  It is ignored, as it is now. With option A, it stays and `collect_history=False`
+  starts to work.
 
 ## Open questions
 
@@ -651,176 +693,12 @@ only be read with a version before `0.6.0`.
 
 (ep05-plan)=
 
-## Plan for pull requests
+## Implementation
 
-The [rules for all pull requests](#ep04-plan) from EP-04 also apply here. The names in
-the list of files are relative to `src/optimagic`.
-
-**Overview**
-
-| **No.** | **Pull request**                              | **Needs** | **Before 0.6.0** |
-| ------- | --------------------------------------------- | --------- | ---------------- |
-| 1       | Workers don't receive the history             |           | no               |
-| 2       | Histories for all algorithms                  |           | yes              |
-| 3       | Complete histories                            |           | yes              |
-| 4       | One function for every `OptimizeResult`       |           | yes              |
-| 5       | Results of parallel evaluations one by one    | 1         | yes              |
-| 6       | Records, `FileLogger` and `FileLogReader`     | 3, 4      | yes              |
-| 7       | Connect loggers and histories (option A or B) | 2, 5, 6   | yes              |
-| 8       | Multistart                                    | 7         | yes              |
-| 9       | Plots with logs                               | 8         | yes              |
-| 10      | Switch to the new logger, remove the old code | 9         | yes              |
-| 11      | Results after errors and interruptions        | 8         | no               |
-| 12      | How-to guide                                  | 10, 11    | no               |
-
-Numbers 1 to 4 can start immediately. They are the same as numbers 26, 4, 7 and 8 of
-[EP-04](#ep04-plan) and are only done once. Until number 10 is merged, a path as
-`logging` still creates a SQLite database, and the new logger is only used if someone
-passes a `FileLogger`. This way, the main branch always works.
-
-### 1. Workers don't receive the history
-
-- **Needs:** nothing.
-- **Changes:** Evaluate batches with a copy of the problem that has an empty history.
-  The old logger stays in the copy until number 10.
-- **Files:** `optimization/internal_optimization_problem.py`.
-- **Done when:** A test checks that the size of the pickled function does not depend on
-  the length of the history.
-
-### 2. Histories for all algorithms
-
-- **Needs:** nothing.
-- **Changes:** Change the three algorithms as described [above](#ep05-algorithms), and
-  remove `disable_history`.
-- **Files:** `optimizers/scipy_optimizers.py`, `optimizers/neldermead.py`, `mark.py`,
-  `optimization/algorithm.py`.
-- **Done when:** `neldermead_parallel` returns the same results as before on several
-  problems, with one and with several cores. A test with all algorithms, including the
-  nevergrad algorithms, checks that the number of entries in the history is equal to the
-  number of evaluations.
-
-### 3. Complete histories
-
-- See number 7 of EP-04.
-
-### 4. One function for every `OptimizeResult`
-
-- See number 8 of EP-04.
-
-### 5. Results of parallel evaluations one by one
-
-- **Needs:** 1.
-- **Changes:** Add `on_result` to all batch evaluators and to the protocol, as described
-  [above](#ep05-batches). Increase the minimal version of joblib to 1.4.
-- **Files:** `batch_evaluators.py`, `typing.py`,
-  `optimization/internal_optimization_problem.py`, `pyproject.toml`,
-  `docs/source/reference/batch_evaluators.md`.
-- **Done when:** For each batch evaluator, a test checks that `on_result` is called
-  before the batch is done, that the returned list has the right order, and what happens
-  if an evaluation raises an error. A custom batch evaluator without `on_result` still
-  works.
-
-### 6. Records, `FileLogger` and `FileLogReader`
-
-- **Needs:** 3, 4.
-
-- **Changes:** Add the three types of records, the two base classes, `FileLogger` with
-  the rules for writing and additional files, and `FileLogReader` with
-  `read_optimize_result`. They are not used by `minimize` yet.
-
-- **Files:** new modules `logging/records.py`, `logging/file_logger.py` and
-  `logging/log_reader.py`.
-
-- **Done when:** Tests create records by hand and cover
-
-  - all [situations of finished and unfinished optimizations](#ep05-unfinished), for
-    `minimize` and `maximize`,
-  - a file that is cut at every possible position,
-  - a process that is killed while it writes,
-  - left over additional files, also if they were already partly appended,
-  - reading while another process writes,
-  - the two rules for writing, with an artificial clock,
-  - objects that cannot be pickled and errors while writing,
-  - function values of exactly zero, and `params` that are dataclasses, which have the
-    same type after reading,
-  - several threads that write at the same time.
-
-(ep05-pr-options)=
-
-### 7. Connect loggers and histories
-
-- **Needs:** 2, 5, 6 and the decision between [option A and B](#ep05-options).
-- **Changes:** `EvaluationRecord` replaces `HistoryEntry` and contains `info`,
-  `contributions` and `error`. The history and the new logger get all records in one
-  place. `minimize` and `maximize` accept a `Logger`. Together with multistart, a new
-  logger raises a `NotImplementedError` until number 8.
-  - Option A: `collect_history=False` works; add `HistoryOptions`.
-  - Option B: add `MemoryLogger` and `NoLogger`; `History` reads from a logger; remove
-    `collect_history`.
-- **Files:** `optimization/internal_optimization_problem.py`, `optimization/history.py`,
-  `optimization/algorithm.py`, `optimization/optimize.py`,
-  `optimization/create_optimization_problem.py`, `optimization/process_results.py`.
-- **Done when:** For all algorithms, the result from the log is equal to the result of
-  `minimize`, including the history. One test uses separate functions for `fun` and
-  `jac` and reaches a function value of exactly zero. A measurement in the pull request
-  shows that collecting a history did not become noticeably slower.
-
-### 8. Multistart
-
-- **Needs:** 7.
-- **Changes:** Each step has its own records. Local optimizations use the loggers from
-  `get_step_logger`. `run_explorations` returns an `ExplorationResult`.
-- **Files:** `optimization/multistart.py`, `optimization/process_results.py`,
-  `logging/file_logger.py`.
-- **Done when:** With one and several cores, the result from the log is equal to the
-  result of `minimize`, and only one file is left at the end. After the main process was
-  killed during the exploration or during local optimizations, the log can be read and
-  contains the evaluations that were written.
-
-### 9. Plots with logs
-
-- **Needs:** 8.
-- **Changes:** History plots read an `OptimizeResult` from a new log and then use the
-  same code as for results. Old logs are supported until number 10.
-- **Files:** `visualization/history_plots.py`.
-- **Done when:** All history plots look the same for a result and for its log, also for
-  multistart. If the cost models from EP-04 are already available, they work with logs.
-
-### 10. Switch to the new logger, remove the old code
-
-- **Needs:** 9. It should be merged after
-  [#743](https://github.com/optimagic-dev/optimagic/pull/743), which removes deprecated
-  code for logging.
-- **Changes:** A path creates a `FileLogger`. Remove the old classes, the code for old
-  logs in the plots, and the dependency on `sqlalchemy`. Removed names raise an error
-  with the new code. Update the reference and add a note to the section on logging in
-  [EP-02](#eeptyping).
-- **Files:** `logging/`, `optimization/optimization_logging.py`,
-  `optimization/create_optimization_problem.py`, `visualization/history_plots.py`,
-  `pyproject.toml`, `docs/source/reference/index.md`, `CHANGES.md`.
-- **Done when:** `sqlalchemy` does not appear in the code or in the environments.
-  `estimate_ml` and `estimate_msm` work with a log. Tests cover the errors for all
-  removed names and for an old log file. The content of the file does not change after
-  `minimize` has returned.
-
-### 11. Results after errors and interruptions
-
-- **Needs:** 8.
-- **Changes:** Add the attribute `optimize_result` and the note to exceptions.
-- **Files:** `optimization/optimize.py`, `optimization/multistart.py`.
-- **Done when:** Tests cover errors and `KeyboardInterrupt` in the function and in the
-  derivative, with and without multistart, and with and without a log. The interruption
-  is tested for at least one algorithm of each optional package.
-
-### 12. How-to guide
-
-- **Needs:** 10, 11.
-- **Changes:** Rewrite the guide as described in the section on
-  [documentation](#ep05-documentation).
-- **Files:** `docs/source/how_to/how_to_logging.ipynb`,
-  `docs/source/how_to/how_to_criterion_function.ipynb`,
-  `docs/source/explanation/internal_optimizers.md`.
-- **Done when:** All points are covered and the notebook runs without errors.
+The work is divided into twelve pull requests. Four of them are shared with
+[EP-04](#eepbenchmarking) and only done once. They are described in a
+[separate plan](ep-05-plan/plan.md), with one document per pull request. The plan is
+written for agents and contains more examples, background information and tests.
 
 ## References
 
