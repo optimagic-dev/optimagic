@@ -2,9 +2,9 @@
 
 This document belongs to [EP-04](#eepbenchmarking). It lists algorithms that do not
 respect their stopping criteria, cannot turn off their convergence criteria or do not
-collect a history. `run_benchmark` does not work around these problems, so they have to
-be fixed in the algorithms. Remove entries when they are fixed, and delete this document
-when it is empty.
+collect a history. `run_benchmark` ends runs itself at the budget, but users of
+`minimize` rely on these options, so the algorithms have to be fixed. Remove entries
+when they are fixed, and delete this document when it is empty.
 
 **How the list was created:** On 2026-12-28, we ran the 78 algorithms that were
 installed on one small problem with three parameters (`box_3d` from the Moré-Wild set)

@@ -31,8 +31,8 @@ which the EP does not decide:
 - **"Best" in `benchmark_summary`** needs one tolerance. The prototype used the default
   of `y_precision`. Several optimizers can have the lowest cost, so the column can add
   up to more than 100 percent.
-- **"Used up evaluations"** is the share of runs with `end == "budget"`, also if the
-  problem was solved before.
+- **"Used up budget"** is the share of runs with `end == "budget"`, also if the problem
+  was solved before.
 
 ## Done when
 

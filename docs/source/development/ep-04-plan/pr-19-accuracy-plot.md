@@ -21,9 +21,8 @@ The example in the EP was drawn with a prototype:
   like the sloped lines in `profile_plot`.
 - **Axis:** The x-axis ends at the `target_precision` of the results, which is nine
   digits by default. `run_benchmark` ends runs there, see [number 13](pr-13-budgets.md),
-  so more digits are not informative. The example in the EP was drawn before this rule
-  and goes further. Without a target, the axis ends at ten digits. Problems that were
-  solved exactly are counted at every number of digits.
+  so more digits are not informative. Without a target, the axis ends at ten digits.
+  Problems that were solved exactly are counted at every number of digits.
 
 ## Done when
 

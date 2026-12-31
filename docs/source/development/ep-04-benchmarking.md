@@ -34,12 +34,12 @@ more types of optimizers:
 - **Training, validation and test functions** are separated permanently. This shows
   whether an improved algorithm is really better or only adapted to the benchmark, which
   is especially important if agents develop algorithms.
-- **Plots and reports** show clearly where a comparison is limited, for example because
-  an optimizer ran out of evaluations. There are new plots for questions that we cannot
-  answer today, and three [scalar metrics](#ep04-scalar-metrics) to rank optimizers.
 - **Benchmark results** are stored in one object that can be saved, loaded, merged and
   filtered. A new plot, another cost model or one more optimizer never requires running
   the other optimizers again.
+- **Plots and reports** show clearly where a comparison is limited, for example because
+  an optimizer ran out of evaluations. There are new plots for questions that we cannot
+  answer today, and three [scalar metrics](#ep04-scalar-metrics) to rank optimizers.
 - **Documentation** explains how to do good benchmarks. There are guides for comparing
   optimizers and for developing algorithms.
 
@@ -48,8 +48,8 @@ that creates every `OptimizeResult`, fixes in several algorithms, and clear rule
 evaluations that fail. A [separate plan](ep-04-plan/plan.md) divides the work into small
 pull requests. All breaking changes are made before version `0.6.0`.
 
-The concepts come first. Technical details, such as errors that have to be fixed and the
-comparison with other projects, follow after the section on documentation.
+The concepts come first. The preliminary work, the comparison with other projects and
+the list of breaking changes follow after the section on documentation.
 
 ## Background
 
@@ -75,6 +75,9 @@ y-axis.
 - **Data profiles** divide the number of evaluations by `n + 1`, where `n` is the number
   of parameters. They answer: How many problems can be solved with a given budget? The
   number `n + 1` is what one gradient costs with forward differences.
+
+optimagic draws performance profiles and profiles that are not normalized. We
+[don't add data profiles](#ep04-data-profiles).
 
 This proposal builds on the benchmarking section of [EP-02](#eeptyping), which is not
 implemented yet. A first attempt
@@ -126,21 +129,24 @@ optimizers, and 39 of them need bounds. They cannot run on any of our sets.
 
 **Can I trust the comparison?** Today, some comparisons are wrong. For example, L-BFGS-B
 with numerical derivatives seems to be faster than NEWUOA on 91 percent of the problems.
-If all function calls are counted, it is 44 percent. All problems we found are listed
-[below](#ep04-current-problems).
+If all function calls are counted, it is 44 percent. The problems we found are described
+in the sections that solve them.
 
 ## Design goals
 
 - **Record first, interpret later.** Running a benchmark records what happened. How this
   is judged is decided when a plot or report is created. This includes prices,
-  tolerances, budgets and the selection of problems and optimizers.
+  tolerances, budgets and the selection of problems and optimizers. A run only sets two
+  limits: plots cannot use a larger budget than the run had or a stricter tolerance than
+  the precision at which it [ended](#ep04-budgets).
 - **Results are never lost.** Results of several runs can be merged. An error in one
   optimization does not affect the others.
 - **Limits of a comparison are visible.** If a comparison is unfair, for example because
   some optimizers had smaller budgets, the plot says so but still shows as much as
   possible.
 - **Algorithms behave as documented.** If an algorithm ignores a stopping criterion, we
-  fix it in the algorithm and do not work around it in `run_benchmark`.
+  fix it in the algorithm, because users of `minimize` rely on it. Benchmarks don't
+  depend on it: `run_benchmark` ends every run itself.
 - **Benchmark sets have a purpose.** Each set contains one type of problem and states
   what it is good for. Sets can be combined if more problems are needed.
 - **Improvements are measured on unseen functions.** Problems that were used to develop
@@ -150,9 +156,7 @@ If all function calls are counted, it is 44 percent. All problems we found are l
 
 - Everything about log files. This is covered in [EP-05](#eeplogging), which can be
   implemented before or after this one.
-- A report on whether optimizers stop at the right time.
 - Complete benchmarks in Rust. Only the benchmark functions are implemented in Rust.
-- Scaling of problems with constraints. This combination raises an error.
 
 **Postponed**
 
@@ -209,7 +213,9 @@ the implementation.
 
 **Problems**
 
-- The number of evaluations ignores derivatives.
+- The number of evaluations ignores derivatives. A numerical gradient is one entry in
+  the history, no matter how many function evaluations it needed. For a problem with ten
+  parameters, L-BFGS-B called the function 89 times, but the history had 8 entries.
 - Wall time is not useful for most benchmarks. Benchmark functions are cheap, so it
   mainly measures how fast the optimizer itself is. It is noisy, depends on the computer
   and is influenced by everything else that runs on it.
@@ -1484,273 +1490,6 @@ both versions, the average savings and a 95 percent confidence interval.
 - **We don't know everything that was used before.** The developers of existing
   algorithms probably also used CUTEst problems that are now in our test group.
 
-## New plots and reports
-
-The examples in this section come from a prototype. Six optimizers ran on the 54
-Moré-Wild problems, each with a budget of `100 * (n + 1)` function evaluations or their
-equivalent. Numerical derivatives are priced with `cost_model="numerical"`, and a
-problem counts as solved with a tolerance of `1e-4`.
-
-### `solution_cost_plot`
-
-A colored grid with one row per optimizer and one column per problem. The color shows
-the cost of solving the problem. Problems are sorted from easy to difficult. Unsolved
-problems have a separate color. The plot shows which problems are difficult for which
-optimizer. This is hidden in profiles.
-
-```{figure} ../_static/images/ep04_solution_cost_plot.svg
----
-alt: Grid of costs with one row per optimizer and one column per problem
-width: 100%
----
-Example of `solution_cost_plot`. Problems are sorted from easy (left) to difficult
-(right).
-```
-
-In the example, `scipy_neldermead` solves 28 of the 29 problems with fewer than eight
-parameters, but only 12 of the 25 larger ones. `pounders` fails on four problems that
-`nag_dfols` solves with at most 105 evaluations. A profile only shows that both leave
-some problems unsolved.
-
-### `accuracy_plot`
-
-Profiles fix the accuracy and show the cost. This plot fixes the cost with `max_cost`
-and shows the accuracy. The x-axis is the number of correct digits, i.e. the negative
-logarithm (base 10) of the share of the improvement that is still missing. The y-axis is
-the share of problems for which this accuracy was achieved. No tolerance has to be
-chosen, and unsolved problems still contain information. Beiranvand, Hare and Lucet
-(2017) recommend this type of plot. The axis ends at the
-[`target_precision`](#ep04-budgets) of the runs, because they don't continue after it.
-
-```{figure} ../_static/images/ep04_accuracy_plot.svg
----
-alt: Share of problems by number of correct digits, one line per optimizer
-width: 85%
----
-Example of `accuracy_plot` after `100 * (n + 1)` function evaluations or their
-equivalent.
-```
-
-In the example, all optimizers get two digits right for at least 94 percent of the
-problems. For six digits, the share is still 93 percent for `scipy_ls_trf` and
-`nag_dfols`, but only 57 percent for `scipy_neldermead`. At four digits, each line shows
-the share of problems that are solved with a tolerance of `1e-4`.
-
-It replaces `deviation_plot`, which is not part of the public interface.
-`deviation_plot` averages over problems, so a few difficult ones dominate.
-
-### `benchmark_summary`
-
-A table with one row per optimizer: the share of solved problems for several tolerances,
-the share of problems on which it was the best optimizer, the share of runs that used up
-their evaluations and the number of errors.
-
-| **Optimizer**      | **Solved at `1e-1`** | **`1e-3`** | **`1e-5`** | **`1e-7`** | **Best** | **Used up evaluations** | **Errors** |
-| ------------------ | -------------------- | ---------- | ---------- | ---------- | -------- | ----------------------- | ---------- |
-| `scipy_lbfgsb`     | 96%                  | 93%        | 91%        | 80%        | 0%       | 17%                     | 2          |
-| `scipy_neldermead` | 98%                  | 85%        | 65%        | 54%        | 0%       | 91%                     | 0          |
-| `nlopt_bobyqa`     | 98%                  | 94%        | 89%        | 74%        | 9%       | 37%                     | 0          |
-| `scipy_ls_trf`     | 100%                 | 94%        | 94%        | 89%        | 30%      | 6%                      | 0          |
-| `nag_dfols`        | 98%                  | 96%        | 93%        | 91%        | 44%      | 6%                      | 0          |
-| `pounders`         | 96%                  | 93%        | 85%        | 83%        | 24%      | 13%                     | 1          |
-
-This is the summary of the example runs. "Best" refers to a tolerance of `1e-4`. It adds
-up to more than 100 percent, because several optimizers can have the same cost. The
-table also shows what the plots hide: `scipy_neldermead` used up its evaluations in 91
-percent of the runs, so its results depend on the budget, and three runs raised an
-error.
-
-### `comparison_plot`
-
-Compares exactly two optimizers. There is one bar per problem that shows the logarithm
-of the ratio of their costs, sorted by size. This is useful to judge a change to one
-algorithm. [Shi et al. (2023)](https://arxiv.org/abs/2102.09762) use such plots for a
-detailed comparison of derivative-free optimizers with optimizers that use numerical
-derivatives.
-
-```{figure} ../_static/images/ep04_comparison_plot.svg
----
-alt: Cost of pounders relative to nag_dfols, one bar per problem
-width: 85%
----
-Example of `comparison_plot` for `pounders` and `nag_dfols`.
-```
-
-In the example, `pounders` is cheaper on 16 of the 48 problems that both optimizers
-solve, but never by more than a factor of 2.3. On four problems, it needs more than four
-times as many evaluations, and four problems are only solved by `nag_dfols`.
-
-(ep04-scalar-metrics)=
-
-## Scalar metrics
-
-A scalar metric condenses all results of an optimizer into one number. This loses
-information but makes it possible to rank optimizers. Currently, there is no such
-number: `rank_report` ranks optimizers separately for each problem.
-
-There are three families of scalar metrics in the literature. We propose one function
-for each of them:
-
-|                       | **`profile_score`**                                       | **`cost_score`**                                      | **`convergence_score`**                          |
-| --------------------- | --------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------ |
-| **What it measures**  | how close an optimizer is to the best one on each problem | average cost of solving a problem                     | average accuracy during the entire run           |
-| **Family**            | area under a profile                                      | average run time with a penalty                       | area over the convergence curve                  |
-| **Unit**              | 0 to 1, higher is better                                  | same as the cost model, lower is better               | 0 to 1, higher is better                         |
-| **Unsolved problems** | no points                                                 | count as twice `max_cost`                             | count with the accuracy that was reached         |
-| **Main advantage**    | belongs to a well-known plot                              | easy to interpret: half the score means half the cost | needs neither a penalty nor a list of tolerances |
-| **Main disadvantage** | changes if optimizers are added or removed                | the penalty is arbitrary                              | hard to interpret                                |
-
-### Common rules
-
-All three functions have the results as only positional argument, for example
-`om.benchmarking.cost_score(results)`, and return one number per optimizer.
-
-- **`cost_model`** works as in all plots.
-- **`max_cost`** is the cost after which a problem counts as unsolved. Everything after
-  it is ignored. The default is the [budget](#ep04-budgets) of each run, multiplied by
-  the price of a function evaluation. It can also be a number or a function of the
-  number of parameters. There is a warning if an unsolved run ended before `max_cost`.
-  This can happen if the cost model has lower prices than the one that was used in
-  `run_benchmark`.
-- **`y_precision`** is `(1e-1, 1e-3, 1e-5, 1e-7)` by default. `profile_score` and
-  `cost_score` average over these tolerances, because the best optimizer can depend on
-  the tolerance. `convergence_score` only needs the strictest one.
-- **All families and tolerances have the same weight.** Scores are first averaged over
-  the problems of a [family](#ep04-overfitting), then over families. Otherwise, a
-  function with many start points or sizes would count more than others, and an
-  algorithm could be tuned to a score that
-  [`improvement_report`](#ep04-improvement-report) weights differently. With
-  `return_data=True`, the functions return the values for each problem, so users can
-  choose other weights.
-- **Optimizers must have results for the same problems.** Otherwise, there is an error.
-  An optimization that raised an error is judged by the evaluations before the error.
-
-In the following code, `costs` has one column per optimizer and one row for each
-combination of problem and tolerance. Costs are infinite if a problem was not solved
-within `max_cost`. To keep the code short, it gives all rows the same weight.
-
-### `profile_score`
-
-An optimizer gets one point for a problem if it has the lowest cost of all optimizers.
-It gets no points if it needs `max_ratio` times the lowest cost or does not solve the
-problem. In between, points decrease with the logarithm of the cost: with the default
-`max_ratio=20`, an optimizer that needs twice the lowest cost gets 0.77 points.
-
-```python
-def profile_score(costs, max_ratio=20):
-    ratios = costs.div(costs.min(axis=1), axis=0)
-    points = 1 - np.log(ratios) / np.log(max_ratio)
-    return points.clip(0, 1).fillna(0).mean()
-```
-
-This is exactly the area under the performance profile with a logarithmic x-axis that
-ends at `max_ratio`, divided by the length of the axis. The area does not have to be
-calculated numerically. With the weights of the families, it is the area under a profile
-in which each family counts as one problem.
-
-- **Sources:** Porcelli and Toint ([2017](https://arxiv.org/abs/1711.09407)) tune an
-  algorithm by maximizing such an area.
-  [OptiProfiler](https://opthuang.github.io/documents/optiprofiler.pdf) and the AlgoPerf
-  benchmark for neural networks ([Dahl et al., 2023](https://arxiv.org/abs/2306.07179))
-  use it to score optimizers.
-- **Default:** Porcelli and Toint also use profiles that end at 20. In our test below,
-  94 percent of all solved cases needed less than 20 times the lowest cost.
-
-### `cost_score`
-
-This is the geometric mean of the costs. Unsolved problems count as `penalty_factor`
-times `max_cost`. The default is two.
-
-```python
-def cost_score(costs, max_cost, penalty_factor=2):
-    unsolved = penalty_factor * max_cost
-    costs = costs.where(np.isfinite(costs), unsolved, axis=0)
-    return np.exp(np.log(costs).mean())
-```
-
-- **Sources:** Hutter et al. ([2009](https://arxiv.org/abs/1401.3492)) introduce the
-  penalized average run time with a factor of ten. The SAT competition 2021 used two.
-  Graham, Leyton-Brown and Roughgarden ([2023](https://arxiv.org/abs/2205.13028))
-  criticize that the factor is arbitrary.
-- **Difference to the sources:** They use the arithmetic mean. It is dominated by the
-  most expensive problems, and the penalty has a large influence.
-  [COCO](https://arxiv.org/abs/1605.03560) also requires logarithms before costs of
-  different functions are averaged.
-
-### `convergence_score`
-
-The accuracy after each evaluation is the number of correct digits, as in
-`accuracy_plot`, divided by the number of digits that `y_precision` requires. The score
-is the average accuracy between the first evaluation and `max_cost`. If an optimizer
-stops earlier, it keeps its last accuracy.
-
-```python
-def convergence_score(cost, missing, max_cost, y_precision=1e-7, fun=1.0):
-    accuracy = np.log(missing.clip(y_precision, 1)) / np.log(y_precision)
-    limits = np.log(np.append(cost, max_cost).clip(fun, max_cost))
-    return np.sum(accuracy * np.diff(limits)) / np.log(max_cost / fun)
-```
-
-This is the calculation for one run. `cost` and `missing` have one entry per evaluation,
-`missing` is the smallest share of the possible improvement that was still missing so
-far, and `fun` is the price of a function evaluation. The scores of all runs are
-averaged.
-
-- **Sources:** López-Ibáñez and Stützle
-  ([2014](https://doi.org/10.1016/j.ejor.2013.10.043)) use such an area to tune
-  algorithms. In [LLaMEA](https://arxiv.org/abs/2405.20132), it is the feedback for
-  language models that write optimizers. López-Ibáñez et al.
-  ([2024](https://arxiv.org/abs/2404.02031)) show how it is related to the runtime
-  profiles in COCO.
-- **Difference to LLaMEA:** LLaMEA uses a linear axis for the cost. With a budget of
-  1,100 evaluations, it would hardly matter whether a problem is solved after 20 or 40
-  evaluations. We use a logarithmic axis, so that a factor of two always has the same
-  weight.
-
-### How much do the defaults matter?
-
-We tested the three functions with 12 optimizers on the 54 Moré-Wild problems, using the
-prices of `"autodiff"`, a `max_cost` of `100 * (n + 1)` evaluations and the same weight
-for all problems. `profile_score` and `cost_score` lead to the same order. In
-`convergence_score`, only BFGS and NEWUOA switch places, with scores of 0.366 and 0.369.
-
-This is not a coincidence. With a logarithmic axis, `convergence_score` is a rescaled
-`cost_score` that averages over all tolerances and has a penalty factor of one. The
-table shows by how many places an optimizer moves at most if one default is changed:
-
-| **Change**                                                        | **`profile_score`** | **`cost_score`** | **`convergence_score`** |
-| ----------------------------------------------------------------- | ------------------- | ---------------- | ----------------------- |
-| `max_cost` for 20 to 200 instead of 100 times `n + 1` evaluations | 1                   | 1                | 2                       |
-| only one of the four tolerances                                   | 2                   | 2                |                         |
-| `y_precision` between `1e-4` and `1e-10`                          |                     |                  | 2                       |
-| `max_ratio` between 10 and 100                                    | 1                   |                  |                         |
-| `max_ratio=2`                                                     | 5                   |                  |                         |
-| `penalty_factor` between 1 and 10                                 |                     | 1                |                         |
-| arithmetic instead of geometric mean                              |                     | 4                |                         |
-
-The defaults are therefore not critical when different optimizers are compared, as long
-as costs are compared on a logarithmic scale and there are several tolerances. We did
-not test how well the scores detect small changes to one algorithm.
-
-### Existing implementations
-
-The licenses of the following projects would allow us to copy code. We don't recommend
-it, because each score only needs a few lines once `get_solution_costs` and
-`get_benchmark_data` exist. We read the code but did not run it.
-
-- **[OptiProfiler](https://github.com/optiprofiler/optiprofiler)** (BSD, 3 clauses)
-  calculates areas exactly and has tests for this. We adopt the idea to average over
-  tolerances. We don't adopt two defaults: the profile ends shortly after the last jump
-  of any optimizer, and scores are divided by the best score. Both make scores depend
-  even more on the other optimizers.
-- **[IOHinspector](https://github.com/IOHprofiler/IOHinspector)** (BSD, 3 clauses) has
-  the best implementation of the area over the convergence curve that we found. It is
-  exact, supports linear and logarithmic axes and has a clear rule for runs that stop
-  early, which we adopt. Its code is written for polars and its own data format. We
-  suggest using it to calculate reference values for our tests.
-- **[AlgoPerf](https://github.com/mlcommons/algorithmic-efficiency)** (Apache 2.0)
-  approximates the area with 100 points and is tied to its own set of problems.
-
 ## Running benchmarks
 
 A complete example with the proposed interface:
@@ -1788,8 +1527,11 @@ off.
   function and its gradient 1,000 times gets more than one that only evaluates the
   function 1,000 times.
 - **1,000 is too little for many problems.** In the test below, a budget of 1,000 cut
-  off 130 of 462 solved cases.
-- **Solved problems keep running.** On the Moré-Wild problems, 35 percent of all costs
+  off 107 of 464 solved cases. For most Cartis-Roberts problems, it is only enough for
+  about ten numerical gradients.
+- **The budget is only enforced by the algorithms**, and
+  [many of them don't respect it](#ep04-algorithm-fixes).
+- **Solved problems keep running.** On the Moré-Wild problems, 36 percent of all costs
   arose after nine digits were correct.
 
 **Proposal**
@@ -1843,38 +1585,38 @@ a temperature. This limit is the largest number of evaluations the budget allows
 
 **Why this rule?** Six optimizers ran on the 54 Moré-Wild problems and five of them on
 53 Cartis-Roberts problems, with 2 to 120 parameters and a limit of `1000 * (n + 1)`.
-462 combinations of problem and optimizer were solved with a tolerance of `1e-7`. The
+464 combinations of problem and optimizer were solved with a tolerance of `1e-7`. The
 table shows what each rule would have cost and how many of these cases it cuts off:
 
 | **Budget**               | **Cost** | **Cases cut off** | **Of these, within 20 times the lowest cost** | **Budget for 100 parameters** |
 | ------------------------ | -------- | ----------------- | --------------------------------------------- | ----------------------------- |
 | `1000 * (n + 1)`         | 86%      | 0                 | 0                                             | 101,000                       |
-| `500 * n`                | 50%      | 20                | 3                                             | 50,000                        |
-| `3000 * sqrt(n + 1)`     | 37%      | 17                | 4                                             | 30,150                        |
-| **`2000 * sqrt(n + 1)`** | 27%      | 23                | 4                                             | 20,100                        |
-| 10,000 for all problems  | 18%      | 27                | 8                                             | 10,000                        |
-| `1000 * sqrt(n + 1)`     | 16%      | 42                | 12                                            | 10,050                        |
-| `100 * (n + 1)`          | 15%      | 70                | 27                                            | 10,100                        |
-| 1,000 for all problems   | 3%       | 130               | 79                                            | 1,000                         |
+| `500 * n`                | 50%      | 16                | 2                                             | 50,000                        |
+| `3000 * sqrt(n + 1)`     | 38%      | 14                | 4                                             | 30,150                        |
+| **`2000 * sqrt(n + 1)`** | 28%      | 20                | 4                                             | 20,100                        |
+| 10,000 for all problems  | 18%      | 22                | 8                                             | 10,000                        |
+| `1000 * sqrt(n + 1)`     | 16%      | 34                | 9                                             | 10,050                        |
+| `100 * (n + 1)`          | 14%      | 63                | 26                                            | 10,100                        |
+| 1,000 for all problems   | 4%       | 107               | 48                                            | 1,000                         |
 
 Costs are relative to `1000 * (n + 1)` without the target. All rows include that runs
 end at nine digits.
 
 - **The number of parameters says little about the cost.** The cheapest solution of a
-  problem cost between 1 and 706 times `n + 1`. Small problems often need far more than
-  `100 * (n + 1)`, and large ones rarely need `1000 * (n + 1)`. At the same total cost,
-  a budget that grows with `n + 1` cut off 66 cases, one that grows with its square root
-  42 and a fixed number 31.
+  problem cost between 0.2 and 706 times `n + 1`. Small problems often need far more
+  than `100 * (n + 1)`, and large ones rarely need `1000 * (n + 1)`. At the same total
+  cost, a budget that grows with `n + 1` cut off 58 cases, one that grows with its
+  square root 34 and a fixed number 23.
 - **What matters are cases within 20 times the lowest cost.** Profiles usually end
   there, and [`profile_score`](#ep04-scalar-metrics) gives no points beyond.
   `2000 * sqrt(n + 1)` cuts off four of them. With 3,000 instead of 2,000, it is still
-  four. With 1,000, it is twelve.
-- **The target saves little if many runs fail.** It saves 35 percent on the Moré-Wild
+  four. With 1,000, it is nine.
+- **The target saves little if many runs fail.** It saves 36 percent on the Moré-Wild
   problems, but only 14 percent in total, because unsolved runs cause most of the cost.
 
 **Costs and limits**
 
-- **Some solved cases are cut off**, 23 of 462 in our test. No affordable rule avoids
+- **Some solved cases are cut off**, 20 of 464 in our test. No affordable rule avoids
   this: for two Cartis-Roberts problems, even the best optimizer had a cost of more than
   40,000. Profiles mark where budgets ended, and `benchmark_summary` shows how many runs
   used up their budget.
@@ -1921,7 +1663,9 @@ know what it could have achieved. Moré and Wild (2009) and
 recommend it.
 
 **Current situation:** Only the options `convergence_ftol_rel`, `convergence_xtol_rel`
-and `convergence_gtol_rel` are changed. All others stay active.
+and `convergence_gtol_rel` are changed. All others stay active. For example, L-BFGS-B
+still stopped because of its absolute gradient tolerance in 47 of the 54 Moré-Wild
+problems.
 
 **Proposal:** The options are found by their names, as defined in
 [EP-03](#eepalignment). There is no list or method per algorithm.
@@ -2088,6 +1832,9 @@ All plots need the dictionary of problems as additional argument.
   optimagic.
 - Users have to save the problems together with the results and pass the correct ones.
 - Two results can silently overwrite each other when dictionaries are merged.
+- There is no function for saving results. Projects such as
+  [tranquilo-dev](https://github.com/OpenSourceEconomics/tranquilo-dev) had to write
+  their own code for storing and merging them.
 
 ### Proposal
 
@@ -2235,19 +1982,28 @@ with `store_params=True`.
 - The stable format has its own version number. It has no new dependencies. The field
   `algorithm_output` and other objects that only one algorithm knows are not saved.
 
-## Judging results
+(ep04-solved)=
 
-All plots and reports get their data from the same two internal functions:
+## What counts as solved
+
+A problem counts as solved at the first evaluation with
+
+```
+fun(x) <= fun(solution) + tolerance * (fun(start) - fun(solution))
+```
+
+This section defines the parts of this rule: which value is used as the solution, which
+tolerances apply, when parameters are compared instead of function values, and what
+changes for problems with constraints.
+
+All plots, reports and [scalar metrics](#ep04-scalar-metrics) follow the same rules.
+They get their data from two internal functions:
 
 1. `get_benchmark_data` returns a table with one row per evaluation. It contains the
    problem, optimizer, repetition, cost and the share of the possible improvement that
    is still missing.
 1. `get_solution_costs` returns the cost of solving each problem for one or several
    tolerances. It is infinite if a problem was not solved.
-
-Every plot gets the argument `return_data=False`. If it is `True`, the function returns
-the table behind the plot. In tranquilo-dev, this data had to be extracted from the
-figure.
 
 ### What counts as the best value
 
@@ -2329,12 +2085,74 @@ The limits depend on the violation at the start point, `v0`. They are
 - An undefined function value (`NaN`) counts as no improvement. Today, it erases the
   rest of the curve.
 - `profile_plot` works if no problem was solved. Today, there is an `IndexError`.
+- Wall time is measured from the start of each optimization. Today, it is the time on
+  the clock of the computer, so with one core, the optimizer that runs first always
+  wins. This matters as long as `runtime_measure="walltime"`
+  [still works](#ep04-compatibility).
 
-## Existing plots
+(ep04-plots)=
+
+## Plots and reports
+
+### Current situation
+
+There are two plots and three reports for benchmark results:
+
+| **Function**         | **Content**                                                    |
+| -------------------- | -------------------------------------------------------------- |
+| `profile_plot`       | share of solved problems for each cost, one line per optimizer |
+| `convergence_plot`   | progress of each optimizer, one panel per problem              |
+| `convergence_report` | whether each optimizer solved each problem                     |
+| `rank_report`        | rank of each optimizer on each problem                         |
+| `traceback_report`   | error messages of the optimizations that failed                |
+
+**Problems**
+
+- **Three questions cannot be answered.** Which problems are difficult for which
+  optimizer? How accurate is the solution after a fixed budget? Did a change to one
+  algorithm make it better?
+- **The limits of a comparison are not visible.** In a profile, an unsolved problem
+  looks the same whether the optimizer gave up or ran out of evaluations.
+- **Each plot uses one tolerance**, although the ranking of optimizers can depend on it.
+- **The data behind a plot is not available.** In
+  [tranquilo-dev](https://github.com/OpenSourceEconomics/tranquilo-dev), it had to be
+  extracted from the figures to redraw our plots.
+- **Colors are assigned in the order of the lines.** The same optimizer can have
+  different colors in two plots, for example if one of them shows a subset.
+
+### Goals
+
+1. **Each common question has a plot or report**, see the table below.
+1. **The limits of a comparison are visible** in the plot or report itself.
+1. **All plots and reports work in the same way.** They use the same results, cost
+   models, colors and rules for [what counts as solved](#ep04-solved), and they return
+   their data as a table.
+
+| **Question**                                                         | **Plot or report**   | **Status** |
+| -------------------------------------------------------------------- | -------------------- | ---------- |
+| How many problems does an optimizer solve at which cost?             | `profile_plot`       | extended   |
+| How does each optimizer progress on a single problem?                | `convergence_plot`   | extended   |
+| Which problems are difficult for which optimizer?                    | `solution_cost_plot` | new        |
+| How accurate is the solution after a fixed budget?                   | `accuracy_plot`      | new        |
+| Did a change to one algorithm make it better?                        | `comparison_plot`    | new        |
+| How do all optimizers compare, and how much can I trust the results? | `benchmark_summary`  | new        |
+
+### Proposal: Changes to existing plots and reports
+
+#### All plots and reports
+
+- The results are the only positional argument, see [benchmark results](#ep04-results).
+- `cost_model` replaces `runtime_measure`, see [cost models](#ep04-cost-models).
+- An optimizer has the same color in all plots of the same results.
+- `palette` also accepts a dictionary that maps optimizers to colors.
+- `profile_plot` gets the arguments `algorithm_subset` and `problem_subset`, which
+  `convergence_plot` already has.
+- Every plot gets the argument `return_data=False`. If it is `True`, the function
+  returns the table behind the plot.
 
 (ep04-profile-plot)=
 
-### `profile_plot`
+#### `profile_plot`
 
 ```python
 om.profile_plot(
@@ -2346,8 +2164,8 @@ om.profile_plot(
 ```
 
 - **Several tolerances** lead to one panel each. The ranking of optimizers can depend on
-  the tolerance: with a budget of 1,000 evaluations, Nelder-Mead solved almost all
-  problems at `1e-1` but only 54 percent at `1e-7`.
+  the tolerance: at a cost of 1,000, Nelder-Mead had solved almost all problems at
+  `1e-1` but only 54 percent at `1e-7`.
 - **Exhausted budgets are marked.** A line is solid as long as all problems were either
   solved or given up by the optimizer. It is dashed as soon as one unsolved problem had
   used up its budget. From there on, the true share could be higher. This is necessary
@@ -2366,14 +2184,14 @@ om.profile_plot(
 
 (ep04-data-profiles)=
 
-### No data profiles
+#### No data profiles
 
 Today, we cannot draw the data profiles of Moré and Wild (2009), and we don't add them.
 
 - **A profile that is not normalized answers the same question:** How many problems are
   solved with a given budget?
 - **Dividing by `n + 1` does not make problems comparable.** In our
-  [test of budgets](#ep04-budgets), the cheapest solution of a problem cost between 1
+  [test of budgets](#ep04-budgets), the cheapest solution of a problem cost between 0.2
   and 706 times `n + 1`.
 - **The costs of derivatives are covered by cost models**, which data profiles ignore.
 - **Users can build one.** With `return_data=True`, `profile_plot` returns the cost of
@@ -2390,7 +2208,7 @@ with the values `"absolute"`, `"performance"` and `"data"` would work with every
 model. But users would have to understand three types of profiles, and two of them
 answer nearly the same question.
 
-### `convergence_plot`
+#### `convergence_plot`
 
 - The y-axis stays linear, with `y_scale="log"` as option. On a linear axis, lines
   cannot be distinguished as soon as 99 percent of the improvement is achieved.
@@ -2398,17 +2216,285 @@ answer nearly the same question.
   problem, used up its evaluations or raised an error.
 - If there are several repetitions, there is one thin line per repetition.
 
-### Reports
+#### Existing reports
 
-`convergence_report`, `rank_report` and `traceback_report` use the new functions for
-judging results. Otherwise, they stay as they are.
+`convergence_report`, `rank_report` and `traceback_report` use the new rules for
+[what counts as solved](#ep04-solved). Otherwise, they stay as they are.
 
-### All plots
+### Proposal: New plots and reports
 
-- An optimizer has the same color in all plots of the same results.
-- `palette` also accepts a dictionary that maps optimizers to colors.
-- `profile_plot` gets the arguments `algorithm_subset` and `problem_subset`, which
-  `convergence_plot` already has.
+The examples in this section come from a prototype. Six optimizers ran on the 54
+Moré-Wild problems with the [default settings](#ep04-budgets) of `run_benchmark`: a
+budget of `2000 * sqrt(n + 1)` that is counted with `cost_model="autodiff"`, and runs
+that end when nine digits are correct. The functions have no closed form derivatives
+yet. Derivatives were therefore calculated with forward differences and priced like
+automatic differentiation. A problem counts as solved with a tolerance of `1e-4`.
+
+#### `solution_cost_plot`
+
+A colored grid with one row per optimizer and one column per problem. The color shows
+the cost of solving the problem. Problems are sorted from easy to difficult. Unsolved
+problems have a separate color. The plot shows which problems are difficult for which
+optimizer. This is hidden in profiles.
+
+```{figure} ../_static/images/ep04_solution_cost_plot.svg
+---
+alt: Grid of costs with one row per optimizer and one column per problem
+width: 100%
+---
+Example of `solution_cost_plot`. Problems are sorted from easy (left) to difficult
+(right).
+```
+
+In the example, `scipy_neldermead` solves all problems but two, but needs more than
+1,000 evaluations for 13 of them. `nag_dfols` never needs more than 175. `pounders` is
+similar on most problems, but needs more than 600 evaluations for four problems that
+`nag_dfols` solves with at most 38. One problem is solved by no optimizer. A profile
+does not show which problems these are.
+
+#### `accuracy_plot`
+
+Profiles fix the accuracy and show the cost. This plot fixes the cost with `max_cost`
+and shows the accuracy. The x-axis is the number of correct digits, i.e. the negative
+logarithm (base 10) of the share of the improvement that is still missing. The y-axis is
+the share of problems for which this accuracy was achieved. No tolerance has to be
+chosen, and unsolved problems still contain information. Beiranvand, Hare and Lucet
+(2017) recommend this type of plot. The axis ends at the
+[`target_precision`](#ep04-budgets) of the runs, because they don't continue after it.
+
+```{figure} ../_static/images/ep04_accuracy_plot.svg
+---
+alt: Share of problems by number of correct digits, one line per optimizer
+width: 85%
+---
+Example of `accuracy_plot` at the default budget.
+```
+
+In the example, all optimizers get six digits right for at least 93 percent of the
+problems. For nine digits, the share is still 93 percent for `scipy_ls_trf` and 91
+percent for `nag_dfols`, but only 81 percent for `pounders`. At four digits, each line
+shows the share of problems that are solved with a tolerance of `1e-4`.
+
+It replaces `deviation_plot`, which is not part of the public interface.
+`deviation_plot` averages over problems, so a few difficult ones dominate.
+
+#### `benchmark_summary`
+
+A table with one row per optimizer: the share of solved problems for several tolerances,
+the share of problems on which it was the best optimizer, the share of runs that used up
+their budget and the number of errors.
+
+| **Optimizer**      | **Solved at `1e-1`** | **`1e-3`** | **`1e-5`** | **`1e-7`** | **Best** | **Used up budget** | **Errors** |
+| ------------------ | -------------------- | ---------- | ---------- | ---------- | -------- | ------------------ | ---------- |
+| `scipy_lbfgsb`     | 100%                 | 93%        | 93%        | 91%        | 9%       | 2%                 | 3          |
+| `scipy_neldermead` | 100%                 | 96%        | 94%        | 87%        | 0%       | 11%                | 0          |
+| `nlopt_bobyqa`     | 98%                  | 98%        | 98%        | 93%        | 11%      | 9%                 | 0          |
+| `scipy_ls_trf`     | 100%                 | 94%        | 94%        | 93%        | 4%       | 0%                 | 0          |
+| `nag_dfols`        | 98%                  | 96%        | 93%        | 91%        | 57%      | 2%                 | 0          |
+| `pounders`         | 100%                 | 98%        | 96%        | 91%        | 20%      | 2%                 | 0          |
+
+This is the summary of the example runs. "Best" refers to a tolerance of `1e-4`. It adds
+up to more than 100 percent, because several optimizers can have the same cost. The
+table also shows what the plots hide: `scipy_neldermead` used up its budget in 11
+percent of the runs, so these results depend on the budget, and three runs of
+`scipy_lbfgsb` raised an error.
+
+#### `comparison_plot`
+
+Compares exactly two optimizers. There is one bar per problem that shows the logarithm
+of the ratio of their costs, sorted by size. This is useful to judge a change to one
+algorithm. [Shi et al. (2023)](https://arxiv.org/abs/2102.09762) use such plots for a
+detailed comparison of derivative-free optimizers with optimizers that use numerical
+derivatives.
+
+```{figure} ../_static/images/ep04_comparison_plot.svg
+---
+alt: Cost of pounders relative to nag_dfols, one bar per problem
+width: 85%
+---
+Example of `comparison_plot` for `pounders` and `nag_dfols`.
+```
+
+In the example, `pounders` is cheaper on 17 of the 51 problems that both optimizers
+solve, but never by more than a factor of 2.3. On six problems, it needs more than four
+times as many evaluations. Each optimizer solves one problem that the other does not.
+
+(ep04-scalar-metrics)=
+
+## Scalar metrics
+
+A scalar metric condenses all results of an optimizer into one number. This loses
+information but makes it possible to rank optimizers. Currently, there is no such
+number: `rank_report` ranks optimizers separately for each problem.
+
+There are three families of scalar metrics in the literature. We propose one function
+for each of them:
+
+|                       | **`profile_score`**                                       | **`cost_score`**                                      | **`convergence_score`**                          |
+| --------------------- | --------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------ |
+| **What it measures**  | how close an optimizer is to the best one on each problem | average cost of solving a problem                     | average accuracy during the entire run           |
+| **Family**            | area under a profile                                      | average run time with a penalty                       | area over the convergence curve                  |
+| **Unit**              | 0 to 1, higher is better                                  | same as the cost model, lower is better               | 0 to 1, higher is better                         |
+| **Unsolved problems** | no points                                                 | count as twice `max_cost`                             | count with the accuracy that was reached         |
+| **Main advantage**    | belongs to a well-known plot                              | easy to interpret: half the score means half the cost | needs neither a penalty nor a list of tolerances |
+| **Main disadvantage** | changes if optimizers are added or removed                | the penalty is arbitrary                              | hard to interpret                                |
+
+### Common rules
+
+All three functions have the results as only positional argument, for example
+`om.benchmarking.cost_score(results)`, and return one number per optimizer.
+
+- **`cost_model`** works as in all plots.
+- **`max_cost`** is the cost after which a problem counts as unsolved. Everything after
+  it is ignored. The default is the [budget](#ep04-budgets) of each run, multiplied by
+  the price of a function evaluation. It can also be a number or a function of the
+  number of parameters. There is a warning if an unsolved run ended before `max_cost`.
+  This can happen if the cost model has lower prices than the one that was used in
+  `run_benchmark`.
+- **`y_precision`** is `(1e-1, 1e-3, 1e-5, 1e-7)` by default. `profile_score` and
+  `cost_score` average over these tolerances, because the best optimizer can depend on
+  the tolerance. `convergence_score` only needs the strictest one.
+- **All families and tolerances have the same weight.** Scores are first averaged over
+  the problems of a [family](#ep04-overfitting), then over families. Otherwise, a
+  function with many start points or sizes would count more than others, and an
+  algorithm could be tuned to a score that
+  [`improvement_report`](#ep04-improvement-report) weights differently. With
+  `return_data=True`, the functions return the values for each problem, so users can
+  choose other weights.
+- **Optimizers must have results for the same problems.** Otherwise, there is an error.
+  An optimization that raised an error is judged by the evaluations before the error.
+
+In the following code, `costs` has one column per optimizer and one row for each
+combination of problem and tolerance. Costs are infinite if a problem was not solved
+within `max_cost`. To keep the code short, it gives all rows the same weight.
+
+### `profile_score`
+
+An optimizer gets one point for a problem if it has the lowest cost of all optimizers.
+It gets no points if it needs `max_ratio` times the lowest cost or does not solve the
+problem. In between, points decrease with the logarithm of the cost: with the default
+`max_ratio=20`, an optimizer that needs twice the lowest cost gets 0.77 points.
+
+```python
+def profile_score(costs, max_ratio=20):
+    ratios = costs.div(costs.min(axis=1), axis=0)
+    points = 1 - np.log(ratios) / np.log(max_ratio)
+    return points.clip(0, 1).fillna(0).mean()
+```
+
+This is exactly the area under the performance profile with a logarithmic x-axis that
+ends at `max_ratio`, divided by the length of the axis. The area does not have to be
+calculated numerically. With the weights of the families, it is the area under a profile
+in which each family counts as one problem.
+
+- **Sources:** Porcelli and Toint ([2017](https://arxiv.org/abs/1711.09407)) tune an
+  algorithm by maximizing such an area.
+  [OptiProfiler](https://opthuang.github.io/documents/optiprofiler.pdf) and the AlgoPerf
+  benchmark for neural networks ([Dahl et al., 2023](https://arxiv.org/abs/2306.07179))
+  use it to score optimizers.
+- **Default:** Porcelli and Toint also use profiles that end at 20. In our test below,
+  92 percent of all solved cases needed less than 20 times the lowest cost.
+
+### `cost_score`
+
+This is the geometric mean of the costs. Unsolved problems count as `penalty_factor`
+times `max_cost`. The default is two.
+
+```python
+def cost_score(costs, max_cost, penalty_factor=2):
+    unsolved = penalty_factor * max_cost
+    costs = costs.where(np.isfinite(costs), unsolved, axis=0)
+    return np.exp(np.log(costs).mean())
+```
+
+- **Sources:** Hutter et al. ([2009](https://arxiv.org/abs/1401.3492)) introduce the
+  penalized average run time with a factor of ten. The SAT competition 2021 used two.
+  Graham, Leyton-Brown and Roughgarden ([2023](https://arxiv.org/abs/2205.13028))
+  criticize that the factor is arbitrary.
+- **Difference to the sources:** They use the arithmetic mean. It is dominated by the
+  most expensive problems, and the penalty has a large influence.
+  [COCO](https://arxiv.org/abs/1605.03560) also requires logarithms before costs of
+  different functions are averaged.
+
+### `convergence_score`
+
+The accuracy after each evaluation is the number of correct digits, as in
+`accuracy_plot`, divided by the number of digits that `y_precision` requires. The score
+is the average accuracy between the first evaluation and `max_cost`. If an optimizer
+stops earlier, it keeps its last accuracy.
+
+```python
+def convergence_score(cost, missing, max_cost, y_precision=1e-7, fun=1.0):
+    accuracy = np.log(missing.clip(y_precision, 1)) / np.log(y_precision)
+    limits = np.log(np.append(cost, max_cost).clip(fun, max_cost))
+    return np.sum(accuracy * np.diff(limits)) / np.log(max_cost / fun)
+```
+
+This is the calculation for one run. `cost` and `missing` have one entry per evaluation,
+`missing` is the smallest share of the possible improvement that was still missing so
+far, and `fun` is the price of a function evaluation. The scores of all runs are
+averaged.
+
+- **Sources:** López-Ibáñez and Stützle
+  ([2014](https://doi.org/10.1016/j.ejor.2013.10.043)) use such an area to tune
+  algorithms. In [LLaMEA](https://arxiv.org/abs/2405.20132), it is the feedback for
+  language models that write optimizers. López-Ibáñez et al.
+  ([2024](https://arxiv.org/abs/2404.02031)) show how it is related to the runtime
+  profiles in COCO.
+- **Difference to LLaMEA:** LLaMEA uses a linear axis for the cost. With a budget of
+  1,100 evaluations, it would hardly matter whether a problem is solved after 20 or 40
+  evaluations. We use a logarithmic axis, so that a factor of two always has the same
+  weight.
+
+### How much do the defaults matter?
+
+We tested the three functions with twelve optimizers on the 54 Moré-Wild problems, with
+the proposed defaults: the [default budget](#ep04-budgets), the prices of `"autodiff"`
+and the same weight for each of the 22 functions. The runs are the same as in the
+[examples of the new plots](#ep04-plots), with six more optimizers. One run was ended
+after 30 minutes, before it had used up its budget.
+
+The three scores put the same four optimizers first and the same one last. No optimizer
+differs by more than two places between two scores, and those that do have similar
+scores. For example, `cost_score` is 85.9 for BFGS and 86.7 for L-BFGS-B.
+
+This is not a coincidence. With a logarithmic axis, `convergence_score` is a rescaled
+`cost_score` that averages over all tolerances and has a penalty factor of one. The
+table shows by how many places an optimizer moves at most if one default is changed:
+
+| **Change**                                            | **`profile_score`** | **`cost_score`** | **`convergence_score`** |
+| ----------------------------------------------------- | ------------------- | ---------------- | ----------------------- |
+| `max_cost` between 10 and 100 percent of the budget   | 1                   | 2                | 1                       |
+| only one of the four tolerances                       | 4                   | 4                |                         |
+| `y_precision` between `1e-4` and `1e-9`               |                     |                  | 2                       |
+| `max_ratio` between 10 and 100                        | 1                   |                  |                         |
+| `max_ratio=2`                                         | 8                   |                  |                         |
+| `penalty_factor` between 1 and 10                     |                     | 1                |                         |
+| arithmetic instead of geometric mean                  |                     | 7                |                         |
+| same weight for all problems instead of all functions | 2                   | 2                | 2                       |
+
+Most defaults are therefore not critical when different optimizers are compared. What
+matters is that costs are compared on a logarithmic scale and that there are several
+tolerances. We did not test how well the scores detect small changes to one algorithm.
+
+### Existing implementations
+
+The licenses of the following projects would allow us to copy code. We don't recommend
+it, because each score only needs a few lines once `get_solution_costs` and
+`get_benchmark_data` exist. We read the code but did not run it.
+
+- **[OptiProfiler](https://github.com/optiprofiler/optiprofiler)** (BSD, 3 clauses)
+  calculates areas exactly and has tests for this. We adopt the idea to average over
+  tolerances. We don't adopt two defaults: the profile ends shortly after the last jump
+  of any optimizer, and scores are divided by the best score. Both make scores depend
+  even more on the other optimizers.
+- **[IOHinspector](https://github.com/IOHprofiler/IOHinspector)** (BSD, 3 clauses) has
+  the best implementation of the area over the convergence curve that we found. It is
+  exact, supports linear and logarithmic axes and has a clear rule for runs that stop
+  early, which we adopt. Its code is written for polars and its own data format. We
+  suggest using it to calculate reference values for our tests.
+- **[AlgoPerf](https://github.com/mlcommons/algorithmic-efficiency)** (Apache 2.0)
+  approximates the area with 100 points and is tied to its own set of problems.
 
 (ep04-documentation)=
 
@@ -2425,7 +2511,7 @@ plot and report, but it does not help to plan or interpret a benchmark:
   performance profiles with data profiles.
 - **Typical mistakes:** Its own example compares Nelder-Mead with a gradient-based
   optimizer by the number of evaluations. It does not mention that numerical derivatives
-  are [hardly counted](#ep04-current-problems).
+  are [hardly counted](#ep04-cost-models).
 - **Development of algorithms:** This is the first reason for benchmarks that the guide
   names, but it gives no advice on it. Overfitting is not mentioned.
 
@@ -2651,11 +2737,14 @@ class OptimizeResult:
 `minimize` and `maximize` still raise an error if an optimization fails. `run_benchmark`
 uses an internal variant that returns the unfinished result together with the error.
 
+(ep04-algorithm-fixes)=
+
 ### Fixes in algorithms
 
 `run_benchmark` relies on algorithms that can turn off their convergence criteria and
 collect a history. Several algorithms cannot do this, and others don't respect
-`stopping_maxfun` or `stopping_maxiter`. They are listed in
+`stopping_maxfun` or `stopping_maxiter`. With a limit of 300 evaluations, 23 of 77
+algorithms exceeded it by more than 10 percent. They are listed in
 [a separate document](ep-04-plan/algorithms-to-fix.md), together with what has to be
 changed.
 
@@ -2804,56 +2893,6 @@ milliseconds at the start, 0.5 seconds after 10,000 evaluations and 2.5 seconds 
 
 **Proposal:** Workers only receive what they need to evaluate the function.
 
-(ep04-current-problems)=
-
-## Problems of the current implementation
-
-The numbers in this section come from our own runs, mostly with the 54 Moré-Wild
-problems.
-
-**Some comparisons are wrong**
-
-- Numerical derivatives look almost free. A numerical gradient is one entry in the
-  history, no matter how many function evaluations it needed. For a problem with ten
-  parameters, L-BFGS-B called the function 89 times but the history had 8 entries. As
-  counted today, L-BFGS-B with numerical derivatives is faster than NEWUOA on 91 percent
-  of the problems. If all function calls are counted, it is faster on 44 percent.
-- Wall time is wrong. We store the time on the clock of the computer instead of the time
-  since the start of the optimization. With one core, the optimizer that runs first
-  always wins.
-- The limit on the number of evaluations is not respected. With a limit of 300
-  evaluations, 23 of 77 algorithms exceeded it by more than 10 percent. One used 24,040.
-- Convergence criteria are only partly turned off. L-BFGS-B still stopped because of its
-  absolute gradient tolerance in 47 of 54 problems.
-
-**Results cannot be reused**
-
-- Results can only be saved with pickle, and users have to store the problems and the
-  version of optimagic separately. Projects such as
-  [tranquilo-dev](https://github.com/OpenSourceEconomics/tranquilo-dev) had to write
-  their own code for storing and merging results and for redrawing our plots.
-- The default limit of 1,000 evaluations is too small for larger problems. For most
-  Cartis-Roberts problems, it is only enough for about ten numerical gradients. Results
-  can't be extended afterwards.
-
-**Many optimizers cannot be compared on suitable problems**
-
-- There are no problems for global optimizers, likelihood functions or constraints, and
-  hardly any with the difficulties of our users. This is described in the section on
-  [benchmark sets](#ep04-benchmark-sets).
-
-**Some questions cannot be answered**
-
-- Which problems are difficult for which optimizers?
-- How accurate is the solution after a fixed budget?
-- Did a change to one algorithm make it better?
-- Is it also better on problems that were not used while developing it?
-
-**Users get little advice**
-
-- The documentation shows how to call the functions but not how to do a good benchmark.
-  There is nothing on developing or tuning algorithms.
-
 (ep04-existing-projects)=
 
 ## Comparison with existing projects
@@ -2895,7 +2934,7 @@ function of a given duration.
 | Costs of derivatives                                | not found                           | not found                       | only as part of the run time    |
 | Best optimizer for a given duration of the function | not found                           | not found                       | only by running such a function |
 | Noise, rounding, failures                           | noise                               | yes, more than in this proposal | written by users                |
-| Performance and data profiles                       | runtime profiles, which are similar | yes, for several tolerances     | not found                       |
+| Performance profiles                                | runtime profiles, which are similar | yes, for several tolerances     | not found                       |
 | New plots without running again                     | yes                                 | yes                             | yes                             |
 | Merging results of several runs                     | several optimizers in one report    | not found                       | yes                             |
 | Training, validation and test functions             | not found                           | not found                       | only for data, not for problems |
@@ -3068,9 +3107,10 @@ this off.
 
 ## Implementation
 
-The work is divided into 38 pull requests. Each of them can be done by one person or
-agent, and can be reviewed and merged on its own. They are described in a
-[separate plan](ep-04-plan/plan.md), with one document per pull request.
+The work is divided into about 60 pull requests. Each of them can be done by one person
+or agent, and can be reviewed and merged on its own. They are described in a
+[separate plan](ep-04-plan/plan.md). It has 38 numbers with one document each, and some
+numbers consist of several pull requests.
 
 This proposal explains what we change and why. The plan is written for agents. It
 contains more examples, background information and tests.

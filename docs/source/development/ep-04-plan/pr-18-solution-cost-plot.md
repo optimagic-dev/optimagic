@@ -4,7 +4,7 @@
 
 ## Changes
 
-Add `solution_cost_plot` as described in the section "New plots and reports" of the
+Add `solution_cost_plot` as described in the section "Plots and reports" of the
 [EP](../ep-04-benchmarking.md).
 
 ## Files

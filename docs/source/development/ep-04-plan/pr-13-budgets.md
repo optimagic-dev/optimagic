@@ -36,9 +36,13 @@ millisecond per evaluation. `pounders` needed more than two minutes per problem 
   `1000 * (n + 1)`.
 - Costs use the prices of `"autodiff"`. Derivatives were forward differences that the
   test calculated itself and counted as one evaluation of a derivative.
-- Three runs raised an error and are not counted. One run of `nag_dfols` was ended after
-  15 minutes. This leaves 586 runs.
-- 490 runs solved their problem with a tolerance of `1e-4` and 462 with `1e-7`. 104 of
+- **Pass a derivative of the right type.** A scalar optimizer ignores a derivative that
+  is marked as least-squares and falls back to numerical derivatives with a warning. The
+  first version of this test made that mistake for `scipy_lbfgsb`, so each function call
+  of its numerical gradients was counted. The numbers here are from the corrected runs.
+- Four runs raised an error and are not counted. One run of `nag_dfols` was ended after
+  15 minutes. This leaves 585 runs.
+- 497 runs solved their problem with a tolerance of `1e-4` and 464 with `1e-7`. 104 of
   the 107 problems were solved by at least one optimizer with `1e-7`.
 
 The table shows what each rule would have cost in total and how many solved cases it
@@ -49,29 +53,29 @@ the budget.
 
 | **Budget**           | **Cost of all runs** | **With the target** | **Cut off, `1e-4`** | **Cut off, `1e-7`** | **Close** | **Problems lost** |
 | -------------------- | -------------------- | ------------------- | ------------------- | ------------------- | --------- | ----------------- |
-| `1000 * (n + 1)`     | 9,457,348            | 8,094,952           | 0                   | 0                   | 0         | 0                 |
-| `500 * n`            | 5,552,328            | 4,725,288           | 8                   | 20                  | 3         | 1                 |
-| `200 * (n + 1)`      | 2,743,681            | 2,366,610           | 28                  | 41                  | 12        | 2                 |
-| `100 * (n + 1)`      | 1,591,975            | 1,391,686           | 47                  | 70                  | 27        | 4                 |
-| `3000 * sqrt(n + 1)` | 4,150,575            | 3,522,907           | 13                  | 17                  | 4         | 2                 |
-| `2000 * sqrt(n + 1)` | 3,042,857            | 2,599,100           | 19                  | 23                  | 4         | 2                 |
-| `1000 * sqrt(n + 1)` | 1,795,988            | 1,542,620           | 29                  | 42                  | 12        | 3                 |
-| `500 * sqrt(n + 1)`  | 1,061,301            | 914,031             | 48                  | 70                  | 27        | 6                 |
-| 10,000               | 2,053,532            | 1,748,916           | 23                  | 27                  | 8         | 3                 |
-| 5,000                | 1,276,500            | 1,061,937           | 36                  | 50                  | 18        | 6                 |
-| 1,000                | 377,634              | 330,310             | 96                  | 130                 | 79        | 14                |
+| `1000 * (n + 1)`     | 8,557,927            | 7,400,540           | 0                   | 0                   | 0         | 0                 |
+| `500 * n`            | 4,980,725            | 4,308,729           | 6                   | 16                  | 2         | 1                 |
+| `200 * (n + 1)`      | 2,400,656            | 2,130,139           | 27                  | 34                  | 9         | 2                 |
+| `100 * (n + 1)`      | 1,373,892            | 1,234,199           | 46                  | 63                  | 26        | 3                 |
+| `3000 * sqrt(n + 1)` | 3,707,524            | 3,230,087           | 10                  | 14                  | 4         | 2                 |
+| `2000 * sqrt(n + 1)` | 2,696,689            | 2,359,547           | 17                  | 20                  | 4         | 2                 |
+| `1000 * sqrt(n + 1)` | 1,578,479            | 1,381,809           | 28                  | 34                  | 9         | 2                 |
+| `500 * sqrt(n + 1)`  | 929,858              | 814,707             | 51                  | 59                  | 19        | 5                 |
+| 10,000               | 1,832,301            | 1,580,344           | 22                  | 22                  | 8         | 2                 |
+| 5,000                | 1,145,781            | 958,510             | 39                  | 40                  | 11        | 5                 |
+| 1,000                | 349,977              | 303,077             | 86                  | 107                 | 48        | 10                |
 
-- **Where the default cuts off:** Of the 23 cases, 19 are Cartis-Roberts problems. Nine
-  belong to `nlopt_bobyqa`, five to `scipy_neldermead`, four to `scipy_lbfgsb`, three to
-  `nag_dfols` and two to `scipy_ls_trf`.
+- **Where the default cuts off:** Of the 20 cases, 16 are Cartis-Roberts problems. Nine
+  belong to `nlopt_bobyqa`, five to `scipy_neldermead`, three to `nag_dfols`, two to
+  `scipy_ls_trf` and one to `scipy_lbfgsb`.
 - **How the budget should grow with `n`:** We compared rules of the form
-  `c * (n + 1) ** p` with the same total cost as `1000 * sqrt(n + 1)`. With `p = 0`, 31
-  cases were cut off at `1e-7`, with `p = 0.5`, 42, and with `p = 1`, 66. The problems
+  `c * (n + 1) ** p` with the same total cost as `1000 * sqrt(n + 1)`. With `p = 0`, 23
+  cases were cut off at `1e-7`, with `p = 0.5`, 34, and with `p = 1`, 58. The problems
   have either at most 12 or at least 25 parameters, so this only shows that the budget
   should grow more slowly than `n`.
-- **The cheapest solution** of a problem with `1e-7` cost between 1 and 706 times
+- **The cheapest solution** of a problem with `1e-7` cost between 0.2 and 706 times
   `n + 1`, with a median of 4.
-- **The target** reduced the cost by 35 percent on `"more_wild"` and by 13 percent on
+- **The target** reduced the cost by 36 percent on `"more_wild"` and by 12 percent on
   `"cartis_roberts"`, where `scipy_neldermead` used up its budget for 51 of 53 problems.
 
 **Other facts**
