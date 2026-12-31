@@ -27,8 +27,16 @@ One new file in `benchmarking/`.
   plot.
 - **Repetitions in general:** Average over the repetitions of a problem first.
   Otherwise, problems have different weights if only some optimizers are repeated.
-- **`max_cost` depends on the price of an evaluation.** The default is
-  `100 * (n + 1) * cost_model.fun`. With `fun=0.01`, it is measured in seconds.
+- **`max_cost` depends on the price of an evaluation.** The default is the
+  [budget](pr-13-budgets.md) of each run times `cost_model.fun`. With `fun=0.01`, it is
+  measured in seconds.
+- **Weights:** Average over the tolerances of a problem first, then over the problems of
+  a family, then over families. The code in the EP shows the calculation with equal
+  weights for all rows. With `return_data=True`, the table also contains the family and
+  the weight of each row. Until families exist
+  ([number 27](pr-27-training-validation-test.md)), each function is its own family.
+- **`cost_score` is a geometric mean**, so the averages over problems and families are
+  averages of logarithms.
 - **`missing` never increases.** Points that violate constraints and undefined function
   values are no improvement.
 
@@ -46,9 +54,11 @@ In addition to the criteria above:
   is 125.99 and 73.68.
 - A run with costs of 1, 10 and 100 and missing shares of 1, `1e-7` and `1e-9` has a
   `convergence_score` of two thirds with `max_cost=1_000`.
-- With one tolerance, `profile_score` is equal to the area under the lines of
-  `profile_plot` with `line_shape="steps"`, `x_scale="log"` and
+- With one tolerance and one problem per family, `profile_score` is equal to the area
+  under the lines of `profile_plot` with `line_shape="steps"`, `x_scale="log"` and
   `normalize_runtime=True`, up to `max_ratio` and divided by the length of the axis.
+- A family with four problems has the same influence on each score as a family with one
+  problem.
 - `convergence_score` is approximately one minus the average of
   `log(cost) / log(max_cost)` over many tolerances between 1 and `y_precision`, if
   unsolved problems count as `max_cost`. With 700 tolerances, the difference was below

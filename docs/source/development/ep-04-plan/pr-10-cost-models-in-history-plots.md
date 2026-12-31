@@ -14,9 +14,18 @@ changed costs. The axis label comes from the cost model. `criterion_plot` also a
 
 ## Be careful
 
-- **Keep one point per batch if evaluations were done in parallel**, as `fun_data` does
-  today. Its value is the best one of the batch, and its cost is the largest one of the
-  batch from `History.get_costs`.
+- **One point per batch if evaluations were done in parallel**, as `fun_data` does for
+  benchmark plots. Its value is the best one of the batch, and its cost is the largest
+  one of the batch from `History.get_costs`. Today's `criterion_plot` does not do this:
+  it shows one point per entry of the history. With `"fun_evaluations"`, which ignores
+  batches, this stays the same.
+- **`"fun_evaluations"` is not exactly the old plot.** The old plot counts every entry
+  of the history, also if only a derivative was evaluated. With `"fun_evaluations"`,
+  such an entry costs nothing, so the plot gets shorter for optimizers that evaluate
+  derivatives separately. This is intended and listed as a
+  [breaking change](#ep04-compatibility).
+- **Multistart:** [Number 36](pr-36-multistart-in-benchmarks.md) defines the costs of a
+  combined history. Until then, `stack_multistart=True` keeps counting entries.
 - **`params_plot` only accepts one cost model.** It already has one line per parameter.
 
 ## Examples
@@ -35,9 +44,9 @@ om.criterion_plot(
 
 The warning is only shown if `cost_model` was not set and derivatives were used or a
 batch has more than one evaluation. With `"fun_evaluations"`, plots are the same as
-before. Plots from log files do not change.
-[#547](https://github.com/optimagic-dev/optimagic/issues/547) can be closed when
-[number 12](pr-12-judging-results-and-cost-models.md) is done as well.
+before for optimizers that never evaluate a derivative alone. Plots from log files do
+not change. [#547](https://github.com/optimagic-dev/optimagic/issues/547) can be closed
+when [number 12](pr-12-judging-results-and-cost-models.md) is done as well.
 
 ## Tests
 

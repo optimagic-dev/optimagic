@@ -27,8 +27,9 @@ close to upper bounds, and `nevergrad_randomsearch` gets the option `seed`.
 
 ## Be careful
 
-- Fix the limit in the algorithm or its wrapper. `run_benchmark` and `minimize` do not
-  stop an optimizer from outside, because this would hide the error.
+- Fix the limit in the algorithm or its wrapper. `run_benchmark` ends runs itself since
+  [number 13](pr-13-budgets.md), but users of `minimize` rely on the limits of the
+  algorithms.
 - One iteration can be many evaluations. The test has to count calls of the function and
   not read a number from the result of the library.
 

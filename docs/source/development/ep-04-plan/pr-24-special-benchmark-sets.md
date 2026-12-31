@@ -3,7 +3,8 @@
 **Needs:** [21](pr-21-information-in-benchmark-function.md),
 [27](pr-27-training-validation-test.md) and [30](pr-30-first-functions-in-rust.md). The
 sets with kinks also need `"least_squares_small"` and `"least_squares_large"` from
-[23](pr-23-general-benchmark-sets.md).
+[23](pr-23-general-benchmark-sets.md). `"undefined_regions"` also needs
+[38](pr-38-failed-evaluations.md), see [number 22](#ep04-plan-undefined-derivatives).
 
 ## Changes
 
@@ -141,6 +142,40 @@ see [difficulties from practice](#ep04-difficulties). The list for review states
 each problem what is special about its region and which optimizers solve it. The
 problems should be neither trivial nor hopeless: each one is solved by at least one of
 several types of optimizers but not by all.
+
+**All functions return `NaN` where they are undefined**, as the argument does, see
+[number 22](pr-22-arguments-that-add-difficulties.md). They never raise an error. The
+start parameters and the solution are always defined.
+
+**Candidates.** These are suggestions for the list, not a selection. Aim for about 20
+problems, with several from each group:
+
+- **The function needs a logarithm or a square root of something that depends on the
+  parameters.** Examples are the analytic center of a set of linear inequalities, which
+  minimizes `-sum(log(b - A @ x))`, a maximum entropy problem with `x * log(x)`, and a
+  normal likelihood in which the standard deviation is a linear function of the
+  parameters. The function grows without limit near the boundary.
+- **A matrix has to be positive definite.** Examples are the likelihood of a
+  multivariate normal distribution with the entries of the covariance matrix as
+  parameters, and a factor model. The boundary is curved, and the function is undefined
+  where the Cholesky decomposition fails. The same models are part of
+  `"likelihood_constrained"`, where the constraint is passed to optimagic. Here, it is
+  hidden.
+- **A time series model has to be stable.** Examples are an autoregressive model of
+  order two, whose stable region is a triangle, and a GARCH model with
+  `alpha + beta < 1`. The solution is close to the boundary if the data are persistent.
+- **A calculation inside the function fails.** Examples are a fixed point iteration that
+  does not converge for some parameters and a differential equation that cannot be
+  solved for them. This is the typical case in structural models.
+- **Only a narrow path is defined.** An example is the Rosenbrock function that is only
+  defined close to its curved valley. This shows whether an optimizer can follow a path
+  without leaving it.
+
+[SOLAR](https://arxiv.org/abs/2406.00140) and the survey of
+[Le Digabel and Wild (2015)](https://arxiv.org/abs/1505.07881) describe more cases. We
+do not translate SOLAR, because it is a large simulator.
+
+**Families:** A problem that uses a model from #722 belongs to the family of this model.
 
 ## Done when
 

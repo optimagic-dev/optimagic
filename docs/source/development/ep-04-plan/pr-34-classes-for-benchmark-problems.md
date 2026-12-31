@@ -76,7 +76,8 @@ scaling are set does not matter.
   `rosenbrock_good_start_with_scaling_and_noise`. The order is always the one in which
   difficulties are applied. `exclude` uses the names without suffix. The problems in
   `"estimagic"` that end with `_with_steps` keep their names.
-- **Scaling with constraints** raises an error. Changing this is not part of the EP.
+- **Scaling with constraints** raises an error until the third pull request of
+  [number 22](pr-22-arguments-that-add-difficulties.md).
 - **Additional information:** `info` in the dictionaries of #722 describes, for example,
   how strongly the data violate the assumptions. It becomes a field of `RawProblem`.
 

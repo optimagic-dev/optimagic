@@ -6,7 +6,8 @@
 ## Changes
 
 Add `family` and `split` to `BenchmarkFunction` and `BenchmarkProblemInfo`, and the
-argument `split` to `get_benchmark_problems` and `BenchmarkResults.subset`. Assign all
+argument `split` to `get_benchmark_problems` and `BenchmarkResults.subset`. Its default
+in `get_benchmark_problems` is `"training"`, and `"all"` returns everything. Assign all
 existing functions. The pull request starts with a list of families and their split for
 review.
 
@@ -28,18 +29,36 @@ for the script that draws the split.
   that contain one of these functions belong to the training group. Until new sets are
   added, validation and test only contain likelihood functions.
 - **Shares:** 50 percent training, 25 percent validation, 25 percent test, separately
-  for each type of problem and for small and large functions. The functions that are
-  only used for training count as well. If new functions are added, the script restores
-  these shares as well as possible.
+  for each benchmark set. The functions that are only used for training count as well.
+  If new functions are added, the script restores these shares as well as possible.
+- **Nothing else is balanced.** Do not use the results of optimizers or a measure of
+  difficulty for the assignment. The script draws with a fixed seed that is part of the
+  repository.
+- **Families in several sets:** A family is assigned once, for the first of its sets in
+  the order of the table in the [EP](#ep04-proposed-sets). It counts for the shares of
+  all its sets.
 - **Functions derived from others** inherit family and split, for example those with
   kinks and the simulated moments of a likelihood model.
-- **Own functions** without a split are never returned if `split` is set.
+- **Merging families:** If two families turn out to be the same function or closely
+  related, they become one. It gets the group that was used more openly: training before
+  validation before test. Update the stored list and add an entry to `CHANGES.md`. This
+  is the only way in which the split of a function changes.
+- **Finding copies:** A test evaluates all functions with the same number of parameters
+  at five random points inside their start regions. Two functions from different
+  families whose values agree up to a constant factor or shift fail the test. This only
+  finds exact copies. Related functions are found in the review of the list.
+- **Default:** `BenchmarkFunction.split` is `"training"`. Own functions without a split
+  are therefore training functions.
+- **Empty selections:** `get_benchmark_problems` raises an error if no problem is left,
+  and names the sets and the split. An example is `"more_wild"` with `split="test"`.
+- **Existing calls:** `om.get_benchmark_problems("more_wild")` returns the same problems
+  as before, because all of them are training functions.
 
 ## Done when
 
 Tests check that all functions in optimagic have a split, that a family is never divided
-and that the three parts of a set together are the complete set. A stored list makes
-sure that the split of a function is not changed by accident.
+and that the three parts of a set together are the set with `split="all"`. A stored list
+makes sure that the split of a function is not changed by accident.
 
 ## Background: our experiment
 

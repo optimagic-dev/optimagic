@@ -19,8 +19,13 @@ results are kept. `OptimizeOptions` gets `error_handling`.
 ## Be careful
 
 - `BenchmarkProblemInfo` also describes difficulties and attributes that are added later
-  (`family`, `split`, `function_version`, `jumps`, `undefined_regions`). Each pull
-  request that adds one of them extends the class.
+  (`family`, `split`, `function_version`, `start_violation`, `jumps`,
+  `undefined_regions`). Each pull request that adds one of them extends the class.
+- **`BenchmarkRunInfo`** gets `max_cost`, `cost_model` and `target_precision` in
+  [number 13](pr-13-budgets.md). Until then, it contains `max_evaluations`.
+- **`end`** only has the values `"stopped"` and `"error"` in this pull request.
+  [Number 13](pr-13-budgets.md) adds `"target"` and `"budget"` and defines when each
+  value is used.
 - `merge` compares everything in `BenchmarkProblemInfo`. Compare numbers with a small
   tolerance, because rounding errors can differ between computers.
 - `algorithm_output` contains objects of other libraries. Some of them cannot be

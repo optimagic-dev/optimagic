@@ -45,6 +45,11 @@ option for this. Handle it inside `get_costs`, in the same way as `"walltime"`.
   the derivatives of the run were calculated on several cores.
 - **Subclasses of users don't need the decorator `dataclass`.**
 - **Overhead does not become cheaper with more cores.** It is added once per submission.
+- **Docstring of `NumdiffCostModel`:** It only changes prices. If a run used closed form
+  derivatives, the cost model assumes that numerical derivatives would have led to the
+  same points. Say this, and that `use_closed_form_jac=False` shows what really happens.
+- **The time of optimagic** for each evaluation is not part of any cost model. Say this
+  in the docstring of `include_overhead`.
 
 ## Examples
 

@@ -40,9 +40,16 @@ own `start_region`:
 ## Be careful
 
 - **Additional start points create new raw problems** with `dataclasses.replace`. They
-  are drawn inside the bounds of the raw problem. Their names end with a number, for
-  example `rosenbrock_good_start_2`. Difficulties are added afterwards, for example
-  `rosenbrock_good_start_2_with_noise`.
+  are drawn inside the bounds of the raw problem. Their names end with `_draw_` and a
+  number that starts at two, for example `rosenbrock_good_start_draw_2`. A number alone
+  would look like a part of the name, as in `penalty_2`. Difficulties are added
+  afterwards, for example `rosenbrock_good_start_draw_2_with_noise`.
+- **Global sets:** Each additional start point also gets its own bounds, because most
+  global optimizers ignore the start point. For functions whose bounds were shrunk,
+  shrink the original bounds again with new random numbers, as described in
+  [number 23](pr-23-general-benchmark-sets.md). For BBOB functions, use another
+  instance. The raw problem needs the original bounds for this. The solution does not
+  change, except for BBOB, where it is known for every instance.
 - **Constraints:** Drawn points have to satisfy all constraints that optimagic converts
   (linear, probabilities, covariances, increasing). Convert the start parameters to the
   internal parameters of optimagic, draw around them there and convert the result back.
@@ -55,7 +62,10 @@ own `start_region`:
   sets. If sets are combined, it is returned once.
 - Every correction of a function increases its `version`. Store the function values at
   the start parameters and at one other point for each problem in a test file, together
-  with the version. The test fails if a value changes and the version does not.
+  with the version. The test fails if a value changes and the version does not. When the
+  functions move to Rust in [number 30](pr-30-first-functions-in-rust.md), the test
+  moves to optimagic-rust, which then stores the version of each calculation. The class
+  in optimagic keeps the version it was written for.
 
 ## Done when
 

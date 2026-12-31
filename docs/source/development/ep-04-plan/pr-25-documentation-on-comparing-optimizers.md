@@ -51,13 +51,26 @@ Most of these points follow the recommendations of
 - **Start small**, with few problems and a low limit on evaluations. Look at the
   `traceback_report` before you start a long run.
 - **Leave convergence criteria turned off**, unless the question is when optimizers
-  stop.
+  stop. For this question, the guide shows [`stopping_report`](pr-37-stopping-report.md)
+  and `judged_point="returned"`.
+- **Know the two cost models.** The one in `run_benchmark` decides when a run ends. The
+  one in a plot decides how its evaluations are priced. Keep the default in
+  `run_benchmark` unless you only use one cost model with higher prices. If a plot uses
+  lower prices than the run, lines become dashed early. The guide shows this with one
+  example, see the section on [budgets](#ep04-budgets).
+- **Strict tolerances need a strict target.** Runs end when nine digits are correct. Set
+  `target_precision` if you judge with a stricter tolerance.
 - **Use several repetitions for random algorithms.**
 - **Save the results**, and merge them with later runs instead of running everything
   again.
 
 ### Interpreting and reporting
 
+- **Know what a cost model cannot do.** It changes prices, not the run. If runs used
+  closed form derivatives, `"numerical"` assumes that numerical derivatives would have
+  been as precise. The difference is usually small. It grows for strict tolerances and
+  for functions with noise or jumps. `use_closed_form_jac=False` measures it. The same
+  warning is part of the background page.
 - **Choose the cost model that fits your application.** Check whether the conclusion
   changes with other prices. If it does, report that.
 - **Consider the overhead of the optimizers.** By default, it is ignored. If your
@@ -77,6 +90,8 @@ Most of these points follow the recommendations of
 | Is the new version of an algorithm better?     | `improvement_report`                                                  |
 | Did something go wrong?                        | `traceback_report`, share of exhausted budgets in `benchmark_summary` |
 
+- **Data profiles** are [not available](#ep04-data-profiles). The guide says which
+  profile answers their question and how to build one from `return_data=True`.
 - **Read the plots correctly.** This covers solid, dashed and horizontal lines, and that
   performance profiles only identify the best optimizer. For a comparison of two
   optimizers, `comparison_plot` is better.

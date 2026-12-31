@@ -45,8 +45,11 @@ problems. Replace them by numerical ones, or leave these tests out until number 
 - **The reference script moves** to optimagic-rust in
   [number 30](pr-30-first-functions-in-rust.md). Do not integrate it deeply into
   optimagic.
-- **Bounds:** The stored bounds are corrected but still not passed to optimizers. This
-  is [#763](https://github.com/optimagic-dev/optimagic/issues/763).
+- **Bounds:** The stored bounds are corrected but still not passed to optimizers. The
+  [EP](#ep04-proposed-sets) decides that this stays so, which answers
+  [#763](https://github.com/optimagic-dev/optimagic/issues/763). Say in the
+  documentation of `"cartis_roberts"` that seven problems have bounds in CUTEst that are
+  not used.
 - [Number 1](pr-01-errors-in-benchmark-plots.md) changes the same files, but not the
   same errors.
 - Results for the corrected problems are not comparable with earlier versions.

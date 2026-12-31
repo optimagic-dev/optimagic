@@ -4,8 +4,9 @@
 
 ## Changes
 
-All changes in the section on [`profile_plot`](#ep04-profile-plot), except for data
-profiles. If the open question on data profiles is decided, they are included.
+All changes in the section on [`profile_plot`](#ep04-profile-plot). Data profiles are
+[not added](#ep04-data-profiles). The documentation of `profile_plot` says what replaces
+them and shows how to build one from `return_data=True`.
 
 ## Files
 

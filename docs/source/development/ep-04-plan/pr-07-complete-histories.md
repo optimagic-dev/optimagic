@@ -47,6 +47,10 @@ model can change the number of cores, and it can't.
   not the same as once per batch, because a submission can have several batches.
 - **`_evaluate_fun_and_jac` with separate functions** stores the entry of `fun` and
   ignores the one of `jac`. This is why the time of the derivative is missing.
+- **Failed evaluations:** An evaluation is failed if the function or its derivative
+  raised an error, or if the function value or the derivative was not finite, see
+  [number 38](pr-38-failed-evaluations.md). Until number 38 is merged, only errors and
+  undefined derivatives can be marked, because nothing else is detected.
 
 ## Done when
 
