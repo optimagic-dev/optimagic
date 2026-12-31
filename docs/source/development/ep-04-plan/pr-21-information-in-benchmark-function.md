@@ -1,15 +1,20 @@
-# 21. Information in `BenchmarkFunction` and `BenchmarkProblem`
+# 21. Information in functions and problems
 
-**Needs:** nothing.
+**Needs:** [34](pr-34-classes-for-benchmark-problems.md).
 
 ## Changes
 
-Add `tags` and `solution` to `BenchmarkFunction`, `start_region` to `BenchmarkProblem`,
-and the argument `n_start_points` to `get_benchmark_problems`, as described in the
-[EP](#ep04-benchmark-function). `family` and `split` follow in
-[number 27](pr-27-training-validation-test.md). Move the solutions of the Moré-Wild and
-Cartis-Roberts problems to the functions. Add a file with the copyright notices of
-CUTEst and BenDFO, see the section on [licenses](#ep04-existing-projects).
+As described in the EP, in the sections on [classes](#ep04-benchmark-function) and
+[own problems](#ep04-own-problems):
+
+- `version` in `BenchmarkFunction` and `start_region` in `RawProblem`
+- the argument `n_start_points` of `get_benchmark_problems`
+- The first argument of `get_benchmark_problems` can also be a list of names or a
+  dictionary of raw problems.
+
+`family` and `split` follow in [number 27](pr-27-training-validation-test.md). Add a
+file with the copyright notices of CUTEst and BenDFO, see the section on
+[licenses](#ep04-existing-projects).
 
 Start parameters and recommended numbers of parameters are not part of
 `BenchmarkFunction`, because there is no single correct value for a function.
@@ -32,20 +37,30 @@ own `start_region`:
 - **Cartis-Roberts:** `argtrig`, `bratu_2d`, `bratu_2d_t`, `cbratu_2d`, `chemrcta`,
   `chemrctb`, `drcavty1` to `drcavty3`, all six `flosp2*`, `methanb8`, `morebvne`
 
-**Solutions:** They are currently stored once per problem. The two problems with
-`LinearRankOne` have the same solution, but it is rounded differently.
-
 ## Be careful
 
-- Start points are drawn before noise and scaling are added, and inside the bounds of
-  the problem.
+- **Additional start points create new raw problems** with `dataclasses.replace`. They
+  are drawn inside the bounds of the raw problem. Their names end with a number, for
+  example `rosenbrock_good_start_2`. Difficulties are added afterwards, for example
+  `rosenbrock_good_start_2_with_noise`.
+- **Constraints:** Drawn points have to satisfy all constraints that optimagic converts
+  (linear, probabilities, covariances, increasing). Convert the start parameters to the
+  internal parameters of optimagic, draw around them there and convert the result back.
+  Points may violate nonlinear constraints, as in practice.
 - The start points of a problem only depend on `seed` and the name of the problem. They
   do not change if other problems are added or excluded.
 - The solution of the function is not used if a problem has its own bounds or
   constraints.
+- **Names of problems are unique in optimagic**, but one problem can be part of several
+  sets. If sets are combined, it is returned once.
+- Every correction of a function increases its `version`. Store the function values at
+  the start parameters and at one other point for each problem in a test file, together
+  with the version. The test fails if a value changes and the version does not.
 
 ## Done when
 
 Tests check for all problems that the function can be evaluated in the whole start
 region, and that problems with the same function and number of parameters have the same
-solution. The existing sets do not change without `n_start_points`.
+solution. A name always belongs to the same problem in all sets. A dictionary with own
+raw problems works with all arguments, for scalar, least-squares and likelihood
+functions. The existing sets do not change without `n_start_points`.

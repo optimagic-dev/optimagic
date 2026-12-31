@@ -1,4 +1,4 @@
-# 33. Add scalar metrics
+# 32. Add scalar metrics
 
 **Needs:** [12](pr-12-judging-results-and-cost-models.md).
 

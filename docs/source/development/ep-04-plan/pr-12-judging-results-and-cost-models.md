@@ -9,7 +9,9 @@ Add `get_benchmark_data` and `get_solution_costs` and use them everywhere. Add
 deprecate `runtime_measure`. `run_benchmark` evaluates the points of a batch
 [one after the other](#ep04-parallel-costs). Add `max_cost`, `return_data`,
 `BenchmarkSolution.identified`, the rule for constraints and the new default for
-`x_precision`.
+`x_precision`. If no exact solution is known, the best value in the results is used if
+it is lower than the stored one. #751 implements this in `get_reference_solutions`, see
+[the plan](#ep04-plan-751).
 
 ## Files
 
