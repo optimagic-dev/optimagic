@@ -6,9 +6,9 @@
 
 Wall time is relative to the start of the optimization. Counting starts at one.
 `profile_plot` works if nothing was solved. `NaN` does not erase curves. Integers are
-accepted as precision. An algorithm without history does not stop `run_benchmark`.
-Colors are the same in all plots. The documentation does not call performance profiles
-data profiles. `"estimagic"` is deprecated.
+accepted as precision. An algorithm without history does not end `run_benchmark`. Colors
+are the same in all plots. The documentation does not call performance profiles data
+profiles. `"estimagic"` is deprecated.
 
 ## Files
 

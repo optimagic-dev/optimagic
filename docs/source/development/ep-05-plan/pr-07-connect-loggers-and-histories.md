@@ -14,6 +14,10 @@ between [option A and B](#ep05-options).
 - Option A: `collect_history=False` works; add `HistoryOptions`.
 - Option B: add `MemoryLogger` and `NoLogger`; `History` reads from a logger; deprecate
   `collect_history`.
+- Both options get `store_params=False`. The records then have `params=None`, and
+  `history.params` raises an error that names the option. `info` is still stored.
+  [Number 11 of EP-04](../ep-04-plan/pr-11-benchmark-results.md) needs this and `info`
+  in the history, so this pull request is merged before it.
 
 ## Files
 
@@ -27,6 +31,10 @@ between [option A and B](#ep05-options).
   values and parameters can be correct although the information for cost models is lost.
 
 ## Done when
+
+With `store_params=False`, a history has no parameters, all other fields are the same as
+with them, and `info` of every evaluation can be read. Cost models and `criterion_plot`
+work with such a history.
 
 For all algorithms, the result from the log is equal to the result of `minimize`,
 including the history. One test uses separate functions for `fun` and `jac` and reaches

@@ -45,12 +45,14 @@ more types of optimizers:
 
 Some preliminary work is needed for this: complete optimization histories, one function
 that creates every `OptimizeResult`, fixes in several algorithms, clear rules for
-evaluations that fail, and faster parallel evaluations. A
-[separate plan](ep-04-plan/plan.md) divides the work into small pull requests. Breaking
-changes are made before version `0.6.0`, with [one exception](#ep04-compatibility).
+evaluations that fail, one batch evaluator for all parallel optimizers, and faster
+parallel evaluations. A [separate plan](ep-04-plan/plan.md) divides the work into small
+pull requests. All [breaking changes](#ep04-compatibility) are made before version
+`0.6.0`.
 
-The concepts come first. The preliminary work, the comparison with other projects and
-the list of breaking changes follow after the section on documentation.
+The concepts come first. The preliminary work and the comparison with other projects
+follow after the section on documentation. Each section ends with its breaking changes
+and deprecations.
 
 ## Background
 
@@ -153,9 +155,6 @@ in the sections that solve them.
   same in all plots, reports and scores. Users can change the tolerances.
 - **Results can be condensed into numbers.** A score turns all results of an optimizer
   into one number that can be used as target when an algorithm is improved.
-- **Algorithms behave as documented.** If an algorithm ignores a stopping criterion, we
-  fix it in the algorithm, because users of `minimize` rely on it. Benchmarks don't
-  depend on it: `run_benchmark` ends every run itself.
 - **Benchmark sets have a purpose.** Each set contains one type of problem and states
   what it is good for. Sets can be combined if more problems are needed.
 - **Improvements are measured on unseen functions.** Problems that were used to develop
@@ -163,8 +162,9 @@ in the sections that solve them.
 
 **Not part of this proposal**
 
-- Everything about log files. This is covered in [EP-05](#eeplogging), which can be
-  implemented before or after this one.
+- Everything about log files. This is covered in [EP-05](#eeplogging). Its records and
+  histories are implemented before the [benchmark results](#ep04-results) of this
+  proposal, which build on them.
 - Complete benchmarks in Rust. Only the benchmark functions are implemented in Rust.
 
 **Postponed**
@@ -176,6 +176,29 @@ in the sections that solve them.
 - Absolute tolerances and user-defined rules for what counts as solved. All tolerances
   are [relative to the error at the start](#ep04-tolerances). We add other rules when a
   real project needs them.
+
+(ep04-compatibility)=
+
+## Rules for breaking changes and deprecations
+
+[#743](https://github.com/optimagic-dev/optimagic/pull/743) adds a policy for
+deprecations to the contributor guide. For this proposal and [EP-05](#eeplogging), we
+apply it as follows:
+
+- **Arguments and options get a deprecation period.** If one is renamed or removed, the
+  old one still works in version `0.6.0` and shows a `FutureWarning` that contains the
+  new code. It is removed in version `0.7.0`.
+- **We break compatibility directly** if the old behavior gives misleading results, or
+  if we would have to keep a lot of old code or a dependency. The most important example
+  is the new logger, which allows us to remove `sqlalchemy` right away. All breaking
+  changes are made before version `0.6.0`.
+- **Each section ends with its own list.** There are lists for
+  [cost models](#ep04-compat-cost-models),
+  [benchmark sets](#ep04-compat-benchmark-sets),
+  [running benchmarks](#ep04-compat-running), [benchmark results](#ep04-compat-results),
+  [what counts as solved](#ep04-compat-solved), [plots and reports](#ep04-compat-plots)
+  and the [preliminary work](#ep04-compat-preliminary). The other sections only add new
+  things.
 
 (ep04-cost-models)=
 
@@ -231,6 +254,8 @@ the implementation.
 - Wall time is not useful for most benchmarks. Benchmark functions are cheap, so it
   mainly measures how fast the optimizer itself is. It is noisy, depends on the computer
   and is influenced by everything else that runs on it.
+- An evaluation that is only a derivative counts as one function evaluation. The
+  predefined cost models in `optimagic.timing` price it at zero, but no plot uses them.
 - We cannot weigh the time that an optimizer itself needs against the evaluations it
   saves. The number of evaluations ignores this time, and wall time exaggerates it.
 - We cannot answer any of the questions in the table above.
@@ -341,8 +366,8 @@ results are plotted, so no benchmark run is lost. If we add prices for second
 derivatives later, existing cost models continue to work.
 
 The argument `cost_model` replaces `runtime_measure` in all plots and reports.
-`runtime_measure` still works [until version `0.7.0`](#ep04-compatibility). For common
-cases, it can be a string:
+`runtime_measure` still works [until version `0.7.0`](#ep04-compat-cost-models). For
+common cases, it can be a string:
 
 | **Value**              | **Gradient** | **Jacobian** | **Together with the function** | **Use case**                                               |
 | ---------------------- | ------------ | ------------ | ------------------------------ | ---------------------------------------------------------- |
@@ -357,7 +382,8 @@ the overhead. `"fun_evaluations"` also ignores that evaluations were done in par
 of the optimizer and of optimagic, because benchmark functions are cheap. A cost model
 with `include_overhead=True` answers the question behind it: it keeps the measured time
 of the optimizer and replaces the duration of the evaluations by the one of the user.
-`runtime_measure="walltime"` still works [until version `0.7.0`](#ep04-compatibility).
+`runtime_measure="walltime"` still works
+[until version `0.7.0`](#ep04-compat-cost-models).
 
 **`criterion_plot` and `params_plot` also accept `"walltime"`.** They show one
 optimization of a user's own function, so the measured time is what the user cares
@@ -374,10 +400,14 @@ next section.
 
 **Some optimizers evaluate several points at the same time.** Such a parallel optimizer
 calls `problem.batch_fun` with a list of points and continues when it has all function
-values. optimagic splits the list into **batches**. A batch contains the evaluations
-that are done at the same time, i.e. at most one per core. For example, if an optimizer
-uses four cores and submits ten points, there are two batches with four evaluations and
-one with two. The history already contains this information in `History.batches`.
+values. optimagic splits the list into **batches** with at most one evaluation per core
+of the optimizer. For example, if an optimizer uses four cores and submits ten points,
+there are two batches with four evaluations and one with two. The history already
+contains this information in `History.batches`.
+
+**Batches are calculated, not measured.** They follow from the submitted list and the
+number of cores in the options of the optimizer. They don't depend on how many workers
+really evaluated the points, so they are the same on every computer.
 
 **The number of cores belongs to the optimizer and not to the cost model.** Users set it
 in the options of the optimizer, for example `om.algos.tranquilo(batch_size=8)` or
@@ -398,22 +428,29 @@ cores.
 ```
 
 **These runs don't require more cores.** `run_benchmark` evaluates the points of a batch
-one after the other. The optimizer still chooses them for the number of cores in its
-options. Starting workers would take longer than evaluating a benchmark function. The
-argument `n_cores` of `run_benchmark` is only used to do several optimizations at the
-same time.
+one after the other, because starting workers would take longer than evaluating a
+benchmark function. It does not change the options of the optimizer for this. It uses
+[`batch_evaluator="sequential"`](#ep04-batch-evaluator), a public argument of
+`minimize`. The optimizer still chooses its points for the number of cores in its
+options, and the batches in the history are the same. This works for every parallel
+optimizer, also for those that have no separate option for the batch size, such as
+`pounders`. The argument `n_cores` of `run_benchmark` is only used to do several
+optimizations at the same time.
 
 **All evaluations in a batch have the same cost.** They start when the previous batch is
 finished, and each of them has its own core. With the default prices, the ten
 evaluations from the example have the costs 1, 1, 1, 1, 2, 2, 2, 2, 3 and 3.
 
-- **`batch_startup` is the time in seconds to start the workers.** It is added to each
-  batch with more than one evaluation and is zero by default. In a test with joblib and
-  four cores, it was about 2 milliseconds. For a function that takes 2 milliseconds,
-  four cores are then only about twice as fast as one.
-- **Parallel evaluations can slow each other down**, for example because they share
-  memory. Users who want to take this into account set `fun` to the duration they
-  measure when all cores are busy.
+- **`batch_startup` is the extra time of a batch in seconds**, compared to a single
+  evaluation. It is added to each batch with more than one evaluation and is zero by
+  default. It covers the time to start the workers and evaluations that slow each other
+  down, for example because they share memory. Users measure it as the duration of a
+  full batch minus the duration of one evaluation alone.
+- **Serial optimizers are not affected by it**, so one plot can compare parallel and
+  serial optimizers.
+- **It matters for fast functions.** In a test with joblib and four cores, starting the
+  workers took about 2 milliseconds. For a function that takes 2 milliseconds, four
+  cores are then only about twice as fast as one.
 
 **Numerical derivatives can also be calculated in parallel**, but this is not a batch of
 the optimizer. The optimizer asks for one derivative, and the history has one entry for
@@ -427,11 +464,13 @@ for derivatives does not influence which points the optimizer chooses.
 ### Several cost models in one plot
 
 `cost_model` can also be a dictionary. This shows how the costs of an optimizer change
-under different assumptions, without running it again:
+under different assumptions, without running it again. The example asks whether L-BFGS-B
+is still better than BOBYQA, which needs no derivatives, if its gradients are calculated
+numerically:
 
 ```python
 om.profile_plot(
-    results.subset(optimizers=["lbfgsb"]),
+    results.subset(optimizers=["scipy_lbfgsb", "nlopt_bobyqa"]),
     cost_model={
         "autodiff": om.timing.AutodiffCostModel(),
         "numerical, one core": om.timing.NumdiffCostModel(),
@@ -440,10 +479,27 @@ om.profile_plot(
 )
 ```
 
+```{figure} ../_static/images/ep04_several_cost_models.svg
+---
+alt: Profile plot with three lines for L-BFGS-B, one per cost model, and one for
+  BOBYQA
+width: 100%
+---
+The example for the 54 Moré-Wild problems with a tolerance of `1e-4`.
+```
+
+With numerical derivatives on one core, `scipy_lbfgsb` is behind `nlopt_bobyqa` up to a
+cost of about 120 function evaluations. With automatic differentiation or eight cores,
+it is clearly ahead: at a cost of 100, it has solved 70 and 91 percent of the problems,
+and `nlopt_bobyqa` 52 percent. Eight cores are better than automatic differentiation
+here because all problems but one have at most 12 parameters. A numerical gradient then
+costs as much as one or two function evaluations.
+
 - **There is one line for each combination of optimizer and cost model**, for example
-  "lbfgsb, autodiff". This is also the case for optimizers that don't use derivatives,
-  although their lines can be identical. optimagic cannot know whether two custom cost
-  models lead to the same costs.
+  "scipy_lbfgsb, autodiff".
+- **An optimizer whose costs are the same under all cost models gets one line** with its
+  name, like `nlopt_bobyqa` in the example. optimagic compares the costs after
+  calculating them, so this also works for custom cost models.
 - **In performance profiles, the lines influence each other.** Costs are divided by the
   lowest cost of all lines. An additional cost model can therefore change the other
   lines, just like an additional optimizer.
@@ -481,11 +537,21 @@ cost_model = om.timing.AutodiffCostModel(fun=0.01, include_overhead=True)
 om.profile_plot(results, cost_model=cost_model)
 ```
 
-Recorded overhead depends on the computer and on everything else that runs on it. It
-should therefore be measured with one core in `run_benchmark`, and all optimizers have
-to run on the same computer. In contrast to wall time, only the overhead is noisy and
-not the duration of the evaluations. Publications about new optimizers should always
-show results with recorded overhead.
+**Overhead is used as recorded.** It is not replaced by the average of the run, because
+it changes during a run for some optimizers. In a test with ten optimizers, `pounders`
+needed six times as much time per evaluation in the last quarter of a run as in the
+first quarter, and `bayes_opt` twice as much. With averages, the cost of a point would
+also depend on the evaluations after it.
+
+Recorded overhead depends on the computer and on everything else that runs on it. On a
+laptop that ran other programs at the same time, the overhead of two runs of the same
+optimization differed by 17 to 71 percent, depending on the optimizer. Overhead should
+therefore be measured with one core in `run_benchmark`, and all optimizers have to run
+on the same computer. In contrast to wall time, only the overhead is noisy and not the
+duration of the evaluations. Publications about new optimizers should always show
+results with recorded overhead.
+
+(ep04-history-plots)=
 
 ### History plots
 
@@ -495,15 +561,51 @@ derivatives or evaluate several points in parallel. In both cases, there is a wa
 `cost_model` was not set. The warning says what changed and that
 `cost_model="fun_evaluations"` comes closest to the old plots.
 
-It is not the same in one case. The old plots count every entry of the history, also if
-only a derivative was evaluated. With `"fun_evaluations"`, derivatives are free, so the
-lines of optimizers that evaluate derivatives separately become shorter. We accept this
-[breaking change](#ep04-compatibility), because counting a derivative as one function
-evaluation has no meaning.
+**This also corrects an error.** The old plots count every entry of the history, also if
+only a derivative was evaluated. For example, a run of `scipy_ls_trf` with 25 function
+evaluations and 18 derivatives is shown with 43 evaluations. With `"fun_evaluations"`,
+derivatives are free, so the lines of optimizers that evaluate derivatives separately
+become shorter. Benchmark plots count in the same wrong way today and are corrected as
+well.
 
 Log files don't contain the type of an evaluation. Plots that are created from a log
 file keep showing the number of function evaluations until [EP-05](#eeplogging) is
 implemented.
+
+(ep04-compat-cost-models)=
+
+### Breaking changes and deprecations
+
+**Deprecations**
+
+| **Before**                             | **After**    | **Until version `0.7.0`** |
+| -------------------------------------- | ------------ | ------------------------- |
+| `runtime_measure` in plots and reports | `cost_model` | translated, see below     |
+
+The values of `runtime_measure` are translated as follows:
+
+- `"n_evaluations"` becomes `"fun_evaluations"`.
+- `"n_batches"` becomes a cost model with the same prices that takes batches into
+  account. Ten evaluations that were submitted by an optimizer with a batch size of four
+  cost three, as today.
+- `"walltime"` keeps working without a cost model and is removed together with
+  `runtime_measure`. The warning shows how to use a cost model with
+  `include_overhead=True` instead.
+
+The plots stay the same with one exception: evaluations that are only derivatives are
+[no longer counted](#ep04-history-plots). If both arguments are used, there is an error.
+
+**Breaking changes**
+
+| **Change**                                                                                                                | **Why there is no deprecation period**             |
+| ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Without `cost_model` or `runtime_measure`, all plots and reports include the costs of derivatives                         | the old numbers are misleading; there is a warning |
+| In the same case, evaluations that were done in parallel are counted as parallel                                          | same reason                                        |
+| Evaluations that are only derivatives are no longer counted as function evaluations, in history plots and benchmark plots | the old count is an error                          |
+| `optimagic.timing.CostModel` and the predefined cost models in this module are replaced                                   | they are not used and not documented               |
+
+The warning is only shown if derivatives were used or if evaluations were done in
+parallel. It says what changed and how to get the old numbers.
 
 (ep04-benchmark-sets)=
 
@@ -547,7 +649,8 @@ and a bad start point, and six are used with several numbers of parameters.
 
 **Things we want to keep**
 
-- **Dictionaries of problems.** They are easy to filter, combine and extend.
+- **Access by name.** Problems are selected, filtered and combined by their names, as in
+  a dictionary.
 - **Noise and scaling as arguments with small base classes.** The same problem can be
   solved with and without a difficulty, so its effect is visible. New difficulties can
   be added in the same way.
@@ -719,6 +822,9 @@ original.
   therefore comes with its own bounds. They are shrunk in the same way with other random
   numbers. For BBOB functions, the position of the solution is drawn again, as in the
   instances of BBOB.
+- **Start points are drawn inside the bounds.** The functions from SciPy and BBOB have
+  no start points. We draw one for each problem, once, and store it. An additional start
+  point is drawn inside its own bounds.
 - **Local optimizers take part with multistart.** The fair comparison for a global
   optimizer is a local optimizer with multistart, in which
   [all evaluations are counted](#ep04-multistart).
@@ -850,10 +956,10 @@ problems = om.get_benchmark_problems(
   penalty instead. It is the baseline that an optimizer with its own solution has to
   beat.
 - **`n_start_points=4`** repeats each problem with three additional start points. The
-  first one is always the one from the literature. Problems with a good and a bad start
-  point have separate regions from which new points are drawn, so a bad start point
-  stays bad. More start points make a comparison more precise, but they do not replace
-  [more functions](#ep04-sizes).
+  first one is always the one from the literature. The others are
+  [drawn around it](#ep04-start-points). Problems with a good and a bad start point have
+  separate regions, so a bad start point stays bad. More start points make a comparison
+  more precise, but they do not replace [more functions](#ep04-sizes).
 
 Both arguments have a small base class, `BenchmarkJumps` and
 `BenchmarkUndefinedRegions`, so users can write their own versions.
@@ -864,6 +970,11 @@ Both arguments have a small base class, `BenchmarkJumps` and
   problems. The others are left out, and a warning lists them. In some least-squares
   problems, rounding can make other points slightly better than the solution. It is then
   only marked as the best known one.
+- **Undefined regions are checked for every problem**, also if a user wrote the class.
+  Our two classes cannot contain the start parameters or the solution, because their
+  regions are placed relative to both. For other classes, `get_benchmark_problems`
+  raises an error that names the problem if the solution or the original start
+  parameters are undefined.
 - **Only noise is removed when results are judged.** Jumps and undefined regions are
   part of the problem.
 - **All arguments can be combined**, also for problems with bounds, linear constraints
@@ -872,12 +983,66 @@ Both arguments have a small base class, `BenchmarkJumps` and
 - **Names show what was added.** With noise, `rosenbrock_good_start` becomes
   `rosenbrock_good_start_with_noise`. Today, both have the same name, so one of them is
   lost if the dictionaries are combined. With different names, a benchmark can contain
-  the same problem with and without a difficulty. Two different settings of the same
-  difficulty still lead to the same name. [Merging](#ep04-results) their results raises
-  an error, and users have to rename them.
+  the same problem with and without a difficulty.
+- **The suffix lists all added difficulties** in the order in which they are applied:
+  `shift`, `scaling`, `undefined_regions`, `jumps`, `noise`. They are joined by `_and_`,
+  for example `rosenbrock_good_start_with_scaling_and_noise`.
 - **Additional start points end with `_draw_2`, `_draw_3` and so on**, for example
   `rosenbrock_good_start_draw_2`. A number alone would look like a part of the name, as
-  in `penalty_2` or `chebyquad_6`.
+  in `penalty_2` or `chebyquad_6`. The suffix for difficulties comes after it.
+- **Users can choose the suffix.** Two settings of the same difficulty would get the
+  same name. The argument `suffix` of `get_benchmark_problems` replaces the automatic
+  suffix: with `suffix="strong_noise"`, the problem is called
+  `rosenbrock_good_start_strong_noise`. It also keeps names short if many difficulties
+  are combined.
+- **Problems and results can be renamed later**, with
+  [`problems.rename`](#ep04-own-problems) and
+  [`results.rename_problems`](#ep04-results).
+
+(ep04-start-points)=
+
+**How additional start points are drawn**
+
+- **The region is a box.** Each parameter differs from its start value `x` by at most
+  `0.5 * max(abs(x), 1)`. The box is cut off at the bounds.
+- **The box is halved where function values explode.** In our test, the box was fine for
+  90 of our 114 problems. For the other 24, a typical point in it was more than 100
+  times worse than the start point, in one case by a factor of `1e44`. For such
+  problems, the box is halved until the median function value of 20 random points is at
+  most 100 times the value at the start parameters. This is done once, when a problem is
+  added, and the result is stored in `start_region`.
+- **Points are drawn uniformly**, independently for each parameter.
+- **A point only depends on `seed`, the name of the problem and its own number.**
+  `n_start_points=8` therefore contains the problems of `n_start_points=4`.
+- **A point that cannot be used is drawn again**, at most 100 times. This is the case if
+  the function value is not finite or if the point lies in an undefined region. Our own
+  undefined regions never reject a point, so the start points are the same with and
+  without them.
+- **The numbers are proposals:** the size of the box, the 20 points, the median instead
+  of the largest value, and the factor of 100. They can be changed when this is
+  implemented, based on experiments.
+
+**Why not a small distance?** OptiProfiler moves the start point by 0.1 percent of
+`max(1, norm(x))` in a random direction. For 88 percent of our problems, this changes
+the function value by less than one percent. Such points are almost the original one.
+They do not protect against algorithms that were tuned for the usual start points.
+
+(ep04-seeds)=
+
+**Random numbers:** `get_benchmark_problems` and `run_benchmark` have the argument
+`seed`. As in other functions of optimagic, it can be a number, a
+`numpy.random.Generator` or `None`.
+
+- **optimagic draws one number from it immediately.** All other random numbers are
+  derived from this number and from names. Start points, shifts and noise depend on the
+  name of the problem. The seeds of optimizers also depend on the name of the optimizer,
+  and both noise and optimizers on the number of the [repetition](#ep04-repetitions). A
+  problem therefore does not change if other problems are added or left out.
+- **Stored seeds are always numbers**, also if `seed` was `None`. Every problem and
+  every result can therefore be created again.
+- **A generator is not passed on**, because its numbers depend on the order in which
+  they are drawn. Today, all problems share one generator, so the noise of a problem
+  depends on which problems were evaluated before it.
 
 (ep04-scaling-constraints)=
 
@@ -974,18 +1139,24 @@ hard.raw.start_params  # [-1.2, 1], the original
   matter how the problem was created.
 - **Benchmark sets consist of raw problems.** `get_benchmark_problems` adds the
   difficulties.
+- **The type of a function is set with the decorators of `om.mark`**, as for `minimize`.
+  They are applied to the subclass of `BenchmarkFunction` and are inherited. All
+  least-squares and likelihood functions in optimagic have them. Scalar functions need
+  none.
 
 ```python
 class BenchmarkFunction(ABC):
     differentiable: bool | None = None
-    convex: bool | None = None
-    multimodal: bool | None = None
-    min_n_params: int = 1
-    max_n_params: int | None = None
+    """None if this is not known. All functions in optimagic set it."""
 
-    family: str | None = None
-    """Name of a group of closely related functions. By default, each function is its
-    own family."""
+    min_n_params: int = 1
+
+    max_n_params: int | None = None
+    """None if there is no upper limit."""
+
+    family: str
+    """Name of a group of closely related functions. If a subclass does not set it, it
+    is the name of the class."""
 
     split: Literal["training", "validation", "test"] = "training"
     """The group to which the function belongs when algorithms are developed. All
@@ -997,51 +1168,96 @@ class BenchmarkFunction(ABC):
     @abstractmethod
     def fun(self, x): ...
 
-    def jac(self, solver_type):
-        """The closed form derivative for one type of optimizer, if it is known."""
-
-    def hess(self):
-        """The closed form second derivative of the scalar function value, if it is
+    def jac(self, solver_type) -> Callable | None:
+        """The closed form derivative for one type of optimizer. None if it is not
         known."""
 
-    def solution(self, n_params: int) -> BenchmarkSolution | None:
-        """The solution without additional bounds or constraints, if it is known."""
+    def hess(self) -> Callable | None:
+        """The closed form second derivative of the scalar function value. None if it
+        is not known."""
 
-    # bounds and constraints that are part of the function: bounds(n_params),
-    # constraints(n_params)
+    def bounds(self, n_params: int) -> Bounds | None:
+        """Bounds that are part of the function. None if it has none."""
+
+    def constraints(self, n_params: int) -> Sequence[Constraint]:
+        """Constraints that are part of the function. Empty if it has none."""
+
+    def solution(self, n_params: int) -> BenchmarkSolution | None:
+        """The solution with the bounds and constraints of the function. None if it is
+        not known."""
 
 
 @dataclass(frozen=True)
 class RawProblem:
-    function: BenchmarkFunction | Callable
+    function: BenchmarkFunction
     start_params: NDArray[np.float64]
 
-    bounds: Bounds | None = None
-    constraints: Sequence[Constraint] | None = None
-    """If bounds or constraints are None, those of the function are used."""
+    bounds: Bounds | None
+    """None if the problem has no bounds."""
 
-    solution: BenchmarkSolution | None = None
-    """If None, the solution of the function is used, unless the problem has its own
-    bounds or constraints."""
+    constraints: Sequence[Constraint]
+    """Empty if the problem has no constraints."""
 
-    start_region: Bounds | None = None
-    """The region from which additional start parameters are drawn. If None, it is a
-    box around start_params."""
+    solution: BenchmarkSolution | None
+    """None if the solution is not known."""
+
+    start_region: Bounds
+    """The region from which additional start parameters are drawn."""
 
 
 @dataclass(frozen=True)
 class BenchmarkProblem:
     raw: RawProblem
+
     shift: NDArray[np.float64] | None = None
     scaler: BenchmarkScaler | None = None
     undefined_regions: BenchmarkUndefinedRegions | None = None
     jumps: BenchmarkJumps | None = None
     noise: BenchmarkNoise | None = None
-    seed: int | None = None
+    """A difficulty that is None is not added."""
 
-    # properties that show what the optimizer sees: fun, jac(solver_type),
-    # start_params, bounds, constraints, solution
+    seed: int = 0
+    """The seed for the noise. get_benchmark_problems sets one for each problem."""
+
+    # What the optimizer sees, calculated from the raw problem and the difficulties:
+
+    @property
+    def fun(self) -> Callable: ...
+
+    def jac(self, solver_type) -> Callable | None: ...
+
+    @property
+    def start_params(self) -> NDArray[np.float64]: ...
+
+    @property
+    def bounds(self) -> Bounds | None: ...
+
+    @property
+    def constraints(self) -> Sequence[Constraint]: ...
+
+    @property
+    def solution(self) -> BenchmarkSolution | None: ...
 ```
+
+**`None` never means "look somewhere else".** It means that something is not known or
+does not exist: no upper limit, no bounds, no known solution, no added difficulty.
+
+**A raw problem always shows what applies.** Only the function and the start parameters
+are required, as in the example above. Everything that is left out is filled in when the
+raw problem is created:
+
+- **Bounds and constraints** are those of the function.
+- **The solution** is the one of the function if the bounds and constraints are also
+  those of the function. Otherwise, it is not known.
+- **The start region** is a box around the start parameters.
+- **A plain Python function** is converted to a `BenchmarkFunction`.
+
+`bounds=None` removes the bounds of a function. The seven Cartis-Roberts problems
+[without their bounds](#ep04-proposed-sets) use this.
+
+**The cost:** Whoever replaces the bounds or constraints of a raw problem later has to
+replace its solution as well. A solution that violates the new bounds raises an error. A
+solution that is no longer the best one is not noticed.
 
 **What we take from #751:** the separation of functions and problems, all attributes and
 methods of `BenchmarkFunction` that are not explained below, and `BenchmarkSolution`,
@@ -1057,6 +1273,8 @@ which states whether a solution is exact or only the best one that is known.
 | `start_region`                                                       | It is needed for `n_start_points`. A fixed rule does not work: around the start parameters of `osborne_one`, values increase by up to `1e83`. |
 | Plain Python functions are accepted, see [below](#ep04-own-problems) | It is what most users have. In #751, they have to write a class.                                                                              |
 | The argument `jumps` replaces the class `BenchmarkFunctionWithSteps` | The class is only used for three problems in `"estimagic"`. As an argument, jumps can be added to all sets.                                   |
+| `convex` and `multimodal` are dropped                                | Nothing reads them, and they are not known for most functions from CUTEst.                                                                    |
+| A raw problem shows its bounds, constraints and solution             | In #751, a problem only stores what differs from the function, so readers have to look in two places.                                         |
 
 **Alternatives**
 
@@ -1072,6 +1290,38 @@ which states whether a solution is exact or only the best one that is known.
 (ep04-own-problems)=
 
 ### Selecting problems and using own ones
+
+`get_benchmark_problems` returns a `BenchmarkProblems` object. Like
+[`BenchmarkResults`](#ep04-results), it behaves like a read-only dictionary and has
+methods for what a plain dictionary cannot do safely:
+
+```python
+@dataclass(frozen=True)
+class BenchmarkProblems(Mapping[str, BenchmarkProblem]):
+    problems: dict[str, BenchmarkProblem]
+
+    def merge(self, *others: BenchmarkProblems) -> BenchmarkProblems: ...
+
+    def subset(
+        self,
+        names: Sequence[str] | None = None,
+        split: str | Sequence[str] | None = None,
+    ) -> BenchmarkProblems: ...
+
+    def rename(self, names: Mapping[str, str]) -> BenchmarkProblems: ...
+```
+
+- **Code that reads from the dictionary keeps working**, for example `problems[name]`,
+  `len(problems)` and `problems.items()`.
+- **`merge`** raises an error if one name stands for two different problems. Two plain
+  dictionaries would silently lose one of them. A problem that is part of both is kept
+  once.
+- **`subset`** selects problems by name or by [group](#ep04-overfitting), as for
+  results.
+- **`run_benchmark` also accepts a plain dictionary** of `BenchmarkProblem` objects.
+
+EP-02 chose a plain dictionary, because it is easy to merge and filter. The class keeps
+this and makes problems and results work in the same way.
 
 **Several sets can be combined.** No single set is large enough for the development of
 an algorithm. The first argument of `get_benchmark_problems` can therefore be a list:
@@ -1223,6 +1473,33 @@ most of the code, but improvements below 30 percent could then
 [not be shown](#ep04-sizes). We could also load the problems from other packages. The
 reasons against this are explained [below](#ep04-rewriting).
 
+(ep04-compat-benchmark-sets)=
+
+### Breaking changes and deprecations
+
+**Deprecations**
+
+| **Before**                                                 | **After**                          | **Until version `0.7.0`** |
+| ---------------------------------------------------------- | ---------------------------------- | ------------------------- |
+| `additive_noise`, `multiplicative_noise` and their options | `noise`, see [EP-02](#eeptyping)   | translated                |
+| `scaling_options` in `get_benchmark_problems`              | `scaling`, see [EP-02](#eeptyping) | translated                |
+| benchmark set `"estimagic"`                                | combine other sets                 | still available           |
+
+**Breaking changes**
+
+| **Change**                                                                                                                                                                                                               | **Why there is no deprecation period**                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `get_benchmark_problems` returns a `BenchmarkProblems` object with problems that are objects, instead of nested dictionaries. Code that reads it like a dictionary keeps working; code that changes it in place does not | announced in [EP-02](#eeptyping); a plain dictionary silently loses problems with the same name |
+| 24 wrong problems in `"cartis_roberts"` are corrected                                                                                                                                                                    | the old functions are wrong                                                                     |
+| Names of problems change if noise or scaling is added                                                                                                                                                                    | different problems have the same name today                                                     |
+| With the same `seed`, problems with noise get other random numbers than before                                                                                                                                           | each problem gets [its own seed](#ep04-seeds), so its noise no longer depends on other problems |
+
+When the functions move to Rust after version `0.6.0`, no code breaks. optimagic-rust
+becomes a required dependency, and all functions get closed form derivatives.
+`run_benchmark` uses them by default, so new results of optimizers with derivatives are
+not comparable with older ones. `OptimizeOptions(..., use_closed_form_jac=False)` turns
+this off.
+
 (ep04-overfitting)=
 
 ## Avoiding overfitting
@@ -1323,6 +1600,8 @@ changes code has many more possibilities to adapt to individual functions.
   [global sets](#ep04-proposed-sets). A shift also changes the path of optimizers that
   choose their first steps relative to the size of the parameters. Results with and
   without a shift can therefore not be compared.
+- **The default is `random_shift=False`.** Results then stay comparable with the
+  literature and with earlier runs, and all sets can be used.
 
 ### Proposal: Three groups, of which two can be combined
 
@@ -1467,8 +1746,15 @@ om.benchmarking.improvement_report(
 )
 ```
 
-It has one row per group with the number of families, the share of problems solved by
-both versions, the average savings and a 95 percent confidence interval.
+It has one row per group. The columns answer three questions:
+
+| **Question**                 | **Columns**                                                                                 |
+| ---------------------------- | ------------------------------------------------------------------------------------------- |
+| How much is saved?           | average savings with a 95 percent confidence interval                                       |
+| Is the gain widespread?      | number of families, and in how many of them the candidate is cheaper or more expensive      |
+| Is it faster or more robust? | shares of cases solved by both, only the candidate or only the baseline; savings where both |
+
+A case is one problem at one tolerance.
 
 - **Overfitting is visible** if the improvement is much larger for training than for
   validation and test. Small differences don't mean anything, because the groups contain
@@ -1482,11 +1768,46 @@ both versions, the average savings and a 95 percent confidence interval.
   Student's t distribution. Problems of the same family are not independent, so only
   families count as observations. Treating problems as independent would make the
   interval too small.
-- **We don't draw families with replacement** (bootstrap), because this does not work
-  with few families. In a simulation with ten families, which is what the likelihood
-  sets have for the test, such intervals contained the true value in 86 to 89 percent of
-  the cases instead of 95. The intervals from the t distribution reached 90 to 95
-  percent.
+- **The interval describes other families of the same kind.** It shows how much the
+  savings could differ on functions that are not in the group. It is only valid for a
+  group that played no role in choosing the candidate. After many attempts on the
+  validation group, it is too optimistic there
+  ([Dwork et al., 2015](https://arxiv.org/abs/1506.02629)).
+- **Counts of families need no assumptions.** If a few families gain much more than the
+  others, the interval is too narrow: in a simulation with ten families, it then
+  contained the true value in 83 to 90 percent of the cases. The numbers of families
+  that got cheaper and more expensive don't have this problem.
+  [Demšar (2006)](https://www.jmlr.org/papers/volume7/demsar06a/demsar06a.pdf)
+  recommends such counts.
+- **Speed and robustness are shown separately.** In the average savings, an unsolved
+  case counts as twice the budget. A candidate that solves more cases therefore looks
+  faster, and by how much depends on the penalty and the budget.
+  [Koch et al. (2022)](https://arxiv.org/abs/2206.09787) warn that this can skew
+  results. The three shares and the savings on cases that both versions solved show
+  where the gain comes from.
+
+**Is this sound?** We did not find this exact combination elsewhere, but each part is
+common:
+
+- **Geometric means of cost ratios** are the standard for comparing solvers
+  ([Fleming and Wallace, 1986](https://dl.acm.org/doi/10.1145/5666.5673)), and most
+  reports leave it at that, without any interval.
+- **Averaging within groups and using a t interval over the group averages** is what
+  econometrics recommends for few groups
+  ([Ibragimov and Müller, 2010](https://www.princeton.edu/~umueller/tstat.pdf);
+  [Cameron and Miller, 2015](https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015_February.pdf)).
+- **The penalty of twice the budget** is used in SAT competitions.
+- **Holding out entire families** is stricter than usual. Work on agents that improve
+  algorithms mostly holds out other instances of the same kind.
+
+**Why no bootstrap?** Drawing families with replacement does not work with few families.
+In our simulation with ten families, which is what the likelihood sets have for the
+test, such intervals contained the true value in 86 to 89 percent of the cases instead
+of 95. The intervals from the t distribution reached 90 to 95 percent. The literature
+finds the same
+([Cameron, Gelbach and Miller, 2008](https://www.nber.org/system/files/working_papers/t0344/t0344.pdf);
+[Hesterberg, 2015](https://arxiv.org/abs/1411.5279)). Rank tests and Bayesian tests are
+more complex, and rank tests give no estimate of the savings.
 
 ### Costs and limits
 
@@ -1518,7 +1839,7 @@ results = om.run_benchmark(
     n_repetitions=10,
     seed=0,
 )
-results.save("first_run.pkl")
+results.save("first_run.zip")
 
 om.profile_plot(results)
 om.profile_plot(results, cost_model="numerical", max_cost=500)
@@ -1535,11 +1856,11 @@ off.
 1. **Create all data that plots and reports need, in as little run time as possible.** A
    run with default settings is enough for all plots, reports and scores with their
    default settings. Stricter tolerances or larger budgets have to be set before the
-   run. Only [stopping criteria](#ep04-stopping) need a second run.
+   run. Only [convergence criteria](#ep04-convergence-criteria) need a second run.
 1. **A failed run does not affect the others.** If an optimization raises an error, its
    evaluations up to this point and all other optimizations are kept.
 1. **Every kind of optimizer can be benchmarked.** This includes random algorithms,
-   multistart and the stopping criteria of an optimizer.
+   multistart and the convergence criteria of an optimizer.
 
 Treating all optimizers the same is not a goal of the run. A run that ends early because
 its problem is solved gets fewer evaluations than others, and a budget that is counted
@@ -1579,14 +1900,16 @@ off.
   This is about 6,600 for 10 parameters and 20,100 for 100. `max_cost` can also be a
   number or a function of `n`.
 - **A run ends when its target is reached.** The new argument is
-  `target_y_precision=1e-7`. This is the strictest tolerance that a plot, report or
-  score uses by default. A default run is therefore enough for everything that is judged
-  with default settings. Runs on problems without an exact solution never end at the
-  target, because a better value could still be found. `None` turns the target off.
+  `target_precision=1e-7`. This is the strictest tolerance that a plot, report or score
+  uses by default. A default run is therefore enough for everything that is judged with
+  default settings. Runs on problems without an exact solution never end at the target,
+  because a better value could still be found, see [below](#ep04-best-value). `None`
+  turns the target off.
 - **The target ends a run, tolerances judge it.** The names differ on purpose.
-  `target_y_precision` decides how long an optimization continues. `y_precision` in
-  plots decides how the recorded evaluations are interpreted. If results are judged with
-  a tolerance that is stricter than the target of their run, there is a warning.
+  `target_precision` decides how long an optimization continues. `precision` in plots,
+  reports and scores decides how the recorded evaluations are interpreted. If results
+  are judged with a tolerance that is stricter than the target of their run, there is a
+  warning.
 
 ```python
 results = om.run_benchmark(
@@ -1594,7 +1917,7 @@ results = om.run_benchmark(
     optimizers,
     max_cost=lambda n: 500 * n,
     cost_model="numerical",
-    target_y_precision=1e-9,
+    target_precision=1e-9,
 )
 ```
 
@@ -1615,11 +1938,23 @@ evaluations again.
 - **`cost_model="fun_evaluations"` counts as today.** The old argument is translated to
   it, so `max_criterion_evaluations=1000` gives the same budget as before.
 
-**How a run is ended:** The benchmark function raises an internal error, and
-`run_benchmark` returns the [unfinished result](#ep04-create-result) with all
-evaluations. The field `end` of the result says why a run ended. The optimizer also gets
-the budget as its own limit, because some algorithms plan with it, for example to lower
-a temperature. This limit is the largest number of evaluations the budget allows.
+(ep04-ending-runs)=
+
+**How a run is ended**
+
+- **The history is never inside the optimizer.** optimagic stores every evaluation
+  before the optimizer sees its value.
+- **After each evaluation or batch, `run_benchmark` checks the cost and the target.** If
+  one of them is reached, the function that the optimizer called raises an internal
+  error. An error in a user's function ends an optimization in the same way today.
+- **`run_benchmark` catches the error** and creates the
+  [unfinished result](#ep04-create-result) from the history. The field `end` of the
+  result says why a run ended.
+- **No algorithm ignores it.** We tested the 78 algorithms that were installed. All runs
+  ended after at most two more evaluations.
+- **The optimizer also gets the budget as its own limit**, because some algorithms plan
+  with it, for example to lower a temperature. This limit is the largest number of
+  evaluations the budget allows.
 
 **Why this rule?** Six optimizers ran on the 54 Moré-Wild problems and five of them on
 the 53 Cartis-Roberts problems whose functions need less than a millisecond, with 2 to
@@ -1629,17 +1964,18 @@ have cost and how many of these cases it cuts off:
 
 | **Budget**               | **Cost** | **Cases cut off** | **Of these, within 20 times the lowest cost** | **Budget for 100 parameters** |
 | ------------------------ | -------- | ----------------- | --------------------------------------------- | ----------------------------- |
-| `1000 * (n + 1)`         | 83%      | 0                 | 0                                             | 101,000                       |
-| `500 * n`                | 48%      | 16                | 2                                             | 50,000                        |
-| `3000 * sqrt(n + 1)`     | 35%      | 14                | 4                                             | 30,150                        |
-| **`2000 * sqrt(n + 1)`** | 26%      | 20                | 4                                             | 20,100                        |
-| 10,000 for all problems  | 17%      | 22                | 8                                             | 10,000                        |
-| `1000 * sqrt(n + 1)`     | 15%      | 34                | 9                                             | 10,050                        |
-| `100 * (n + 1)`          | 14%      | 63                | 26                                            | 10,100                        |
-| 1,000 for all problems   | 3%       | 107               | 48                                            | 1,000                         |
+| `1000 * (n + 1)`         | 90%      | 0                 | 0                                             | 101,000                       |
+| `500 * n`                | 52%      | 16                | 2                                             | 50,000                        |
+| `3000 * sqrt(n + 1)`     | 39%      | 14                | 4                                             | 30,150                        |
+| **`2000 * sqrt(n + 1)`** | 29%      | 20                | 4                                             | 20,100                        |
+| 10,000 for all problems  | 19%      | 22                | 8                                             | 10,000                        |
+| `1000 * sqrt(n + 1)`     | 17%      | 34                | 9                                             | 10,050                        |
+| `100 * (n + 1)`          | 15%      | 63                | 26                                            | 10,100                        |
+| 1,000 for all problems   | 4%       | 107               | 48                                            | 1,000                         |
 
-Costs are relative to `1000 * (n + 1)` without a target. All rows include that runs end
-when seven digits of the function value are correct.
+Costs are relative to `1000 * (n + 1)` without a target. All rows include that runs on
+problems with an [exact solution](#ep04-best-value) end when seven digits of the
+function value are correct. These are 59 of the 107 problems.
 
 - **The number of parameters says little about the cost.** The cheapest solution of a
   problem cost between 0.2 and 706 times `n + 1`. Small problems often need far more
@@ -1652,8 +1988,9 @@ when seven digits of the function value are correct.
   `2000 * sqrt(n + 1)` cuts off four of them. With 3,000 instead of 2,000, it is still
   four. With 1,000, it is nine.
 
-- **The target saves little if many runs fail.** It saves 49 percent on the Moré-Wild
-  problems, but only 17 percent in total, because unsolved runs cause most of the cost.
+- **The target saves little if many runs fail.** It saves 29 percent on the Moré-Wild
+  problems, but only 10 percent in total, because unsolved runs cause most of the cost
+  and only problems with an exact solution have a target.
 
 **Costs and limits**
 
@@ -1690,7 +2027,7 @@ when seven digits of the function value are correct.
 - **Counting function evaluations**, as today. Cost models would only be used to
   interpret results, which is simpler. But optimizers with derivatives would keep
   getting more out of the same budget.
-- **Ending runs that make no progress.** Benchopt stops when the last three results
+- **Ending runs that make no progress.** Benchopt ends a run when the last three results
   improve by less than a share of `1e-10` of the largest improvement so far. No budgets
   are needed. But this is a convergence criterion that we choose, and it cuts off
   optimizers that explore for a while before they improve.
@@ -1702,15 +2039,15 @@ when seven digits of the function value are correct.
 
 ### Turning off convergence criteria
 
-We keep `disable_convergence=True` as default. If an optimizer stops early, we do not
-know what it could have achieved. Moré and Wild (2009) and
+We keep `disable_convergence=True` as default. If an optimizer ends a run early, we do
+not know what it could have achieved. Moré and Wild (2009) and
 [Beiranvand, Hare and Lucet (2017)](https://arxiv.org/abs/1709.08242) do the same or
 recommend it.
 
 **Current situation:** Only the options `convergence_ftol_rel`, `convergence_xtol_rel`
 and `convergence_gtol_rel` are changed. All others stay active. For example, L-BFGS-B
-still stopped because of its absolute gradient tolerance in 47 of the 54 Moré-Wild
-problems.
+still ended its runs because of its absolute gradient tolerance in 47 of the 54
+Moré-Wild problems.
 
 **Proposal:** The options are found by their names, as defined in
 [EP-03](#eepalignment). There is no list or method per algorithm.
@@ -1730,17 +2067,17 @@ algorithm solves 34 instead of 39 problems. The option gets a different name and
 left alone. All such cases are part of the
 [list of algorithms to fix](ep-04-plan/algorithms-to-fix.md).
 
-(ep04-stopping)=
+(ep04-convergence-criteria)=
 
-### Measuring stopping criteria
+### Measuring convergence criteria
 
-The main results don't depend on stopping criteria: convergence criteria are turned off,
-and every evaluated point is judged. This is intended, but it leaves two questions
-unanswered. Does an optimizer stop when it should? And does it return its best point?
-Without an answer, we cannot tune the default convergence criteria of an algorithm.
+The main results don't depend on convergence criteria: they are turned off, and every
+evaluated point is judged. This is intended, but it leaves two questions unanswered.
+Does an optimizer end a run when it should? And does it return its best point? Without
+an answer, we cannot tune the default convergence criteria of an algorithm.
 
-**Proposal:** Stopping criteria are measured in separate runs, with one new argument for
-judging and one new report.
+**Proposal:** Convergence criteria are measured in separate runs, with one new argument
+for judging and one new report.
 
 ```python
 results = om.run_benchmark(
@@ -1752,7 +2089,7 @@ results = om.run_benchmark(
     disable_convergence=False,
 )
 
-om.benchmarking.stopping_report(results, y_precision=1e-6)
+om.benchmarking.convergence_criteria_report(results, precision=1e-6)
 om.benchmarking.cost_score(results, judged_point="returned")
 ```
 
@@ -1765,23 +2102,23 @@ om.benchmarking.cost_score(results, judged_point="returned")
   `"returned"`, a problem is solved if the point that the optimizer returns reaches the
   tolerance, and its cost is the cost of the entire run. This is what a user
   experiences. OptiProfiler has the same two ways of judging.
-- **`stopping_report`** has one row per optimizer and the following columns for one
-  tolerance:
+- **`convergence_criteria_report`** has one row per optimizer and the following columns
+  for one tolerance:
 
-| **Column**        | **Share of problems in which ...**                                                          |
-| ----------------- | ------------------------------------------------------------------------------------------- |
-| Solved            | the returned point reaches the tolerance                                                    |
-| Stopped too early | the optimizer stopped by itself, and the returned point does not reach the tolerance        |
-| Did not stop      | the run was ended at the budget                                                             |
-| Lost best point   | an evaluated point reaches the tolerance, but the returned point does not                   |
-| Extra cost        | not a share: the cost of the entire run divided by the cost at which the problem was solved |
+| **Column**         | **Share of problems in which ...**                                                          |
+| ------------------ | ------------------------------------------------------------------------------------------- |
+| Solved             | the returned point reaches the tolerance                                                    |
+| Ended too early    | the optimizer ended the run by itself, and the returned point does not reach the tolerance  |
+| Reached the budget | the run was ended at the budget                                                             |
+| Lost best point    | an evaluated point reaches the tolerance, but the returned point does not                   |
+| Extra cost         | not a share: the cost of the entire run divided by the cost at which the problem was solved |
 
 - **Extra cost** is the median over all solved problems. A value of 1.5 means that an
   optimizer typically continues for half as long as it needed to solve the problem.
-- **"Stopped too early" also contains problems that an optimizer cannot solve at all.**
+- **"Ended too early" also contains problems that an optimizer cannot solve at all.**
   The main results show which ones these are.
 - **Tuning needs one number.** `cost_score` with `judged_point="returned"` punishes
-  stopping too early as an unsolved problem and stopping too late as cost. The
+  ending too early as an unsolved problem and ending too late as cost. The
   [three groups of functions](#ep04-overfitting) are used in the same way as for other
   changes, because `improvement_report` has the argument as well.
 - **The main results stay separate.** The defaults are `disable_convergence=True` and
@@ -1815,11 +2152,8 @@ optimizers = {
 }
 ```
 
-- **Costs are calculated as for every other history**, with the same cost models. The
-  budget applies to the entire multistart optimization.
-- **Parallel multistart uses [batches](#ep04-parallel-costs).** The exploration is
-  evaluated in batches of `n_cores` points. Local optimizations that run at the same
-  time share their batches, so a group of them costs as much as its longest member.
+- **Costs are calculated with the same cost models** as for every other history. Budget
+  and target apply to the entire multistart optimization.
 - **`OptimizeResult.history` does not change.** It stays the history of the best local
   optimization.
 - **`criterion_plot` and `params_plot` use the new history** instead of combining the
@@ -1830,43 +2164,170 @@ optimizers = {
   [EP-05](#eeplogging) is implemented.
 - **Multistart needs bounds**, which all problems in the global sets have.
 
-### Several runs for random algorithms
+(ep04-parallel-multistart)=
+
+**Parallel multistart:** Multistart runs local optimizations in groups of `batch_size`
+start points, which is `n_cores` by default. A group has to finish before the next one
+starts, because the next start points are mixed with the best result of the whole group.
+Cores of local optimizations that end early wait. An example with four cores, 100 sample
+points and a price of one per evaluation:
+
+```text
+cost  0      25                       225
+      |expl. |-- 1 (80) ---|          |-- 5 ...
+             |-- 2 (120) -----|       |-- 6 ...
+             |-- 3 (60) -|            |-- 7 ...
+             |-- 4 (200) -------------|-- 8 ...
+```
+
+- **The exploration is evaluated in [batches](#ep04-parallel-costs)** of `batch_size`
+  points. In the example, it costs 25.
+- **Every local optimization has its own clock.** Its cost is calculated from its own
+  evaluations and batches, as without multistart. A local optimizer can therefore also
+  be parallel.
+- **A group costs as much as its longest member.** The first group costs 200. On one
+  core, it would cost 460.
+- **The cost of an evaluation** is the cost at which its group started plus the cost on
+  its own clock. The 50th evaluation of the second optimization has a cost of 75. If it
+  solves the problem, the problem is solved at a cost of 75.
+- **A group counts as simultaneous, also if `batch_size` is larger than `n_cores`.**
+  Batches of evaluations are counted in the same way. Costs are therefore calculated and
+  not measured, and they are the same on every computer.
+
+(ep04-repetitions)=
+
+### Repetitions for random algorithms and noisy problems
 
 **Current situation:** Each optimizer runs once per problem, even if its result depends
-on random numbers.
+on random numbers. Such results cannot be reproduced:
 
-**Proposal:** `run_benchmark` gets the arguments `n_repetitions=1` and `seed`. The run
-time grows with the number of repetitions.
+- **Random algorithms get no seed.** 40 of the 45 options `seed` of our algorithms have
+  the default `None`, so every run draws other numbers.
+- **Noise depends on the other runs.** With the same `seed`, a noisy run gave other
+  results when we used two cores instead of one, left out a problem or added an
+  optimizer. All problems share one random number generator, and with several cores
+  every process gets a copy of it.
 
-- All algorithms with the option `seed` are repeated. These are 55 of 92 algorithms.
-  Others run once.
-- Each repetition gets its own seed. It is calculated from `seed`, the names of the
-  problem and the optimizer and the number of the repetition. Adding an optimizer or a
-  problem therefore does not change the other results.
-- In profiles, each of ten repetitions counts as a tenth of a problem. If an optimizer
-  solves a problem in seven of ten runs, this adds 0.7 solved problems. Beiranvand, Hare
+**Proposal:** `run_benchmark` gets the arguments `n_repetitions=1` and `seed`.
+
+- **A run is repeated if something in it is random:** the problem has noise, or the
+  optimizer has an option `seed` that the user did not set. 55 of 92 algorithms have
+  one. All other runs happen once.
+- **Noise and a random optimizer together give `n_repetitions` runs**, not their square.
+  Repetition `r` uses the noise and the optimizer seed with the number `r`.
+- **A repetition does not change the problem.** Start points, shift, jumps and undefined
+  regions stay the same.
+- **Every run gets two seeds**, which are calculated from numbers and names, see
+  [random numbers](#ep04-seeds):
+  - The seed of the noise comes from the seed of the problem and `r`. In a repetition,
+    all optimizers therefore get the same noise, for example at the start point.
+  - The seed of the optimizer comes from `seed`, the names of the problem and the
+    optimizer and `r`.
+- **Both seeds are stored in the result.** A single run can therefore be repeated
+  without `run_benchmark`.
+- **The first repetition is the run without repetitions.** More repetitions can be run
+  later and [merged](#ep04-results).
+- **The default stays one repetition**, so that quick benchmarks stay quick. The
+  documentation recommends at least five for random algorithms and noisy problems, which
+  is what OptiProfiler uses by default in these cases.
+
+**With the same seeds, a run gives the same result**, on any number of cores and
+whatever else is part of the benchmark. Every known pitfall has a rule:
+
+| **Pitfall**                                                       | **Rule**                                                                                               |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| A generator is shared, and every process gets a copy              | No generator is shared or passed on. Every run creates its own from a number.                          |
+| Results depend on the order of the runs                           | Seeds are calculated from names and the number of the repetition, never from the order.                |
+| The points of a batch are evaluated in several processes          | `run_benchmark` evaluates them [one after the other](#ep04-parallel-costs), in the process of the run. |
+| Python's `hash` gives other numbers in every process              | It is not used.                                                                                        |
+| A library ignores its seed, as `pyswarms` and `pygad` in our test | The algorithm is fixed or listed in the documentation. A test checks all algorithms.                   |
+
+**How repeated runs are judged**
+
+- **Each of `k` repetitions counts as `1 / k` of a problem.** If an optimizer solves a
+  problem in seven of ten repetitions, this adds 0.7 solved problems. Beiranvand, Hare
   and Lucet (2017) recommend a similar approach.
-- If a user sets the seed of an algorithm, it runs only once.
+- **Repetition `r` is compared with repetition `r` of the other optimizers.** A
+  performance profile divides by the lowest cost of a problem. This is the lowest cost
+  in the same repetition, as in OptiProfiler. Ratios are never below one, so the value
+  of a profile at one stays the share of runs in which an optimizer was the best. The
+  lowest cost of all repetitions would reward single lucky runs, and more so with every
+  additional repetition.
+- **A run that was not repeated** counts with the same result in every repetition.
+- **If optimizers have different numbers of repetitions**, such comparisons use the
+  smallest number for each problem and ignore the other repetitions. There is a warning.
+- **Scores and `improvement_report`** average over the repetitions of an optimizer
+  first. They compare averages and need no pairs.
+
+**Costs and limits**
+
+- **The run time of all repeated runs grows with the number of repetitions.**
+- **With the default, a random result is one draw.** It can be reproduced, but another
+  seed can give another result. A benchmark averages over many problems, which reduces
+  the effect but does not remove it.
+- **Parallel optimizers choose their points for the number of cores in their options.**
+  Another number there is another optimizer. Only the cores of `run_benchmark` never
+  change a result.
+
+(ep04-errors)=
 
 ### Errors
 
-**Current situation:** `run_benchmark` has the argument `error_handling`. With the
-default `"continue"`, an optimization that raises an error is stored as an error message
-and the benchmark goes on. Its evaluations before the error are lost. With `"raise"`,
-the whole benchmark stops.
+**Current situation:** `run_benchmark` has the argument `error_handling`.
+
+- **With the default `"continue"`**, an optimization that raises an error is stored as
+  an error message, and the benchmark goes on. Its evaluations before the error are
+  lost: plots treat it as a run that only evaluated the start parameters.
+- **With `"raise"`**, the whole benchmark ends, and the results of all optimizations
+  that were finished are lost.
 
 **Proposal**
 
-- **The benchmark always goes on.** The argument `error_handling` of `run_benchmark` is
-  deprecated. Until it is removed, `"raise"` still stops the benchmark. Errors are
-  listed in `traceback_report` and counted in `benchmark_summary`.
-- If an optimizer raises an error, the evaluations before the error are kept in an
-  unfinished `OptimizeResult`.
-- An algorithm that does not collect a history leads to an entry in the
-  `traceback_report`. Currently, it stops the whole benchmark.
-- `OptimizeOptions` gets the field `error_handling`. Its default is `"raise"`, as in
-  `minimize`. It decides what happens at [failed evaluations](#ep04-failed-evaluations),
-  also in [undefined regions](#ep04-difficulties).
+- **The benchmark always goes on.** One failing run should not cost the results of all
+  others. The argument `error_handling` of `run_benchmark` is deprecated. Until it is
+  removed, `"raise"` still ends the benchmark.
+- **The evaluations before an error are kept** in an
+  [unfinished result](#ep04-create-result). An error of the optimizer is caught in the
+  same place as the internal error that [ends a run](#ep04-ending-runs).
+- **A run with an error is judged like every other run**, by the evaluations before the
+  error. If one of them solved the problem, it counts as solved. Only if the
+  [returned point](#ep04-convergence-criteria) is judged, it counts as unsolved, because
+  nothing was returned.
+- **Errors stay visible.** The result has `end="error"` and the traceback.
+  `traceback_report` lists all errors, `benchmark_summary` counts them, and
+  `convergence_plot` marks them.
+- **Errors in the function are a separate setting.** `OptimizeOptions` gets the field
+  `error_handling`. Its default is `"raise"`, as in `minimize`. It decides what happens
+  at [failed evaluations](#ep04-failed-evaluations), also in
+  [undefined regions](#ep04-difficulties). With `"raise"`, a failed evaluation ends the
+  run with an error. With `"continue"`, the optimizer gets a penalty and goes on.
+
+**Costs and limits**
+
+- **A mistake that affects all runs is only seen at the end**, for example a wrong name
+  of an option. With `"raise"`, the first run showed it. Such mistakes are found faster
+  with a single call of `minimize`.
+
+(ep04-compat-running)=
+
+### Breaking changes and deprecations
+
+**Deprecations**
+
+| **Before**                                                         | **After**                                                                  | **Until version `0.7.0`**                                    |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `error_handling` in `run_benchmark`                                | removed, the benchmark always goes on                                      | accepted, `"raise"` still ends the benchmark                 |
+| `max_criterion_evaluations` in `run_benchmark`                     | `max_cost`                                                                 | translated to `max_cost` with `cost_model="fun_evaluations"` |
+| lists of algorithms and dictionaries of options in `run_benchmark` | dictionaries with algorithms or `OptimizeOptions`, see [EP-02](#eeptyping) | translated                                                   |
+
+**Breaking changes**
+
+| **Change**                                                                                                   | **Why there is no deprecation period**                   |
+| ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------- |
+| The default budget in `run_benchmark` is `2000 * sqrt(n + 1)` and includes derivatives                       | the old default cuts off many solved cases               |
+| `run_benchmark` ends a run on a problem with an exact solution when seven digits are correct                 | no default plot needs more digits, and it saves run time |
+| `disable_convergence=True` turns off all convergence criteria                                                | the old behavior is an error                             |
+| `run_benchmark` evaluates the points of a batch one after the other, see [cost models](#ep04-parallel-costs) | starting workers takes longer than the evaluations       |
 
 (ep04-results)=
 
@@ -1902,8 +2363,8 @@ Running a benchmark is expensive. No run should have to be repeated:
 1. **Old results can be judged in new ways**, with other prices, tolerances, budgets and
    plots.
 
-Continuing a run with a larger budget is not possible. Algorithms cannot be stopped and
-started again at the same point.
+Continuing a run with a larger budget is not possible. Algorithms cannot be interrupted
+and started again at the same point.
 
 ### Proposal
 
@@ -1933,6 +2394,8 @@ class BenchmarkResults(Mapping[BenchmarkKey, BenchmarkResult]):
 
     def rename_optimizers(self, names: Mapping[str, str]) -> BenchmarkResults: ...
 
+    def rename_problems(self, names: Mapping[str, str]) -> BenchmarkResults: ...
+
     def save(self, path: str | Path) -> None: ...
 
     @classmethod
@@ -1941,8 +2404,9 @@ class BenchmarkResults(Mapping[BenchmarkKey, BenchmarkResult]):
 
 - **`merge`** raises an error if two different problems have the same name, for example
   because a function was [corrected](#ep04-selection) in between or because the noise
-  has a different size, or if the same key occurs twice. Users can rename optimizers
-  first, for example to compare two versions of the same algorithm.
+  has a different size, or if the same key occurs twice. Users can rename optimizers or
+  problems first, for example to compare two versions of the same algorithm or two sizes
+  of noise.
 - **Plots and reports** get the results as only positional argument, e.g.
   `om.profile_plot(results)`.
 
@@ -1971,6 +2435,9 @@ class BenchmarkProblemInfo:
     undefined_regions: BenchmarkUndefinedRegions | None
     jumps: BenchmarkJumps | None
     noise: BenchmarkNoise | None
+
+    seed: int
+    """The seed of the problem, from which the noise of each repetition is derived."""
 ```
 
 A single result looks as follows:
@@ -1978,7 +2445,9 @@ A single result looks as follows:
 ```python
 @dataclass(frozen=True)
 class BenchmarkResult:
-    optimize_result: OptimizeResult
+    history: History
+    """All evaluations, without their parameters. For multistart, the history of the
+    whole optimization."""
 
     noise_free_fun: NDArray[np.float64]
     """Function value without noise, one entry per evaluation."""
@@ -1986,12 +2455,27 @@ class BenchmarkResult:
     constraint_violation: NDArray[np.float64] | None
     """Largest violation of a bound or constraint, one entry per evaluation."""
 
-    end: Literal["stopped", "target", "budget", "error"]
-    """Whether the optimizer stopped by itself, was ended by run_benchmark at the target
-    or at the budget, or raised an error."""
+    params: NDArray[np.float64]
+    """The point that the optimizer returned, or the best evaluated point if the run
+    was ended."""
+
+    end: Literal["finished", "target", "budget", "error"]
+    """Whether the optimizer ended the run by itself, was ended by run_benchmark at the
+    target or at the budget, or raised an error."""
+
+    message: str | None
+    """The message of the optimizer."""
+
+    traceback: str | None
+
+    optimizer_seed: int | None
+    """The seed that run_benchmark gave to the optimizer. None if the optimizer has no
+    option seed or the user set it."""
+
+    noise_seed: int | None
+    """The seed of the noise in this run. None without noise."""
 
     run_info: BenchmarkRunInfo
-    traceback: str | None = None
 
 
 @dataclass(frozen=True)
@@ -2004,9 +2488,12 @@ class BenchmarkRunInfo:
     cost_model: CostModel | str
     """The cost model with which run_benchmark counted the run."""
 
-    target_y_precision: float | None
+    target_precision: float | None
     disable_convergence: bool
-    seed: int | None
+
+    seed: int
+    """The number from which run_benchmark derived all random numbers."""
+
     optimagic_version: str
 
     optimizer_package: str
@@ -2018,44 +2505,110 @@ class BenchmarkRunInfo:
     """The calculations of the benchmark functions are part of optimagic-rust."""
 ```
 
-The arrays with one entry per evaluation are calculated directly after the optimization,
-while the benchmark function is still available. If results with different `run_id` are
-compared with recorded overhead, there is a warning.
+If results with different `run_id` are compared with recorded overhead, there is a
+warning.
 
-The separate fields for the histories of parameters, times and batches are removed. They
-are part of `optimize_result.history`.
+**Why are there four classes?** There are three kinds of information: a problem, a call
+of `run_benchmark` and a single run. Each has one class, and `BenchmarkResults` collects
+them. `BenchmarkKey` is only a tuple with names.
 
-**Size:** Parameters need most of the space. A run with 100 parameters and 100,000
-evaluations needs about 80 megabytes. No plot or report needs them. By default,
-`run_benchmark` therefore removes the parameters from the history. They are kept with
-`store_params=True`.
+- **`BenchmarkProblemInfo` is not `BenchmarkProblem`**, because functions and
+  constraints cannot be stored. Files would no longer be readable when a function
+  changes.
+- **One object with three tables** (problems, runs and evaluations) would be the
+  smallest design. But [EP-02](#eeptyping) replaced tables and dictionaries by typed
+  objects, and the description of noise or scaling does not fit into the cell of a
+  table.
 
-### File formats
+**A result contains no `OptimizeResult`.** It contains the history and the few values
+that plots and reports need. What `run_benchmark` returns is therefore exactly what a
+file contains, and results behave the same before saving and after loading. The separate
+fields for the histories of parameters, times and batches are removed. They are part of
+`history`.
 
-`save` and `load` support two formats. The format is determined by the file extension.
+(ep04-no-params)=
 
-|                    | **Pickle (`.pkl`)**                             | **Stable format (`.zip`)**                       |
-| ------------------ | ----------------------------------------------- | ------------------------------------------------ |
-| **Content**        | the complete object                             | everything that is needed for plots and reports  |
-| **Implementation** | pickle file with the version of optimagic       | JSON for descriptions, NumPy files for histories |
-| **Readable by**    | the same or a similar version of optimagic      | all later versions and other languages           |
-| **Use case**       | everyday work, looking at a single optimization | publications, long-term comparisons              |
+**Parameters of evaluations are not stored.** They would need most of the space: a run
+with 100 parameters and 100,000 evaluations needs about 80 megabytes with them and about
+6 without. No plot or report needs them.
 
-- If a pickle file cannot be loaded, the error message contains the version of optimagic
-  with which it was created. As with all pickle files, users should only open files they
-  trust.
-- The stable format has its own version number. It has no new dependencies. The field
-  `algorithm_output` and other objects that only one algorithm knows are not saved.
+- **The history is collected without parameters**, with the option that
+  [EP-05](#eeplogging) adds for this.
+- **The values without noise and the violations of constraints are collected during the
+  run.** The benchmark function returns them as additional information of each function
+  value (`info`), which EP-05 makes a part of every history. Today, they are calculated
+  after the run from the stored parameters, and every point of a noisy problem is
+  evaluated twice.
+- **The relevant parts of EP-05 are implemented first:** its records and the connection
+  of loggers and histories. Otherwise, we would have to store parameters during a run
+  and remove them afterwards, and replace this code later.
+- **One point per run is kept** in `params`, so users who care about parameters can
+  still judge where a run ended.
+
+### File format
+
+`results.save("results.zip")` writes a `.zip` file, and `BenchmarkResults.load` reads
+it.
+
+- **Content:** text files that describe the problems and runs, and NumPy files for the
+  histories.
+- **It can be read by all later versions of optimagic** and, because it only uses common
+  formats, by other languages. It has its own version number.
+- **It has no new dependencies.**
+- **There is no second format for the complete objects**, such as a pickle file. Its
+  only advantage would be the complete `OptimizeResult` of each run. A single run can be
+  repeated with `minimize` instead, because its [seeds](#ep04-repetitions) are stored.
+  Pickle files can only be read by similar versions of optimagic and are unsafe to open
+  if they come from others.
+
+**The file can be read without optimagic, also by AI agents.** They work best with files
+that explain themselves and whose text part can be read in pieces:
+
+- **The file contains its own description:** a `README.md` that explains all files and
+  fields.
+- **One line of JSON per run and per problem**, in `runs.jsonl` and `problems.jsonl`.
+  The fields have the names of the Python attributes. Tools such as `head`, `grep`, `jq`
+  and pandas can read them without loading a history.
+- **Each run has three summary numbers:** the number of evaluations, the best value
+  without noise and the share of the possible improvement that is missing at the end.
+  Which runs reached a tolerance of `1e-3` can be answered in one line. `load` ignores
+  these numbers and calculates everything from the histories.
+- **Histories are loaded one by one.** The line of a run names the file with its arrays.
+
+The first choice for an agent stays optimagic itself: every report and plot returns its
+table with [`return_data=True`](#ep04-plots).
+
+**Why not a SQLite database?** One file with tables for problems, runs and evaluations
+could be queried with SQL and needs no new dependency either. But a history with 100,000
+evaluations needs 3.4 megabytes as compressed NumPy file and 6.7 in SQLite, arrays load
+faster from NumPy files, and [EP-05](#eeplogging) removes SQLite from optimagic. With
+the summary numbers, most questions need no SQL. Parquet would need a new dependency.
 
 ### Costs and limits
 
 - **Code that works with the dictionaries breaks.** Results are objects, keys have one
   more entry, and plots don't accept results from earlier versions. There is no
   deprecation period, because we would have to keep two formats of results.
-- **The stable format has to be maintained.** Every later change to the results has to
+- **The file format has to be maintained.** Every later change to the results has to
   keep old files readable.
-- **Parameters are not stored by default**, so an analysis that needs them requires a
-  run with `store_params=True`.
+- **Looking at a single optimization in detail needs a second run**, with `minimize` and
+  the stored seeds. This concerns the parameters of all evaluations and the output of
+  the algorithm.
+- **The order of implementation is less free.** The benchmark results need the first
+  part of [EP-05](#eeplogging), including its open decision on how loggers and histories
+  are connected.
+
+(ep04-compat-results)=
+
+### Breaking changes and deprecations
+
+**Breaking changes**
+
+| **Change**                                                                                              | **Why there is no deprecation period**         |
+| ------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `run_benchmark` returns `BenchmarkResults`; keys have an additional entry for the repetition            | we would have to keep two formats of results   |
+| Single results are objects without the separate histories and without the parameters of each evaluation | same reason; parameters need most of the space |
+| Plots and reports don't accept results from earlier versions                                            | same reason                                    |
 
 (ep04-solved)=
 
@@ -2064,12 +2617,14 @@ evaluations needs about 80 megabytes. No plot or report needs them. By default,
 A problem counts as solved at the first evaluation with
 
 ```
-fun(x) <= fun(solution) + tolerance * (fun(start) - fun(solution))
+fun(x) <= fun(best) + tolerance * (fun(start) - fun(best))
 ```
 
-This section defines the parts of this rule: which value is used as the solution, which
-tolerances apply, why parameters are no longer compared, and what changes for problems
-with constraints.
+`fun(best)` is the best value that is possible, usually the stored solution. The
+tolerance is the share of the possible improvement that may still be missing. This
+section defines the parts of the rule: what the best value is, which tolerances apply,
+why parameters are no longer compared with the solution, and how points are judged that
+violate constraints.
 
 ### Goals
 
@@ -2083,36 +2638,59 @@ with constraints.
    known value, a problem may have several solutions, and points may violate
    constraints.
 
-For the third goal, all plots, reports and scalar metrics get their data from two
-internal functions:
-
-1. `get_benchmark_data` returns a table with one row per evaluation. It contains the
-   problem, optimizer, repetition, cost and the share of the possible improvement that
-   is still missing.
-1. `get_solution_costs` returns the cost of solving each problem for one or several
-   tolerances. It is infinite if a problem was not solved.
+(ep04-best-value)=
 
 ### What counts as the best value
 
 **Current situation:** Results are always compared to the stored solution. Better values
-are cut off, even if the stored solution is only the best one known so far.
+are cut off, even if the stored solution is only the best value known so far.
 
-**Proposal:** We compare to the known solution whenever possible. If it is not known, or
-only the best value found so far is known, we use the best value in the results if it is
-lower. Moré and Wild (2009) always use the best value that was found.
+**Proposal:** `BenchmarkSolution` states whether a solution is exact or only the best
+one that is known. There are three situations:
 
-For problems with an exact solution, the results of an optimizer therefore do not depend
-on the other optimizers. The disadvantage is that some problems may be solved by no
-optimizer. This has to be visible. New is therefore a horizontal line in `profile_plot`
-for the share of problems that were solved by at least one optimizer.
+| **What is known** | **Results are compared with**                                   | **Depends on the other optimizers**       | **Runs end at the target** |
+| ----------------- | --------------------------------------------------------------- | ----------------------------------------- | -------------------------- |
+| exact solution    | the stored value                                                | no                                        | yes                        |
+| best known value  | the lower one of the stored value and the best value in results | only if an optimizer finds a better value | no                         |
+| nothing           | the best value in the results                                   | yes                                       | no                         |
+
+- **Exact solutions are known without an optimizer**, for example because all residuals
+  are zero at parameters that can be stated. This applies to 23 of the 54 Moré-Wild
+  problems and to 36 of the 53 Cartis-Roberts problems in our test. All other stored
+  solutions are best known values.
+- **Best known values get beaten.** In 3 of these 107 problems, an optimizer found a
+  lower value than the stored one, by up to 0.05 percent of the possible improvement.
+  Cutting off better values, as today, would hide that a stored solution is wrong.
+- **A run cannot end at a value that may still be beaten.** Only exact solutions are
+  therefore [targets](#ep04-budgets). This is the price of the rule: runs on the other
+  problems continue until their budget is used up.
+- **The best value in the results** is the best value of all runs in the results that a
+  plot or report gets. For problems without an exact solution, `subset` and `merge` can
+  therefore change what counts as solved. Moré and Wild (2009) always use the best value
+  that was found.
+- **Some problems may be solved by no optimizer.** This has to be visible.
+  `profile_plot` gets a horizontal line for the share of problems that were solved by at
+  least one optimizer.
+
+**Special cases**
+
+| **Case**                                                                      | **Rule**                                                                                                                                      |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| A value is lower than an exact solution                                       | It counts as the solution. If the difference is more than a rounding error, there is a warning: the stored solution or the function is wrong. |
+| The start value is not higher than the best value, so nothing can be improved | Error that names the problem. No problem in our sets is affected.                                                                             |
+| The start value is not finite                                                 | Error that names the problem.                                                                                                                 |
 
 (ep04-tolerances)=
 
 ### Tolerances
 
-- **`y_precision` keeps its default of `1e-4`.**
-- With `None`, no problem counts as solved, and lines are not cut.
-- A tolerance below the target of a run leads to a warning, because `run_benchmark`
+- **A tolerance is the share of the possible improvement that may be missing.** With
+  `1e-4`, 99.99 percent are achieved. If the start value is 100 and the best value is 0,
+  the problem is solved at the first value of at most 0.01.
+- **`precision` replaces `y_precision`** and keeps the default of `1e-4`. Results are
+  only judged by function values, so the name no longer needs to say which precision is
+  meant. The same applies to `target_precision` of `run_benchmark`.
+- **A tolerance below the target of a run leads to a warning**, because `run_benchmark`
   [ended the run](#ep04-budgets) when the target was reached.
 
 **Postponed: absolute tolerances and user-defined rules**
@@ -2121,7 +2699,9 @@ for the share of problems that were solved by at least one optimizer.
   tolerance comparable across problems whose function values have very different sizes.
   It does not fit every case: a user may know which absolute error matters in an
   application, and benchmarks for global optimization such as
-  [COCO](https://arxiv.org/abs/1605.03560) use absolute targets.
+  [COCO](https://arxiv.org/abs/1605.03560) use absolute targets. Absolute errors can
+  already be shown in `convergence_plot` and [`accuracy_plot`](#ep04-new-plots), but
+  they don't decide what counts as solved.
 - **Other rules can be added later without a breaking change.** The natural form is an
   object that calculates the error of every evaluation, while the tolerances stay
   arguments of the plots. We found no benchmarking tool that offers this, and add it
@@ -2129,22 +2709,33 @@ for the share of problems that were solved by at least one optimizer.
 
 (ep04-judging-parameters)=
 
-### Judging by parameters is removed
+### `x_precision` and `stopping_criterion` are removed
 
-**Current situation:** The argument `stopping_criterion` of plots and reports selects
-whether function values (`"y"`, the default), parameters (`"x"`) or both are compared,
-and `x_precision` is the tolerance for parameters. The error in the parameters is the
-Euclidean distance to the stored solution, divided by the distance of the start
-parameters. With `distance_measure="parameter_distance"`, `convergence_plot` shows this
-distance instead of the function value. This has four problems:
+**Current situation:** Plots and reports can also compare the parameters of each
+evaluation with the stored solution.
+
+- **`stopping_criterion`** selects whether function values (`"y"`, the default),
+  parameters (`"x"`) or both are compared.
+- **`x_precision`** is the tolerance for parameters. The error is the Euclidean distance
+  to the stored solution, divided by the distance of the start parameters.
+- **`distance_measure="parameter_distance"`** makes `convergence_plot` show this
+  distance instead of the function value.
+
+We checked for how many problems such a comparison says something:
+
+|                                                            | **Moré-Wild** | **Cartis-Roberts** |
+| ---------------------------------------------------------- | ------------- | ------------------ |
+| Problems in our test                                       | 54            | 53                 |
+| of these, with one solution that we could confirm          | 32            | 23                 |
+| of these, the function also determines all parameters well | 19            | 15                 |
+
+Comparing parameters has four problems:
 
 - **Many problems have several solutions.** An optimizer can then be right and still far
-  from the stored solution. In our test, we could confirm a unique solution for 32 of
-  the 54 Moré-Wild problems and for 23 of 53 Cartis-Roberts problems. Today, all
-  problems are judged.
+  from the stored solution. Today, parameters are compared for all problems.
 - **A flat function does not determine its parameters.** If the function value hardly
   reacts to some direction, the parameters stay inaccurate although the function value
-  is as good as it gets. Only 19 and 15 of the problems above are free of this.
+  is as good as it gets.
 - **Parameters with large values dominate.** The Euclidean distance adds up the errors
   of all parameters, so parameters on a small scale are hardly checked.
 - **The defaults don't fit together.** Near a minimum, the error in the function value
@@ -2152,20 +2743,22 @@ distance instead of the function value. This has four problems:
   `x_precision=1e-4` is therefore as strict as eight digits in the function value, while
   `y_precision=1e-4` asks for four.
 
-**Proposal:** Results are only judged by function values. `stopping_criterion`,
-`x_precision` and the argument `distance_measure` of `convergence_plot` are removed.
-Nothing needs the parameters of each evaluation after a run, so they are only kept with
-[`store_params=True`](#ep04-results).
+**Proposal:** Results are only judged by function values. The arguments
+`stopping_criterion` and `x_precision` of plots and reports and `distance_measure` of
+`convergence_plot` are removed. Nothing needs the parameters of each evaluation after a
+run, so they are [not stored](#ep04-no-params).
 
-**Why do we not repair it?**
+**Why do we not repair the comparison of parameters?**
 
-- **Other benchmarks don't do it.** Moré and Wild (2009), OptiProfiler and COCO only
-  judge by function values. The exception we found are the
+- **Other benchmarks don't compare parameters.** Moré and Wild (2009), OptiProfiler and
+  COCO only judge by function values. The exception we found are the
   [reference datasets of NIST](https://www.itl.nist.gov/div898/strd/nls/nls_info.shtml)
   for nonlinear regression, where the estimated parameters are the result.
-- **It would apply to a third of the problems**, the 34 of 107 from above.
+- **It would apply to a third of the problems**, the 34 of 107 in the last row of the
+  table.
 - **It would add little.** On these 34 problems, we judged 159 runs by function values
-  with `1e-4` and by parameters with `1e-2`. The verdict was the same in 157 of them.
+  with a tolerance of `1e-4` and by parameters with `1e-2`. The same runs counted as
+  solved, except for two.
 - **It would need rules for which there is no standard.** We tested five definitions of
   the error in the parameters, and each has cases in which it fails. For example, 8
   percent of the parameters start at their solution and have no error at the start to
@@ -2175,51 +2768,82 @@ Nothing needs the parameters of each evaluation after a run, so they are only ke
 
 **Costs and limits**
 
-- **Users who care about parameters have to judge them themselves.** This mainly
+- **Users who care about parameters have to compare them themselves.** This mainly
   concerns own problems in which the parameters are the result, for example in
-  estimation. With `store_params=True`, the results contain the parameters of all
-  evaluations. A user-defined rule for what counts as solved is
-  [postponed](#ep04-tolerances).
-- **Code that judges by parameters stops working without a deprecation period**, see the
-  [breaking changes](#ep04-compatibility).
+  estimation. The results contain the point at which each run ended. For the parameters
+  of all evaluations, a run has to be repeated with `minimize`. A user-defined rule for
+  what counts as solved is [postponed](#ep04-tolerances).
+- **Code that uses `x_precision`, `distance_measure="parameter_distance"` or a value of
+  `stopping_criterion` other than `"y"` no longer works**, without a deprecation period,
+  see the [breaking changes](#ep04-compat-solved).
 
 (ep04-judging-constraints)=
 
 ### Constraints
 
-A point that violates the constraints can have a better function value than the
-solution. For example, COBYLA evaluated a point with a value of 1.61 although the
-constrained minimum is 2.0. Today, this counts as solved. The same can happen at the
-start: a start point that violates a nonlinear constraint can have a lower function
-value than the solution. The share of the improvement that is still missing is then not
-defined.
+**Current situation:** Only the function value is judged. For problems with constraints,
+two things go wrong:
 
-**Proposal:** We adopt the rule of OptiProfiler. For problems with constraints, points
-are judged by a merit value. It combines the function value `f` and the violation `v`,
-which is the largest violation of any bound or constraint:
+- **A point that violates the constraints can count as the solution.** For example,
+  COBYLA evaluated a point with a value of 1.61 although the constrained minimum is 2.0.
+  Today, this counts as solved.
+- **The start point can be better than the solution.** A start point that violates a
+  nonlinear constraint can have a lower function value than the solution. The possible
+  improvement is then negative, and the rule above is not defined.
 
-| **Violation**  | **Merit value**      | **Meaning**                           |
-| -------------- | -------------------- | ------------------------------------- |
-| `v <= v1`      | `f`                  | the point counts as feasible          |
-| `v1 < v <= v2` | `f + 1e5 * (v - v1)` | the violation is added as a penalty   |
-| `v > v2`       | infinite             | the point never counts as improvement |
+**Proposal:** We adopt the rule of OptiProfiler. For problems with bounds or
+constraints, every point gets a merit value, which takes the place of the function value
+in the rule above. It combines the function value `f` with the violation `v`, the
+largest violation of any bound or constraint:
 
-The limits depend on the violation at the start point, `v0`. They are
-`v1 = min(0.01, 1e-10 * max(1, v0))` and `v2 = max(0.1, 2 * v0)`.
+- A point with a tiny violation counts as feasible. Its merit value is its function
+  value.
+- A point with a large violation never counts as an improvement.
+- In between, the violation is added as a penalty.
 
-- **Everything in this section applies to merit values.** A problem is solved when
-  `merit(x) <= merit_best + tolerance * (merit(x0) - merit_best)`.
+| **Violation**  | **Merit value**      |
+| -------------- | -------------------- |
+| `v <= v1`      | `f`                  |
+| `v1 < v <= v2` | `f + 1e5 * (v - v1)` |
+| `v > v2`       | infinite             |
+
+The two limits depend on the violation at the start point, `v0`. They are
+`v1 = min(0.01, 1e-10 * max(1, v0))` and `v2 = max(0.1, 2 * v0)`. Unless the start point
+violates a constraint by more than one, `v1` is `1e-10`.
+
+- **A problem is solved when the merit value reaches the tolerance:**
+  `merit(x) <= merit(best) + tolerance * (merit(start) - merit(best))`. The best merit
+  value follows the [rules for the best value](#ep04-best-value).
 - **A start point that violates constraints has a large but finite merit value**,
   because `v2` is at least twice `v0`. Becoming feasible then counts as improvement.
 - **All evaluations count as cost**, no matter how much they violate the constraints.
-- **Without constraints, nothing changes.** The merit value is the function value.
+- **Without bounds and constraints, nothing changes.** The merit value is the function
+  value.
+
+**Why this rule?**
+
+- **It follows the literature** and needs no constants of our own.
+- **A separate `constraint_tolerance` is not needed.** Its role is taken by `v1`.
 - **The constants are those of OptiProfiler's code.** Its paper prints other limits,
   with `v2` below `v1`, which looks like a mistake.
-- **A separate `constraint_tolerance` is not needed.** Its role is taken by `v1`.
-- **Limit:** If the start point violates a constraint, its merit value mainly consists
-  of the penalty. With `v0 = 1`, a tolerance of `1e-4` accepts every feasible point
-  whose function value is within about 10 of the solution. Such problems only say
-  something for strict tolerances.
+
+**Costs and limits**
+
+- **A start point that violates constraints makes tolerances loose.** Its merit value
+  mainly consists of the penalty. With `v0 = 1`, a tolerance of `1e-4` accepts every
+  feasible point whose function value is within about 10 of the solution. Such problems
+  only say something for strict tolerances.
+
+### One place for the rules
+
+All plots, reports and scalar metrics get their data from two internal functions, so
+that they cannot judge a run in different ways:
+
+1. `get_benchmark_data` returns a table with one row per evaluation. It contains the
+   problem, optimizer, repetition, cost and the share of the possible improvement that
+   is still missing.
+1. `get_solution_costs` returns the cost of solving each problem for one or several
+   tolerances. It is infinite if a problem was not solved.
 
 ### Smaller corrections
 
@@ -2232,7 +2856,25 @@ The limits depend on the violation at the start point, `v0`. They are
 - Wall time is measured from the start of each optimization. Today, it is the time on
   the clock of the computer, so with one core, the optimizer that runs first always
   wins. This matters as long as `runtime_measure="walltime"`
-  [still works](#ep04-compatibility).
+  [still works](#ep04-compat-cost-models).
+
+(ep04-compat-solved)=
+
+### Breaking changes and deprecations
+
+**Deprecations**
+
+| **Before**                                                                                            | **After**                                      | **Until version `0.7.0`**                                                                                               |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `stopping_criterion` and `x_precision` in plots and reports, `distance_measure` in `convergence_plot` | removed, results are judged by function values | `"y"`, any `x_precision` and `"criterion"` are accepted and ignored; `stopping_criterion=None` becomes `precision=None` |
+| `y_precision` in plots and reports                                                                    | `precision`                                    | translated                                                                                                              |
+
+**Breaking changes**
+
+| **Change**                                                                                                                                                              | **Why there is no deprecation period**                                                |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Parameters can no longer be compared with the solution: `stopping_criterion="x"`, `"x_and_y"` and `"x_or_y"` and `distance_measure="parameter_distance"` raise an error | we would have to store the parameters of all evaluations and keep the old calculation |
+| Costs of solved problems are one evaluation higher, `NaN` counts as no improvement, and a better value than an inexact stored solution replaces it                      | the old behavior is wrong, see the smaller corrections above                          |
 
 (ep04-plots)=
 
@@ -2274,19 +2916,36 @@ There are two plots and three reports for benchmark results:
 1. **All plots and reports work in the same way.** They use the same results, cost
    models, colors and rules for [what counts as solved](#ep04-solved), and they return
    their data as a table.
+1. **Plots follow the literature.** Names, axes and definitions are those of the papers
+   that introduced a plot. This goal is less important than the others, but each
+   deviation has a stated reason:
 
-| **Question**                                                                    | **Plot or report**                               | **Status** |
-| ------------------------------------------------------------------------------- | ------------------------------------------------ | ---------- |
-| How many problems does an optimizer solve at which cost?                        | `profile_plot`                                   | extended   |
-| How does each optimizer progress on a single problem?                           | `convergence_plot`                               | extended   |
-| Which problems are difficult for which optimizer?                               | `solution_cost_plot`                             | new        |
-| How accurate is the solution after a fixed budget?                              | `accuracy_plot`                                  | new        |
-| Did a change to one algorithm make it better?                                   | `comparison_plot`                                | new        |
-| How do all optimizers compare, and how much can I trust the results?            | `benchmark_summary`                              | new        |
-| Does an optimizer stop at the right time?                                       | [`stopping_report`](#ep04-stopping)              | new        |
-| Is a change still an improvement on functions that were not used to develop it? | [`improvement_report`](#ep04-improvement-report) | new        |
+| **Deviation**                                                                       | **Reason**                                                              |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Sloped lines instead of steps in profiles and in `accuracy_plot`                    | Several step functions are hard to compare by eye. Steps are an option. |
+| Costs are not divided by `n + 1`, as data profiles do                               | [Cost models](#ep04-data-profiles) take this role.                      |
+| Linear x-axis in performance profiles, where Dolan and Moré often use the logarithm | This is the current default. The logarithm is an option.                |
+
+| **Question**                                                                    | **Plot or report**                                          | **Status** |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------- | ---------- |
+| How many problems does an optimizer solve at which cost?                        | `profile_plot`                                              | extended   |
+| How does each optimizer progress on a single problem?                           | `convergence_plot`                                          | extended   |
+| Which problems are difficult for which optimizer?                               | `solution_cost_plot`                                        | new        |
+| How accurate is the solution after a fixed budget?                              | `accuracy_plot`                                             | new        |
+| Did a change to one algorithm make it better?                                   | `comparison_plot`                                           | new        |
+| How do all optimizers compare, and how much can I trust the results?            | `benchmark_summary`                                         | new        |
+| Does an optimizer end its runs at the right time?                               | [`convergence_criteria_report`](#ep04-convergence-criteria) | new        |
+| Is a change still an improvement on functions that were not used to develop it? | [`improvement_report`](#ep04-improvement-report)            | new        |
 
 ### Proposal: Changes to existing plots and reports
+
+The examples in this section and the next one come from a prototype. Six optimizers ran
+on the 54 Moré-Wild problems with the [default settings](#ep04-budgets) of
+`run_benchmark`: a budget of `2000 * sqrt(n + 1)` that is counted with
+`cost_model="autodiff"`, and runs on the 23 problems with an exact solution end when
+seven digits are correct. The functions have no closed form derivatives yet. Derivatives
+were therefore calculated with forward differences and priced like automatic
+differentiation.
 
 #### All plots and reports
 
@@ -2298,10 +2957,15 @@ There are two plots and three reports for benchmark results:
   `convergence_plot` already has.
 - Every plot gets the argument `return_data=False`. If it is `True`, the function
   returns the table behind the plot.
-- `max_cost` is the cost after which a problem counts as unsolved. Everything after it
-  is ignored. It works as in the [scores](#ep04-scalar-metrics).
+- `max_cost` is the budget with which results are judged: a problem that is solved at a
+  higher cost counts as unsolved, and everything after it is ignored. The default is the
+  budget of the runs, so nothing is cut. It works as in the
+  [scores](#ep04-scalar-metrics).
 - `judged_point` selects whether all evaluated points are judged or only the point that
-  an optimizer returns, see [stopping criteria](#ep04-stopping).
+  an optimizer returns, see [convergence criteria](#ep04-convergence-criteria).
+- Optimizers are compared on the problems for which all of them have results, with a
+  warning if problems are left out. The [scalar metrics](#ep04-scalar-metrics) have the
+  details.
 
 (ep04-profile-plot)=
 
@@ -2311,11 +2975,34 @@ There are two plots and three reports for benchmark results:
 om.profile_plot(
     results,
     cost_model="autodiff",
-    y_precision=[1e-1, 1e-3, 1e-5, 1e-7],
-    max_cost=1_000,
+    precision=[1e-3, 1e-7],
+    max_cost=8_000,
 )
 ```
 
+```{figure} ../_static/images/ep04_profile_plot.svg
+---
+alt: Share of solved problems by cost for two tolerances, one line per optimizer
+width: 100%
+---
+Example of `profile_plot` with two tolerances.
+```
+
+In the example, the lines of `scipy_lbfgsb` and `scipy_ls_trf` are solid to the end:
+they ended all runs by themselves or with an error. With a tolerance of `1e-7`, the
+other four lines become dashed, three at a cost of 4,000 and the one of
+`scipy_neldermead` at 5,291. These are the budgets of problems with three and six
+parameters. From there on, a larger budget could raise the shares. The dotted line is at
+98 percent, because one problem is solved by no optimizer.
+
+- **`max_cost` has two roles.** Without normalization, which is the default, the x-axis
+  is the cost and `max_cost` is its end. In a performance profile, the x-axis is the
+  cost relative to the best optimizer, and `max_cost` is the budget of the experiment:
+  costs above it count as unsolved before they are divided. Dolan and Moré (2002) also
+  have such a budget, as a part of their experiment.
+- **A common `max_cost` repairs dashed lines.** If a plot uses other prices than
+  `run_benchmark`, runs end at different costs, see below. With a `max_cost` that all
+  runs reached, they are comparable again.
 - **Several tolerances** lead to one panel each. The ranking of optimizers can depend on
   the tolerance: at a cost of 1,000, Nelder-Mead had solved almost all problems at
   `1e-1` but only 54 percent at `1e-7`.
@@ -2325,7 +3012,7 @@ om.profile_plot(
   because a plot can use other prices than [`run_benchmark`](#ep04-budgets). An
   optimizer with cheap derivatives can then end much earlier on the x-axis than others.
 - **A horizontal line** shows the share of problems that were solved by at least one
-  optimizer, see [the best value](#ep04-solved).
+  optimizer, see [the best value](#ep04-best-value).
 - **Sloped lines stay the default**, because several step functions are hard to compare
   by eye. Correct steps are available with `line_shape="steps"`.
 - **A linear x-axis stays the default.** A logarithmic one is available with
@@ -2339,21 +3026,27 @@ om.profile_plot(
 
 (ep04-data-profiles)=
 
-#### No data profiles
+#### What replaces data profiles
 
-Today, we cannot draw the data profiles of Moré and Wild (2009), and we don't add them.
+Today, we cannot draw the data profiles of Moré and Wild (2009). They show the share of
+problems that are solved within a budget, where the budget is measured in units of
+`n + 1` function evaluations, the cost of one numerical gradient.
 
-- **A profile that is not normalized answers the same question:** How many problems are
-  solved with a given budget?
+**A profile without normalization and with a cost model takes their place.** It answers
+the same question: How many problems are solved with a given budget?
+
+- **The comparison with numerical derivatives is done by prices.** The division by
+  `n + 1` puts optimizers without derivatives on one scale with numerical gradients. The
+  cost model [`"numerical"`](#ep04-cost-models) does this directly, and other cost
+  models cover cheaper derivatives, which data profiles ignore.
 - **Dividing by `n + 1` does not make problems comparable.** In our
   [test of budgets](#ep04-budgets), the cheapest solution of a problem cost between 0.2
   and 706 times `n + 1`.
-- **The costs of derivatives are covered by cost models**, which data profiles ignore.
-- **Users can build one.** With `return_data=True`, `profile_plot` returns the cost of
-  each problem, and the results contain the number of parameters.
+- **Users can build a data profile.** With `return_data=True`, `profile_plot` returns
+  the cost of each problem, and the results contain the number of parameters.
 
 **Costs:** Readers of the literature miss a well-known plot, and the documentation has
-to explain what replaces it. Without normalization, problems with many parameters need
+to explain what replaces it. Without the division, problems with many parameters need
 more evaluations and dominate the right side of a profile. With sets that are divided by
 size, this matters less.
 
@@ -2367,41 +3060,70 @@ answer nearly the same question.
 
 - The y-axis stays linear, with `y_scale="log"` as option. On a linear axis, lines
   cannot be distinguished as soon as 99 percent of the improvement is achieved.
-- A marker at the end of each line shows whether the optimizer stopped, solved the
-  problem, used up its evaluations or raised an error.
+- Each line ends at the evaluation that solves the problem, as today. With
+  `precision=None`, lines are drawn to the end of the run. No other plot or report
+  accepts `None`.
+- A marker at the end of each line shows whether the optimizer ended the run by itself,
+  solved the problem, used up its evaluations or raised an error.
 - If there are several repetitions, there is one thin line per repetition.
+- `normalize_distance` and `monotone` stay. With `normalize_distance=False`, the y-axis
+  shows the absolute error `fun(x) - fun(best)` instead of the share of the improvement
+  that is missing.
+
+```{figure} ../_static/images/ep04_convergence_plot.svg
+---
+alt: Progress of six optimizers on two problems, with a marker at the end of 
+  each line
+width: 100%
+---
+Example of `convergence_plot` with `y_scale="log"` for two problems.
+```
+
+In the example, four optimizers solve `osborne_one`. `nag_dfols` ends the run by itself
+at a cost of 24, when 14 percent of the improvement are still missing, and
+`scipy_lbfgsb` raises an error. No optimizer solves `osborne_two_bad_start`. Five of
+them end the run by themselves, four at the same value. `scipy_neldermead` reaches this
+value early and stays there until its budget of 6,928 is used up. Today, all of these
+lines just end.
 
 #### Existing reports
 
-`convergence_report`, `rank_report` and `traceback_report` use the new rules for
-[what counts as solved](#ep04-solved). Apart from this and the changes for all plots and
-reports, they stay as they are.
+- **`convergence_report` and `rank_report` are deprecated.** They are tables with one
+  row per problem and one column per optimizer, which say whether a problem was solved
+  and which rank an optimizer had. [`solution_cost_plot`](#ep04-new-plots) with
+  `return_data=True` returns the cost of every problem and optimizer, from which both
+  follow, and `benchmark_summary` gives the overview. Until they are removed, they use
+  the new rules for [what counts as solved](#ep04-solved).
+- **This removes a clash of names.** Today, there is the report `convergence_report` and
+  the field `OptimizeResult.convergence_report`, and this proposal adds
+  [`convergence_criteria_report`](#ep04-convergence-criteria).
+- **`traceback_report` stays.** It is the only function that lists the errors of a
+  benchmark.
 
 (ep04-new-plots)=
 
 ### Proposal: New plots and reports
 
-The examples in this section come from a prototype. Six optimizers ran on the 54
-Moré-Wild problems with the [default settings](#ep04-budgets) of `run_benchmark`: a
-budget of `2000 * sqrt(n + 1)` that is counted with `cost_model="autodiff"`, and runs
-that end when seven digits are correct. The functions have no closed form derivatives
-yet. Derivatives were therefore calculated with forward differences and priced like
-automatic differentiation. A problem counts as solved with a tolerance of `1e-4`.
+The examples use the same runs as the examples above. Unless stated otherwise, a problem
+counts as solved with a tolerance of `1e-4`.
 
 #### `solution_cost_plot`
 
-A colored grid with one row per optimizer and one column per problem. The color shows
+A colored grid with one row per problem and one column per optimizer. The color shows
 the cost of solving the problem. Problems are sorted from easy to difficult. Unsolved
 problems have a separate color. The plot shows which problems are difficult for which
 optimizer. This is hidden in profiles.
 
+Problems are the rows, as in the table that `return_data=True` returns. Their names are
+then written horizontally, and the figure grows downwards with the number of problems.
+
 ```{figure} ../_static/images/ep04_solution_cost_plot.svg
 ---
-alt: Grid of costs with one row per optimizer and one column per problem
-width: 100%
+alt: Grid of costs with one row per problem and one column per optimizer
+width: 75%
 ---
-Example of `solution_cost_plot`. Problems are sorted from easy (left) to difficult
-(right).
+Example of `solution_cost_plot`. Problems are sorted from easy (top) to difficult
+(bottom).
 ```
 
 In the example, `scipy_neldermead` solves all problems but two, but needs more than
@@ -2417,21 +3139,33 @@ and shows the accuracy. The x-axis is the number of correct digits, i.e. the neg
 logarithm (base 10) of the share of the improvement that is still missing. The y-axis is
 the share of problems for which this accuracy was achieved. No tolerance has to be
 chosen, and unsolved problems still contain information. Beiranvand, Hare and Lucet
-(2017) recommend this type of plot. The axis ends at the
-[`target_y_precision`](#ep04-budgets) of the runs, because they don't continue after it.
+(2017) recommend this type of plot.
+
+- **The axis ends at the [`target_precision`](#ep04-budgets) of the runs**, because runs
+  on problems with an exact solution don't continue after it.
+- **Lines are sloped**, as in `profile_plot`. They are easier to compare by eye than the
+  correct steps, which are available with `line_shape="steps"`.
+- **`normalize_distance=False` shows absolute errors.** The x-axis is then the negative
+  logarithm of `fun(x) - fun(best)`, as in `convergence_plot`. This is for users who
+  know which absolute error matters in their application. It does not change what counts
+  as solved: no plot, report or score gets an absolute tolerance, and these two plots
+  only show errors. Runs that ended at their target have no common end on this axis.
+  They count with the accuracy that they reached, and the plot warns and recommends
+  `target_precision=None`.
 
 ```{figure} ../_static/images/ep04_accuracy_plot.svg
 ---
 alt: Share of problems by number of correct digits, one line per optimizer
 width: 85%
 ---
-Example of `accuracy_plot` at the default budget.
+Example of `accuracy_plot` with `max_cost=100`.
 ```
 
-In the example, all optimizers get six digits right for at least 93 percent of the
-problems. For seven digits, the share is still 93 percent for `scipy_ls_trf` and
-`nlopt_bobyqa`, but only 87 percent for `scipy_neldermead`. At four digits, each line
-shows the share of problems that are solved with a tolerance of `1e-4`.
+In the example, each optimizer may spend a cost of 100. `nag_dfols` then has four
+correct digits for 91 percent of the problems and seven for 69 percent.
+`scipy_neldermead` has four digits for 19 percent and seven for 7 percent. At four
+digits, each line shows the share of problems that are solved with a tolerance of `1e-4`
+at this cost.
 
 It replaces `deviation_plot`, which is not part of the public interface.
 `deviation_plot` averages over problems, so a few difficult ones dominate.
@@ -2444,18 +3178,18 @@ their budget and the number of errors.
 
 | **Optimizer**      | **Solved at `1e-1`** | **`1e-3`** | **`1e-5`** | **`1e-7`** | **Best** | **Used up budget** | **Errors** |
 | ------------------ | -------------------- | ---------- | ---------- | ---------- | -------- | ------------------ | ---------- |
-| `scipy_lbfgsb`     | 100%                 | 93%        | 93%        | 91%        | 9%       | 0%                 | 2          |
-| `scipy_neldermead` | 100%                 | 96%        | 94%        | 87%        | 0%       | 7%                 | 0          |
-| `nlopt_bobyqa`     | 98%                  | 98%        | 98%        | 93%        | 11%      | 6%                 | 0          |
+| `scipy_lbfgsb`     | 100%                 | 93%        | 93%        | 91%        | 9%       | 0%                 | 3          |
+| `scipy_neldermead` | 100%                 | 96%        | 94%        | 87%        | 0%       | 19%                | 0          |
+| `nlopt_bobyqa`     | 98%                  | 98%        | 98%        | 93%        | 11%      | 11%                | 0          |
 | `scipy_ls_trf`     | 100%                 | 94%        | 94%        | 93%        | 4%       | 0%                 | 0          |
 | `nag_dfols`        | 98%                  | 96%        | 93%        | 91%        | 57%      | 2%                 | 0          |
 | `pounders`         | 100%                 | 98%        | 96%        | 91%        | 20%      | 2%                 | 0          |
 
 This is the summary of the example runs. "Best" refers to a tolerance of `1e-4`. It adds
 up to more than 100 percent, because several optimizers can have the same cost. The
-table also shows what the plots hide: `scipy_neldermead` used up its budget in 7 percent
-of the runs, so these results depend on the budget, and two runs of `scipy_lbfgsb`
-raised an error.
+table also shows what the plots hide: `scipy_neldermead` used up its budget in 19
+percent of the runs, so these results depend on the budget, and three runs of
+`scipy_lbfgsb` raised an error.
 
 #### `comparison_plot`
 
@@ -2477,13 +3211,34 @@ In the example, `pounders` is cheaper on 17 of the 51 problems that both optimiz
 solve, but never by more than a factor of 2.3. On six problems, it needs more than four
 times as many evaluations. Each optimizer solves one problem that the other does not.
 
+(ep04-compat-plots)=
+
+### Breaking changes and deprecations
+
+**Deprecations**
+
+| **Before**                                                  | **After**                                                               | **Until version `0.7.0`**                                        |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `problems` as first argument of benchmark plots and reports | only `results`                                                          | accepted and ignored, because `results` contains the information |
+| `convergence_report` and `rank_report`                      | `solution_cost_plot(results, return_data=True)` and `benchmark_summary` | still available                                                  |
+
 (ep04-scalar-metrics)=
 
 ## Scalar metrics
 
 A scalar metric condenses all results of an optimizer into one number. This loses
-information but makes it possible to rank optimizers. Currently, there is no such
-number: `rank_report` ranks optimizers separately for each problem.
+information but makes it possible to rank optimizers.
+
+### Current situation
+
+There is no such number. The only ranking is the one of `rank_report`, separately for
+each problem.
+
+- **Whoever tunes an algorithm has nothing to optimize.** A profile can only be judged
+  by eye.
+- **A test for improvements needs a number.**
+  [`improvement_report`](#ep04-improvement-report) reports by how much a number changed
+  on functions that were held out.
 
 ### Goals
 
@@ -2497,16 +3252,56 @@ number: `rank_report` ranks optimizers separately for each problem.
 ### Proposal
 
 There are three families of scalar metrics in the literature. We propose one function
-for each of them:
+for each of them. They are in `om.benchmarking` and return one number per optimizer:
 
-|                       | **`profile_score`**                                       | **`cost_score`**                                      | **`convergence_score`**                          |
-| --------------------- | --------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------ |
-| **What it measures**  | how close an optimizer is to the best one on each problem | average cost of solving a problem                     | average accuracy during the entire run           |
-| **Family**            | area under a profile                                      | average run time with a penalty                       | area over the convergence curve                  |
-| **Unit**              | 0 to 1, higher is better                                  | same as the cost model, lower is better               | 0 to 1, higher is better                         |
-| **Unsolved problems** | no points                                                 | count as twice `max_cost`                             | count with the accuracy that was reached         |
-| **Main advantage**    | belongs to a well-known plot                              | easy to interpret: half the score means half the cost | needs neither a penalty nor a list of tolerances |
-| **Main disadvantage** | changes if optimizers are added or removed                | the penalty is arbitrary                              | hard to interpret                                |
+```python
+def profile_score(
+    results,
+    *,
+    cost_model="autodiff",
+    max_cost=None,
+    precision=(1e-1, 1e-3, 1e-5, 1e-7),
+    max_ratio=20,
+    return_data=False,
+) -> pd.Series: ...
+
+
+def cost_score(
+    results,
+    *,
+    cost_model="autodiff",
+    max_cost=None,
+    precision=(1e-1, 1e-3, 1e-5, 1e-7),
+    penalty_factor=2,
+    return_data=False,
+) -> pd.Series: ...
+
+
+def convergence_score(
+    results,
+    *,
+    cost_model="autodiff",
+    max_cost=None,
+    precision=1e-7,
+    return_data=False,
+) -> pd.Series: ...
+```
+
+|                        | **`profile_score`**                                       | **`cost_score`**                                      | **`convergence_score`**                          |
+| ---------------------- | --------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------ |
+| **What it measures**   | how close an optimizer is to the best one on each problem | average cost of solving a problem                     | average accuracy during the entire run           |
+| **Family**             | area under a profile                                      | average run time with a penalty                       | area over the convergence curve                  |
+| **Plot with its data** | `profile_plot`                                            | `solution_cost_plot`                                  | `convergence_plot`                               |
+| **Unit**               | 0 to 1, higher is better                                  | same as the cost model, lower is better               | 0 to 1, higher is better                         |
+| **Unsolved problems**  | no points                                                 | count as twice `max_cost`                             | count with the accuracy that was reached         |
+| **Main advantage**     | belongs to a well-known plot                              | easy to interpret: half the score means half the cost | needs neither a penalty nor a list of tolerances |
+| **Main disadvantage**  | changes if optimizers are added or removed                | the penalty is arbitrary                              | hard to interpret                                |
+
+- **Each score is named after the plot that shows its data.** Who sees a difference in a
+  score can look at the plot to find out where it comes from.
+- **A lower `cost_score` is better**, while the other two are better when higher. We
+  accept this, because a score in the unit of the cost model is the easiest one to
+  interpret.
 
 ### Which score to use
 
@@ -2533,8 +3328,8 @@ for each of them:
 
 ### Common rules
 
-All three functions have the results as only positional argument, for example
-`om.benchmarking.cost_score(results)`, and return one number per optimizer.
+The three functions also have the arguments of all plots and reports, for example
+`judged_point`.
 
 - **`cost_model`** works as in all plots.
 - **`max_cost`** is the cost after which a problem counts as unsolved. Everything after
@@ -2543,9 +3338,11 @@ All three functions have the results as only positional argument, for example
   number of parameters. There is a warning if an unsolved run ended before `max_cost`.
   This can happen if the cost model has lower prices than the one that was used in
   `run_benchmark`.
-- **`y_precision`** is `(1e-1, 1e-3, 1e-5, 1e-7)` by default. `profile_score` and
-  `cost_score` average over these tolerances, because the best optimizer can depend on
-  the tolerance. `convergence_score` only needs the strictest one.
+- **`precision`:** `profile_score` and `cost_score` average over four tolerances,
+  because the best optimizer can depend on the tolerance. They are the tolerances of
+  Moré and Wild (2009), and the strictest one is the default [target](#ep04-budgets) of
+  a run. `convergence_score` needs one number, the accuracy at which a problem counts as
+  completely solved.
 - **All families and tolerances have the same weight.** Scores are first averaged over
   the problems of a [family](#ep04-overfitting), then over families. Otherwise, a
   function with many start points or sizes would count more than others, and an
@@ -2553,22 +3350,33 @@ All three functions have the results as only positional argument, for example
   [`improvement_report`](#ep04-improvement-report) weights differently. With
   `return_data=True`, the functions return the values for each problem, so users can
   choose other weights.
-- **Optimizers must have results for the same problems.** Otherwise, there is an error.
-  An optimization that raised an error is judged by the evaluations before the error.
+- **Optimizers are compared on the problems for which all of them have results.** If
+  problems are left out, a warning says how many. There is an error if no problem is
+  left. This can only happen after [`merge`](#ep04-results): in one call of
+  `run_benchmark`, every optimizer gets a result for every problem, also if the
+  optimization raised an error. Such a run is judged by the evaluations before the
+  error.
+- **The same rule applies wherever optimizers are compared across problems:** in
+  `profile_plot`, `accuracy_plot`, `comparison_plot`, `benchmark_summary` and the
+  reports. `convergence_plot` and `solution_cost_plot` show each problem separately and
+  therefore show all results that exist.
 
-In the following code, `costs` has one column per optimizer and one row for each
-combination of problem and tolerance. Costs are infinite if a problem was not solved
-within `max_cost`. To keep the code short, it gives all rows the same weight.
+The code below shows the calculation behind each function. `costs` has one column per
+optimizer and one row for each combination of problem and tolerance. Costs are infinite
+if a problem was not solved within `max_cost`. To keep the code short, it gives all rows
+the same weight.
 
 ### `profile_score`
 
 An optimizer gets one point for a problem if it has the lowest cost of all optimizers.
 It gets no points if it needs `max_ratio` times the lowest cost or does not solve the
-problem. In between, points decrease with the logarithm of the cost: with the default
-`max_ratio=20`, an optimizer that needs twice the lowest cost gets 0.77 points.
+problem. In between, points decrease with the logarithm of the cost.
+
+**Example:** Optimizer `a` solves a problem at a cost of 10 and `b` at a cost of 20.
+With the default `max_ratio=20`, `a` gets one point and `b` gets 0.77 points.
 
 ```python
-def profile_score(costs, max_ratio=20):
+def _profile_score(costs, max_ratio=20):
     ratios = costs.div(costs.min(axis=1), axis=0)
     points = 1 - np.log(ratios) / np.log(max_ratio)
     return points.clip(0, 1).fillna(0).mean()
@@ -2579,11 +3387,17 @@ ends at `max_ratio`, divided by the length of the axis. The area does not have t
 calculated numerically. With the weights of the families, it is the area under a profile
 in which each family counts as one problem.
 
+- **`max_cost` is applied first**, as in [`profile_plot`](#ep04-profile-plot): a cost
+  above it is infinite before costs are divided by the lowest one.
 - **Sources:** Porcelli and Toint ([2017](https://arxiv.org/abs/1711.09407)) tune an
   algorithm by maximizing such an area.
   [OptiProfiler](https://opthuang.github.io/documents/optiprofiler.pdf) and the AlgoPerf
   benchmark for neural networks ([Dahl et al., 2023](https://arxiv.org/abs/2306.07179))
   use it to score optimizers.
+- **Difference to OptiProfiler:** We adopt its idea to average over tolerances. We don't
+  adopt two of its defaults: its profiles end shortly after the last jump of any
+  optimizer, and scores are divided by the best score. Both make a score depend even
+  more on the other optimizers.
 - **Default:** Porcelli and Toint also use profiles that end at 20. In our test below,
   92 percent of all solved cases needed less than 20 times the lowest cost.
 
@@ -2592,8 +3406,12 @@ in which each family counts as one problem.
 This is the geometric mean of the costs. Unsolved problems count as `penalty_factor`
 times `max_cost`. The default is two.
 
+**Example:** With `max_cost=1_000`, an optimizer solves two problems at costs of 10 and
+100 and does not solve a third one. Its score is 126, the geometric mean of 10, 100 and
+2,000.
+
 ```python
-def cost_score(costs, max_cost, penalty_factor=2):
+def _cost_score(costs, max_cost, penalty_factor=2):
     unsolved = penalty_factor * max_cost
     costs = costs.where(np.isfinite(costs), unsolved, axis=0)
     return np.exp(np.log(costs).mean())
@@ -2611,13 +3429,17 @@ def cost_score(costs, max_cost, penalty_factor=2):
 ### `convergence_score`
 
 The accuracy after each evaluation is the number of correct digits, as in
-`accuracy_plot`, divided by the number of digits that `y_precision` requires. The score
-is the average accuracy between the first evaluation and `max_cost`. If an optimizer
-stops earlier, it keeps its last accuracy.
+`accuracy_plot`, divided by the number of digits that `precision` requires. The score is
+the average accuracy between the first evaluation and `max_cost`, on a logarithmic axis
+for the cost. If an optimizer ends a run earlier, it keeps its last accuracy.
+
+**Example:** With `max_cost=1_000`, a run makes no progress up to a cost of 10 and then
+reaches seven digits at once. Its score is two thirds, because the cost of 10 is one
+third of the way from 1 to 1,000 on a logarithmic axis.
 
 ```python
-def convergence_score(cost, missing, max_cost, y_precision=1e-7, fun=1.0):
-    accuracy = np.log(missing.clip(y_precision, 1)) / np.log(y_precision)
+def _convergence_score(cost, missing, max_cost, precision=1e-7, fun=1.0):
+    accuracy = np.log(missing.clip(precision, 1)) / np.log(precision)
     limits = np.log(np.append(cost, max_cost).clip(fun, max_cost))
     return np.sum(accuracy * np.diff(limits)) / np.log(max_cost / fun)
 ```
@@ -2645,8 +3467,8 @@ averaged.
 We tested the three functions with twelve optimizers on the 54 Moré-Wild problems, with
 the proposed defaults: the [default budget](#ep04-budgets), the prices of `"autodiff"`
 and the same weight for each of the 22 functions. The runs are the same as in the
-[examples of the new plots](#ep04-new-plots), with six more optimizers. One run was
-ended after 30 minutes, before it had used up its budget.
+[examples of the plots](#ep04-new-plots), with six more optimizers. One run was ended
+after 30 minutes, before it had used up its budget.
 
 The three scores put the same four optimizers first and the same one last. No optimizer
 differs by more than two places between two scores, and those that do have similar
@@ -2660,7 +3482,7 @@ table shows by how many places an optimizer moves at most if one default is chan
 | ----------------------------------------------------- | ------------------- | ---------------- | ----------------------- |
 | `max_cost` between 10 and 100 percent of the budget   | 1                   | 2                | 1                       |
 | only one of the four tolerances                       | 4                   | 4                |                         |
-| `y_precision` between `1e-4` and `1e-7`               |                     |                  | 2                       |
+| `precision` between `1e-4` and `1e-7`                 |                     |                  | 2                       |
 | `max_ratio` between 10 and 100                        | 1                   |                  |                         |
 | `max_ratio=2`                                         | 8                   |                  |                         |
 | `penalty_factor` between 1 and 10                     |                     | 1                |                         |
@@ -2669,26 +3491,28 @@ table shows by how many places an optimizer moves at most if one default is chan
 
 Most defaults are therefore not critical when different optimizers are compared. What
 matters is that costs are compared on a logarithmic scale and that there are several
-tolerances. We did not test how well the scores detect small changes to one algorithm.
+tolerances.
 
-### Existing implementations
+**The defaults are proposals.** `max_ratio=20`, `penalty_factor=2` and the four
+tolerances come from the literature and from this one test. They can be changed if
+experiments during the implementation show that other values are better.
 
-The licenses of the following projects would allow us to copy code. We don't recommend
-it, because each score only needs a few lines once `get_solution_costs` and
-`get_benchmark_data` exist. We read the code but did not run it.
+### Costs and limits
 
-- **[OptiProfiler](https://github.com/optiprofiler/optiprofiler)** (BSD, 3 clauses)
-  calculates areas exactly and has tests for this. We adopt the idea to average over
-  tolerances. We don't adopt two defaults: the profile ends shortly after the last jump
-  of any optimizer, and scores are divided by the best score. Both make scores depend
-  even more on the other optimizers.
-- **[IOHinspector](https://github.com/IOHprofiler/IOHinspector)** (BSD, 3 clauses) has
-  the best implementation of the area over the convergence curve that we found. It is
-  exact, supports linear and logarithmic axes and has a clear rule for runs that stop
-  early, which we adopt. Its code is written for polars and its own data format. We
-  suggest using it to calculate reference values for our tests.
-- **[AlgoPerf](https://github.com/mlcommons/algorithmic-efficiency)** (Apache 2.0)
-  approximates the area with 100 points and is tied to its own set of problems.
+- **One number hides where a difference comes from.** Two optimizers with the same score
+  can fail on different problems. A score belongs next to its plot and does not replace
+  it.
+- **Scores are only comparable with the same settings.** They depend on the problems,
+  the cost model, `max_cost` and the tolerances. For problems without an exact solution,
+  they also depend on the other optimizers in the results, because these determine the
+  [best value](#ep04-best-value).
+- **The directions differ.** A tuning script that maximizes `cost_score` makes an
+  algorithm worse. The docstrings state the direction in their first sentence.
+- **We did not test how well the scores detect small changes to one algorithm.** The
+  test above compares different optimizers.
+- **There are three functions to maintain.** Each needs only a few lines, because they
+  use the same data as the plots. [Number 32](ep-04-plan/pr-32-scalar-metrics.md) of the
+  plan lists the existing implementations that we read and what we take from them.
 
 (ep04-documentation)=
 
@@ -2990,10 +3814,10 @@ Function values were never checked.
 - **The same value is treated in two ways.** A function value of `NaN` leads to an error
   or the penalty if it is needed for a numerical derivative. It is passed on if the
   algorithm asks for the function value.
-- **Algorithms that could cope are not asked.** Ipopt and our new BHHH treat a failed
-  evaluation like a rejected step and try a shorter one. BHHH currently catches the
-  error of optimagic to do so. It cannot tell an undefined derivative from a bug in the
-  derivative function.
+- **Algorithms that could cope are not asked.** Ipopt treats a failed function value
+  like a rejected step and tries a shorter one. Our new BHHH does the same for values
+  and derivatives. BHHH currently catches the error of optimagic to do so. It cannot
+  tell an undefined derivative from a bug in the derivative function.
 - **Benchmarks with [undefined regions](#ep04-difficulties) would say little.** Every
   run of the 23 algorithms that use derivatives would end at the first undefined point.
 
@@ -3043,20 +3867,47 @@ Algorithms with the field receive the signal.
   code. In our tests, infinity was better than `NaN` for seven algorithms and worse for
   one. For a derivative, no value has such a meaning.
 - **Failed evaluations are marked in the history**, see
-  [complete histories](#ep04-histories).
-- **A test decides which algorithms get the field.** All 92 algorithms run on a small
-  set of problems with undefined regions, once with the signal and once with the
-  penalty. An algorithm gets the field if it never crashes with the signal and solves at
-  least as many problems as with the penalty. The table with the results is part of the
-  pull request. Each algorithm with the field keeps a test.
+  [complete histories](#ep04-histories). **Which algorithms get the field**
 
-We tried this with 33 algorithms on three small problems with an undefined region behind
-the solution. 20 of them reached the region. None crashed. With the signal, 16 solved as
-many problems as with the penalty. Four solved fewer: `scipy_lbfgsb`, `scipy_slsqp`,
-`scipy_truncated_newton` and `nag_pybobyqa`. None solved more. This region favors the
-penalty, because its slope leads back to the start parameters and thus away from the
-region. The test therefore also uses regions between the start parameters and the
-solution.
+Documentation and source code decide, not a test. An algorithm gets the field if they
+show one of three things:
+
+| **Evidence**                                | **Example**                                                                                        |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| a documented reaction                       | Ipopt tries a shorter step after a failed function value                                           |
+| an explicit branch in the source code       | `least_squares` of SciPy shrinks the trust region and repeats the step if residuals are not finite |
+| the algorithm only compares function values | Nelder-Mead and many global algorithms only rank points, so infinity is simply the worst value     |
+
+- **Everything else gets no field.** This is the safe default: such an algorithm gets
+  the error or the penalty, as today.
+- **Values and derivatives are checked separately.** According to the documentation of
+  its Python package, Ipopt recovers from a failed function value but ends with an error
+  after a failed derivative. An algorithm that uses derivatives only gets the field if
+  it copes with both. Whether the wrapper of Ipopt can achieve this is decided during
+  the implementation.
+- **The evidence is stored.** Each wrapper names the page, or the file and the version
+  of the library, next to the field. The guide on errors contains the table of all
+  algorithms.
+- **The wrapper passes the signal that the library documents.** For example, the Python
+  package of Ipopt has its own error for a failed evaluation.
+- **Each algorithm with the field keeps one test.** It confirms on one problem that the
+  algorithm reaches an undefined region and still solves the problem. It does not
+  decide: if it fails, the algorithm gets no field until the reason is known.
+
+**Why not a test of all algorithms?** An earlier version of this proposal ran every
+algorithm with the signal and with the penalty and compared the numbers of solved
+problems. We tried it with 33 algorithms on three small problems with an undefined
+region behind the solution:
+
+- **13 algorithms never reached the region**, so the test said nothing about them. Three
+  of them have an explicit branch for values that are not finite: `scipy_ls_trf`,
+  `scipy_ls_dogbox` and `fides`.
+- **`nag_dfols` solved as many problems with the signal as with the penalty.** Its
+  source code treats `NaN` in a step as an error that ends the run.
+- **The result depends on the region.** Four algorithms solved fewer problems with the
+  signal and none solved more. A region behind the solution favors the penalty, because
+  its slope leads back to the start parameters.
+- **None of the 20 algorithms that reached the region crashed.**
 
 **Costs and limits**
 
@@ -3066,10 +3917,11 @@ solution.
   `error_handling="continue"`. The error message says so.
 - With an algorithm that has the field, users no longer get an error if their derivative
   function returns `NaN` by mistake, except at the start parameters.
-- The result of the test depends on its problems. An algorithm that never reaches an
-  undefined region does not get the field.
-- Testing all algorithms is a lot of work. 56 of them are global and need their own
-  problems with bounds.
+- A reading can be wrong or become outdated when a library changes. Each field therefore
+  names the version that was read, and each algorithm with the field keeps a test.
+- Some algorithms without the field could cope. This is the case if neither the
+  documentation nor the source code gives a clear answer, which is more likely for
+  libraries that are written in C or C++, such as NLopt, pygmo and TAO.
 
 **Alternatives**
 
@@ -3080,8 +3932,51 @@ solution.
   derivatives. In our tests, it was worse than infinity for seven algorithms.
 - **`None` or an object with a flag as signal.** Both are more explicit, but they change
   the type that the internal methods return, and every wrapper would have to handle it.
-- **Giving the field only to Ipopt and BHHH**, which are known to try a shorter step.
-  The test of all algorithms is more work, but nobody has to guess.
+- **A test of all algorithms decides who gets the field.** It says nothing about
+  algorithms that never reach an undefined region, its result depends on where the
+  regions are, and the 56 global algorithms would need their own problems with bounds.
+  See above for what we found when we tried it.
+
+(ep04-batch-evaluator)=
+
+### One batch evaluator for all parallel optimizers
+
+**Situation before [#684](https://github.com/optimagic-dev/optimagic/pull/684):** A
+parallel optimizer evaluates its points with `problem.batch_fun`. The batch evaluator
+behind it is always joblib, and `minimize` has no argument to change it. Five algorithms
+have an option `batch_evaluator` of their own.
+
+**Problems**
+
+- Users cannot choose how parallel evaluations are done, for example to distribute them
+  over several computers.
+- `run_benchmark` could only evaluate the points of a batch
+  [one after the other](#ep04-parallel-costs) by using internal functions.
+- The options of the algorithms are misleading. For `tranquilo` and `tranquilo_ls`, the
+  option has no effect. `neldermead_parallel`, `scipy_differential_evolution` and
+  `scipy_brute` use it instead of `problem.batch_fun`, which is why they
+  [have no history](#ep04-algorithm-fixes).
+
+**Goal:** All parallel optimizers evaluate their points only with `problem.batch_fun`,
+and `problem.batch_fun` can use any batch evaluator.
+
+**Proposal**
+
+- **`minimize`, `maximize` and `OptimizeOptions` get the argument `batch_evaluator`.**
+  It is the name of a built-in evaluator or a function that follows the protocol
+  `om.BatchEvaluator`. The default is `"joblib"`, as today.
+  [#684](https://github.com/optimagic-dev/optimagic/pull/684) added it to `minimize` and
+  `maximize` and is merged.
+- **A new built-in evaluator, `"sequential"`,** evaluates the points one after the other
+  and ignores the number of cores. `run_benchmark` uses it. With it, users of `minimize`
+  can also find out on a laptop which points a parallel optimizer chooses for a larger
+  computer.
+- **The option `batch_evaluator` of the five algorithms is removed** without a
+  deprecation period. For tranquilo, it never had an effect, and #684 already removed
+  it. The other three algorithms used it to evaluate points without `problem.batch_fun`,
+  which they no longer do.
+- **Multistart and numerical derivatives keep their own option.** They evaluate other
+  things in parallel: local optimizations and the function calls of one derivative.
 
 (ep04-parallel)=
 
@@ -3093,6 +3988,26 @@ milliseconds at the start, 0.5 seconds after 10,000 evaluations and 2.5 seconds 
 50,000. Long runs of parallel optimizers therefore take very long.
 
 **Proposal:** Workers only receive what they need to evaluate the function.
+
+(ep04-compat-preliminary)=
+
+### Breaking changes and deprecations
+
+**Deprecations**
+
+| **Before**                                                    | **After**               | **Until version `0.7.0`** |
+| ------------------------------------------------------------- | ----------------------- | ------------------------- |
+| [some options of algorithms](ep-04-plan/algorithms-to-fix.md) | names that follow EP-03 | old names work            |
+| `disable_history` in `mark.minimizer`                         | removed                 | accepted and ignored      |
+
+**Breaking changes**
+
+| **Change**                                                                                                                                      | **Why there is no deprecation period**                                                                                   |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| A function value of `NaN` or infinity raises an error by default instead of being passed on                                                     | optimizers ran on without recovering; there is a clear error message                                                     |
+| With `error_handling="continue"`, an undefined derivative no longer raises an error                                                             | this is what the option promises                                                                                         |
+| Algorithms that cope with failed evaluations receive a signal instead of an error or a penalty                                                  | they handle it better than an error or the penalty                                                                       |
+| The option `batch_evaluator` of `tranquilo`, `tranquilo_ls`, `neldermead_parallel`, `scipy_differential_evolution` and `scipy_brute` is removed | it had no effect or kept evaluations out of the history; the [argument of `minimize`](#ep04-batch-evaluator) replaces it |
 
 (ep04-existing-projects)=
 
@@ -3199,91 +4114,6 @@ The licenses allow this. optimagic has an MIT license.
   problems before the function is implemented. If the license is unclear, the problem is
   replaced by another one.
 
-(ep04-compatibility)=
-
-## Breaking changes and deprecations
-
-[#743](https://github.com/optimagic-dev/optimagic/pull/743) adds a policy for
-deprecations to the contributor guide. For this proposal and [EP-05](#eeplogging), we
-apply it as follows:
-
-- **Arguments and options get a deprecation period.** If one is renamed or removed, the
-  old one still works in version `0.6.0` and shows a `FutureWarning` that contains the
-  new code. It is removed in version `0.7.0`.
-- **We break compatibility directly** if the old behavior gives misleading results, or
-  if we would have to keep a lot of old code or a dependency. The most important example
-  is the new logger, which allows us to remove `sqlalchemy` right away.
-
-### Deprecations
-
-| **Before**                                                                                            | **After**                                                                  | **Until version `0.7.0`**                                                                                                 |
-| ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `runtime_measure` in plots and reports                                                                | `cost_model`                                                               | translated, see below                                                                                                     |
-| `problems` as first argument of benchmark plots and reports                                           | only `results`                                                             | accepted and ignored, because `results` contains the information                                                          |
-| `error_handling` in `run_benchmark`                                                                   | removed, the benchmark always goes on                                      | accepted, `"raise"` still stops the benchmark                                                                             |
-| `stopping_criterion` and `x_precision` in plots and reports, `distance_measure` in `convergence_plot` | removed, results are judged by function values                             | `"y"`, any `x_precision` and `"criterion"` are accepted and ignored; `stopping_criterion=None` becomes `y_precision=None` |
-| `max_criterion_evaluations` in `run_benchmark`                                                        | `max_cost`                                                                 | translated to `max_cost` with `cost_model="fun_evaluations"`                                                              |
-| [some options of algorithms](ep-04-plan/algorithms-to-fix.md)                                         | names that follow EP-03                                                    | old names work                                                                                                            |
-| `disable_history` in `mark.minimizer`                                                                 | removed                                                                    | accepted and ignored                                                                                                      |
-| `additive_noise`, `multiplicative_noise` and their options                                            | `noise`, see [EP-02](#eeptyping)                                           | translated                                                                                                                |
-| `scaling_options` in `get_benchmark_problems`                                                         | `scaling`, see [EP-02](#eeptyping)                                         | translated                                                                                                                |
-| lists of algorithms and dictionaries of options in `run_benchmark`                                    | dictionaries with algorithms or `OptimizeOptions`, see [EP-02](#eeptyping) | translated                                                                                                                |
-| benchmark set `"estimagic"`                                                                           | combine other sets                                                         | still available                                                                                                           |
-
-The values of `runtime_measure` are translated such that the plots stay the same:
-
-- `"n_batches"` becomes a cost model in which all prices are one. Ten evaluations that
-  were submitted by an optimizer with a batch size of four cost three, as today.
-- `"n_evaluations"` becomes the same cost model, but all evaluations are counted one
-  after the other. Today, every entry of the history counts as one evaluation, also if
-  only a derivative was evaluated.
-- `"walltime"` keeps working without a cost model and is removed together with
-  `runtime_measure`. The warning shows how to use a cost model with
-  `include_overhead=True` instead.
-
-If both arguments are used, there is an error.
-
-### Breaking changes
-
-All of these changes are made before version `0.6.0`.
-
-| **Change**                                                                                                                                         | **Why there is no deprecation period**                                                |
-| -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Without `cost_model` or `runtime_measure`, all plots and reports include the costs of derivatives                                                  | the old numbers are misleading; there is a warning                                    |
-| In the same case, evaluations that were done in parallel are counted as parallel                                                                   | same reason                                                                           |
-| `get_benchmark_problems` returns objects instead of nested dictionaries                                                                            | announced in [EP-02](#eeptyping)                                                      |
-| 24 wrong problems in `"cartis_roberts"` are corrected                                                                                              | the old functions are wrong                                                           |
-| Names of problems change if noise or scaling is added                                                                                              | different problems have the same name today                                           |
-| `run_benchmark` returns `BenchmarkResults`; keys have an additional entry for the repetition                                                       | we would have to keep two formats of results                                          |
-| Single results are objects; the separate histories are removed, and parameters are only kept with `store_params=True`                              | same reason; parameters need most of the space                                        |
-| Plots and reports don't accept results from earlier versions                                                                                       | same reason                                                                           |
-| The default budget in `run_benchmark` is `2000 * sqrt(n + 1)` and includes derivatives                                                             | the old default cuts off many solved cases                                            |
-| `run_benchmark` ends a run when seven digits are correct                                                                                           | no default plot needs more digits, and it saves run time                              |
-| `criterion_plot` and `params_plot` no longer count evaluations that are only derivatives                                                           | such a count has no meaning                                                           |
-| `disable_convergence=True` turns off all convergence criteria                                                                                      | the old behavior is an error                                                          |
-| Results can no longer be judged by parameters: the other values of `stopping_criterion` and `distance_measure` raise an error                      | we would have to store the parameters of all evaluations and keep the old calculation |
-| Costs of solved problems are one evaluation higher, `NaN` counts as no improvement, and a better value than an inexact stored solution replaces it | the old behavior is wrong, see [smaller corrections](#ep04-solved)                    |
-| `run_benchmark` evaluates the points of a batch one after the other                                                                                | starting workers takes longer than the evaluations                                    |
-| `optimagic.timing.CostModel` and the predefined cost models in this module are replaced                                                            | they are not used and not documented                                                  |
-| A function value of `NaN` or infinity raises an error by default instead of being passed on                                                        | optimizers ran on without recovering; there is a clear error message                  |
-| With `error_handling="continue"`, an undefined derivative no longer raises an error                                                                | this is what the option promises                                                      |
-| Algorithms that cope with failed evaluations receive a signal instead of an error or a penalty                                                     | they handle it better than an error or the penalty                                    |
-
-The warning is only shown if derivatives were used or if evaluations were done in
-parallel. It says what changed and how to get the old numbers.
-
-When the functions move to Rust after version `0.6.0`, no code breaks. optimagic-rust
-becomes a required dependency, and all functions get closed form derivatives.
-`run_benchmark` uses them by default, so new results of optimizers with derivatives are
-not comparable with older ones. `OptimizeOptions(..., use_closed_form_jac=False)` turns
-this off.
-
-**One breaking change comes after version `0.6.0`.** When functions are
-[divided into training, validation and test functions](#ep04-overfitting),
-`get_benchmark_problems` only returns training functions by default. `"more_wild"` and
-`"cartis_roberts"` keep all their problems, because all their functions are training
-functions. The likelihood sets return fewer problems than in version `0.6.0`.
-
 (ep04-open-questions)=
 
 ## Open questions
@@ -3294,14 +4124,11 @@ functions. The likelihood sets return fewer problems than in version `0.6.0`.
    sets exist.
 1. **Should the parameters be removed from the history by default?** The alternative is
    to keep them and accept large files.
-1. **What is the default for `n_repetitions`?** The proposal is one, so that quick
-   benchmarks stay quick. Results for random algorithms are then not reliable.
-1. **Should all algorithms be repeated on noisy problems?** Then even the result of a
-   deterministic algorithm depends on random numbers.
 1. **Which point do we judge for noisy problems?** An optimizer can evaluate a very good
    point without noticing it. The alternative to judging all evaluated points is to
-   judge only the returned one, with [`judged_point="returned"`](#ep04-stopping). Runs
-   would then also not be ended at the target.
+   judge only the returned one, with
+   [`judged_point="returned"`](#ep04-convergence-criteria). Runs would then also not be
+   ended at the target.
 1. **How do we keep imports and compilation out of the recorded overhead?** They can
    happen in the first run of an optimizer. `run_benchmark` could do a short run before
    that is not recorded.
@@ -3320,7 +4147,7 @@ functions. The likelihood sets return fewer problems than in version `0.6.0`.
 
 The work is divided into about 60 pull requests. Each of them can be done by one person
 or agent, and can be reviewed and merged on its own. They are described in a
-[separate plan](ep-04-plan/plan.md). It has 38 numbers with one document each, and some
+[separate plan](ep-04-plan/plan.md). It has 39 numbers with one document each, and some
 numbers consist of several pull requests.
 
 This proposal explains what we change and why. The plan is written for agents. It
@@ -3338,16 +4165,26 @@ contains more examples, background information and tests.
   [What Fits (Into Few Tokens) Doesn't Overfit: Compression and Generalization in ML Research Agents](https://arxiv.org/abs/2606.11045)
 - Birattari, Zlochin and Dorigo (2006),
   [Towards a theory of practice in metaheuristics design: a machine learning perspective](https://www.numdam.org/articles/10.1051/ita:2006009/)
+- Cameron, Gelbach and Miller (2008),
+  [Bootstrap-based improvements for inference with clustered errors](https://www.nber.org/system/files/working_papers/t0344/t0344.pdf)
+- Cameron and Miller (2015),
+  [A practitioner's guide to cluster-robust inference](https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015_February.pdf)
 - Cartis and Roberts (2019),
   [A derivative-free Gauss-Newton method](https://arxiv.org/abs/1710.11005)
 - Dahl, Schneider, Nado, Agarwal et al. (2023),
   [Benchmarking Neural Network Training Algorithms](https://arxiv.org/abs/2306.07179)
 - De Nobel, Ye, Vermetten, Wang, Doerr and Bäck (2024),
   [IOHexperimenter: Benchmarking Platform for Iterative Optimization Heuristics](https://arxiv.org/abs/2111.04077)
+- Demšar (2006),
+  [Statistical comparisons of classifiers over multiple data sets](https://www.jmlr.org/papers/volume7/demsar06a/demsar06a.pdf)
 - Dolan and Moré (2002),
   [Benchmarking optimization software with performance profiles](https://arxiv.org/abs/cs/0102001)
+- Dwork, Feldman, Hardt, Pitassi, Reingold and Roth (2015),
+  [Generalization in adaptive data analysis and holdout reuse](https://arxiv.org/abs/1506.02629)
 - Eggensperger, Lindauer and Hutter (2019),
   [Pitfalls and Best Practices in Algorithm Configuration](https://arxiv.org/abs/1705.06058)
+- Fleming and Wallace (1986),
+  [How not to lie with statistics: the correct way to summarize benchmark results](https://dl.acm.org/doi/10.1145/5666.5673)
 - Gould and Scott (2016),
   [A note on performance profiles for benchmarking software](https://centaur.reading.ac.uk/74694/1/perform_toms.pdf)
 - Graham, Leyton-Brown and Roughgarden (2023),
@@ -3356,10 +4193,16 @@ contains more examples, background information and tests.
   [S2MPJ and CUTEst optimization problems for Matlab, Python and Julia](https://arxiv.org/abs/2407.07812)
 - Hansen, Auger, Brockhoff, Tušar and Tušar (2016),
   [COCO: Performance Assessment](https://arxiv.org/abs/1605.03560)
+- Hesterberg (2015),
+  [What teachers should know about the bootstrap](https://arxiv.org/abs/1411.5279)
 - Huang, Ragonneau and Zhang (2026),
   [OptiProfiler](https://opthuang.github.io/documents/optiprofiler.pdf)
 - Hutter, Hoos, Leyton-Brown and Stützle (2009),
   [ParamILS: An Automatic Algorithm Configuration Framework](https://arxiv.org/abs/1401.3492)
+- Ibragimov and Müller (2010),
+  [t-statistic based correlation and heterogeneity robust inference](https://www.princeton.edu/~umueller/tstat.pdf)
+- Koch, Berthold, Pedersen and Vanaret (2022),
+  [Progress in mathematical programming solvers from 2001 to 2020](https://arxiv.org/abs/2206.09787)
 - Kudela (2023),
   [The Evolutionary Computation Methods No One Should Use](https://arxiv.org/abs/2301.01984)
 - Le Digabel and Wild (2015),

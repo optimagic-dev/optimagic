@@ -1,10 +1,10 @@
 # 25. Documentation on comparing optimizers
 
 **Needs:** [14](pr-14-extend-profile-plot.md) to
-[20](pr-20-benchmark-summary-and-comparison-plot.md). Benchmark sets, `stopping_report`
-([number 37](pr-37-stopping-report.md)) and `improvement_report`
-([number 28](pr-28-improvement-report.md)) are added to the guide when they are
-finished.
+[20](pr-20-benchmark-summary-and-comparison-plot.md). Benchmark sets,
+`convergence_criteria_report` ([number 37](pr-37-convergence-criteria-report.md)) and
+`improvement_report` ([number 28](pr-28-improvement-report.md)) are added to the guide
+when they are finished.
 
 ## Changes
 
@@ -20,7 +20,7 @@ The [EP](#ep04-documentation) explains why. The content is described below.
 - **The list of benchmark sets** is created from the code when the documentation is
   built. For each set, it shows the purpose, the source and the suitable optimizers. For
   each function, it shows the family, the split, the numbers of parameters for which it
-  is used and its properties, such as `convex` and `multimodal`.
+  is used and whether it is differentiable.
 - **Docstrings** explain what each function and argument does.
 
 ## Files
@@ -53,20 +53,22 @@ Most of these points follow the recommendations of
 - **Start small**, with few problems and a low limit on evaluations. Look at the
   `traceback_report` before you start a long run.
 - **Leave convergence criteria turned off**, unless the question is when optimizers
-  stop. For this question, the guide shows [`stopping_report`](pr-37-stopping-report.md)
-  and `judged_point="returned"`.
+  stop. For this question, the guide shows
+  [`convergence_criteria_report`](pr-37-convergence-criteria-report.md) and
+  `judged_point="returned"`.
 - **Know the two cost models.** The one in `run_benchmark` decides when a run ends. The
   one in a plot decides how its evaluations are priced. Keep the default in
   `run_benchmark` unless you only use one cost model with higher prices. If a plot uses
   lower prices than the run, lines become dashed early. The guide shows this with one
   example, see the section on [budgets](#ep04-budgets).
 - **Strict tolerances need a strict target.** Runs end when seven digits of the function
-  value are correct. Set `target_y_precision` if you judge with a stricter tolerance.
+  value are correct. Set `target_precision` if you judge with a stricter tolerance.
 - **If accurate parameters matter, use a stricter tolerance.** Results are only judged
   by function values. On problems with a unique solution whose function value clearly
   reacts to all parameters, two more digits in the function value give about one more
   digit in the parameters.
-- **Use several repetitions for random algorithms.**
+- **Use at least five repetitions for random algorithms and noisy problems.** The
+  default is one.
 - **Save the results**, and merge them with later runs instead of running everything
   again.
 

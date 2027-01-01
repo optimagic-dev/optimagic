@@ -88,10 +88,10 @@ These algorithms do not collect a history and cannot be used in benchmarks.
 
 ## Names of convergence options
 
-**Goal:** All options that determine when an algorithm stops because it has converged
-follow the names from [EP-03](#eepalignment): `convergence_ftol_*`, `convergence_xtol_*`
-or `convergence_gtol_*`, where `*` is `abs`, `rel` or `scaled`. Options with other
-purposes do not use these names.
+**Goal:** All options that determine when an algorithm ends a run because it has
+converged follow the names from [EP-03](#eepalignment): `convergence_ftol_*`,
+`convergence_xtol_*` or `convergence_gtol_*`, where `*` is `abs`, `rel` or `scaled`.
+Options with other purposes do not use these names.
 
 | **Algorithm**                                             | **Current name**                                                           | **Problem**                                                                     |
 | --------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
@@ -114,15 +114,15 @@ the same name everywhere.
 allows. The algorithm then runs until it reaches another limit or cannot improve any
 further. In the second case, it returns the best point and does not raise an error.
 
-| **Algorithm**                                 | **What happens if all tolerances are 0**                                                         |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `nlopt_bobyqa`, `nlopt_newuoa`, `nlopt_slsqp` | raises `RoundoffLimited`; should return the best point                                           |
-| `scipy_ls_lm`                                 | raises an error; tolerances have to be larger than the machine precision, but the type allows 0  |
-| `ipopt`                                       | raises an error; `convergence_ftol_rel` has to be positive, but the type allows 0                |
-| `nag_dfols`                                   | returns no function value if the minimal trust region radius is 0                                |
-| `nag_pybobyqa`                                | stops with an error message about a singular matrix, but returns a result                        |
-| `tranquilo_ls`                                | still stops because the function value does not change; has its own option `disable_convergence` |
-| `nevergrad_cmaes`                             | convergence criteria restart the algorithm instead of stopping it, see [#750]                    |
+| **Algorithm**                                 | **What happens if all tolerances are 0**                                                                 |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `nlopt_bobyqa`, `nlopt_newuoa`, `nlopt_slsqp` | raises `RoundoffLimited`; should return the best point                                                   |
+| `scipy_ls_lm`                                 | raises an error; tolerances have to be larger than the machine precision, but the type allows 0          |
+| `ipopt`                                       | raises an error; `convergence_ftol_rel` has to be positive, but the type allows 0                        |
+| `nag_dfols`                                   | returns no function value if the minimal trust region radius is 0                                        |
+| `nag_pybobyqa`                                | stops with an error message about a singular matrix, but returns a result                                |
+| `tranquilo_ls`                                | still ends its runs because the function value does not change; has its own option `disable_convergence` |
+| `nevergrad_cmaes`                             | convergence criteria restart the algorithm instead of ending the run, see [#750]                         |
 
 (ep04-pounders)=
 

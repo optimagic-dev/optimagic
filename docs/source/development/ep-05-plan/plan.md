@@ -26,10 +26,19 @@ This plan divides [EP-05](#eeplogging) into pull requests. It is written for age
 | 11      | [Results after errors and interruptions](pr-11-results-after-errors.md)                  | [8](pr-08-multistart.md)                                                                                                          | no               |
 | 12      | [How-to guide](pr-12-how-to-guide.md)                                                    | [10](pr-10-switch-to-new-logger.md), [11](pr-11-results-after-errors.md)                                                          | no               |
 
-Numbers 1 to 4 can start immediately. They are part of the
+Numbers 1 to 4 can start immediately. Number 2 builds on
+[#684](https://github.com/optimagic-dev/optimagic/pull/684), which added the argument
+`batch_evaluator` to `minimize` and is merged. Numbers 1 to 4 are part of the
 [plan for EP-04](../ep-04-plan/plan.md) and are only done once. Until number 10 is
 merged, a path as `logging` still creates a SQLite database, and the new logger is only
 used if someone passes a `FileLogger`. This way, the main branch always works.
+
+**EP-04 waits for two of these pull requests.** Its
+[benchmark results](../ep-04-plan/pr-11-benchmark-results.md) need number 7, and
+[multistart in benchmarks](../ep-04-plan/pr-36-multistart-in-benchmarks.md) needs number
+8\. The maintainer decided this on 2027-01-01, so that EP-04 does not need code that is
+replaced later. The decision between option A and B is therefore needed before number 11
+of EP-04 can start.
 
 ```{toctree}
 ---

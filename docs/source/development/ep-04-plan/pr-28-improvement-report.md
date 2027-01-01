@@ -20,14 +20,27 @@ def improvement_report(
     candidate: str,
     cost_model: CostModel | str = "autodiff",
     max_cost: float | Callable | None = None,
-    y_precision: Sequence[float] = (1e-1, 1e-3, 1e-5, 1e-7),
+    precision: Sequence[float] = (1e-1, 1e-3, 1e-5, 1e-7),
     confidence_level: float = 0.95,
     return_data: bool = False,
 ) -> pd.DataFrame: ...
 ```
 
-The report has one row for each group that occurs in the results and the columns
-"Families", "Solved by both", "Savings", "Lower limit" and "Upper limit".
+The report has one row for each group that occurs in the results and these columns:
+
+| **Column**                   | **Content**                                                         |
+| ---------------------------- | ------------------------------------------------------------------- |
+| "Families"                   | number of families in the group                                     |
+| "Improved"                   | number of families whose value is below zero (candidate is cheaper) |
+| "Worse"                      | number of families whose value is above zero                        |
+| "Solved by both"             | share of cases that both versions solved                            |
+| "Solved only by candidate"   | share of cases that only the candidate solved                       |
+| "Solved only by baseline"    | share of cases that only the baseline solved                        |
+| "Savings"                    | average savings, see below                                          |
+| "Lower limit", "Upper limit" | limits of the confidence interval                                   |
+| "Savings if both solved"     | the savings, calculated only from the cases that both solved        |
+
+A case is one problem at one tolerance. The value of a family is defined below.
 
 ## Calculation
 
@@ -43,6 +56,40 @@ The report has one row for each group that occurs in the results and the columns
 1. Savings are `1 - exp(mean)`. The limits are `1 - exp(mean ± t * std / sqrt(m))`,
    where `t` is the quantile of Student's t distribution with `m - 1` degrees of
    freedom. The upper limit of the logarithm gives the lower limit of the savings.
+1. **"Improved" and "Worse"** count the families whose value is below or above zero. A
+   family with a value of exactly zero counts for neither.
+1. **The three shares** are calculated for each family first and then averaged over the
+   families, so that each family has the same weight as in the savings. They add up to
+   less than one if neither version solved some cases.
+1. **"Savings if both solved"** repeats steps 2 to 5 with the cases that both versions
+   solved. A problem without such a case and a family without such a problem are left
+   out. It has no interval.
+
+## Background
+
+The maintainer asked whether the statistics are sound and whether others do the same.
+The summary of the research with all sources is in the notes of the EP
+(`improvement-report-literature.md`), the simulation in `interval_coverage.py`.
+
+- **Nobody uses exactly this combination**, but each part is common, see the
+  [EP](#ep04-improvement-report).
+
+- **Coverage of 95 percent intervals** in a simulation with 4,000 data sets:
+
+  | **Distribution of the family values** | **Families** | **t** | **Percentile bootstrap** | **Bootstrap-t** |
+  | ------------------------------------- | ------------ | ----- | ------------------------ | --------------- |
+  | normal                                | 10           | 95.0  | 90.1                     | 94.9            |
+  | symmetric with outliers               | 10           | 95.5  | 89.1                     | 92.6            |
+  | skewed (exponential)                  | 10           | 89.9  | 86.4                     | 93.9            |
+  | skewed (exponential)                  | 60           | 93.8  | 93.0                     | 94.5            |
+  | very skewed (lognormal)               | 10           | 83.3  | 79.4                     | 89.4            |
+  | very skewed (lognormal)               | 60           | 89.7  | 89.4                     | 92.8            |
+
+- **Bootstrap-t** is better for skewed values but worse with outliers, and its result
+  depends on random numbers. The maintainer decided against it on 2027-01-01. The
+  columns "Improved" and "Worse" cover the skewed case instead.
+
+- **No p-values and no rank tests.** A rank test gives no estimate of the savings.
 
 ## Be careful
 
@@ -54,11 +101,21 @@ The report has one row for each group that occurs in the results and the columns
   ones. The intervals from the t distribution reached 95 and 90 percent. With 40
   families, both were between 93 and 94 percent.
 - **A group with fewer than three families** gets no interval.
+- **The docstring says what the interval means:** it describes other families of the
+  same kind, it is only valid for a group that played no role in choosing the candidate,
+  and it says nothing about the random numbers of the algorithms.
+- **Do not add the three shares to the savings** or correct the savings with them. They
+  are separate information.
 - **Repetitions:** Average the logarithm of the cost over the repetitions of an
   optimizer on a problem first, as `cost_score` does. See the rules in
   [number 17](pr-17-repetitions.md).
 
 ## Done when
+
+All columns are tested on results written by hand, with a case that only the candidate
+solved, one that only the baseline solved and one that neither solved. If the candidate
+solves the same cases at the same costs as the baseline plus one more case, "Savings" is
+positive and "Savings if both solved" is zero.
 
 Savings are tested on results written by hand, with unsolved problems and different
 numbers of start points per function. If two equal algorithms with random results are

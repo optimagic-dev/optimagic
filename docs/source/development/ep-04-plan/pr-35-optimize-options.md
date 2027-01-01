@@ -37,6 +37,10 @@ be taken from [#751](#ep04-plan-751).
   `om.algos.scipy_lbfgsb(stopping_maxfun=50)`, are currently overwritten by the defaults
   of `run_benchmark`. #751 corrects this in `_set_benchmark_defaults`.
 
+- **`batch_evaluator`** is a field of `OptimizeOptions`, like every other argument of
+  `minimize`. Its default is `None`, which `run_benchmark` replaces by `"sequential"` in
+  [number 12](pr-12-judging-results-and-cost-models.md).
+
 - **`error_handling`** has the default `"raise"`, as in `minimize`. It is passed on to
   `minimize` without changes. What it means for failed evaluations is decided in
   [number 38](pr-38-failed-evaluations.md).

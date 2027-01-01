@@ -39,12 +39,46 @@ The meaning of `History.batches` is explained in
 `"fun_evaluations"` ignores batches: ten evaluations always cost ten. `CostModel` has no
 option for this. Handle it inside `get_costs`, in the same way as `"walltime"`.
 
+**Why overhead is not averaged over a run**
+
+We recorded the time between evaluations for ten optimizers on 18 Moré-Wild problems
+(scripts `overhead_measure.py`, `overhead_trend.py` and `overhead_noise.py` in the notes
+of the EP). A case is one problem at one of the tolerances `1e-1`, `1e-3` and `1e-5`.
+
+| **Optimizer**      | **Overhead per evaluation, last quarter of a run divided by first quarter** | **Cases in which the average changes the overhead of a solved problem by more than 20 percent** |
+| ------------------ | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `scipy_neldermead` | 1.0                                                                         | 28%                                                                                             |
+| `scipy_ls_trf`     | 1.0                                                                         | 30%                                                                                             |
+| `nlopt_bobyqa`     | 1.0                                                                         | 45%                                                                                             |
+| `pygmo_cmaes`      | 1.0                                                                         | 66%                                                                                             |
+| `nag_pybobyqa`     | 1.2                                                                         | 47%                                                                                             |
+| `scipy_lbfgsb`     | 1.3                                                                         | 44%                                                                                             |
+| `bayes_opt`        | 2.1                                                                         | 86%                                                                                             |
+| `nag_dfols`        | 2.4                                                                         | 65%                                                                                             |
+| `pounders`         | 6.1                                                                         | 51%                                                                                             |
+| `tranquilo_ls`     | 0.5                                                                         | 37%                                                                                             |
+
+- For `bayes_opt`, the average doubles the overhead of a typical solved problem. In one
+  of ten cases, it multiplies it by 8.
+- Averages remove little noise, because costs are sums. The typical difference between
+  two runs of the same optimization was 17 to 71 percent with recorded overhead and 13
+  to 63 percent with averages, depending on the optimizer. The laptop ran other programs
+  during the measurement, so these numbers are too high for a quiet computer.
+
 ## Be careful
 
 - **Do not use `numdiff_options`.** `NumdiffCostModel` always assumes one core, also if
   the derivatives of the run were calculated on several cores.
 - **Subclasses of users don't need the decorator `dataclass`.**
 - **Overhead does not become cheaper with more cores.** It is added once per submission.
+- **Do not average or smooth overhead.** `get_costs` uses `History.overhead` as it was
+  recorded. The maintainer asked whether the differences between evaluations are only
+  noise. They are not, see the table below.
+- **`batch_startup` stands for all extra time of a batch**: starting the workers and
+  evaluations that slow each other down. It is one number for all batches with more than
+  one evaluation. It does not depend on the number of evaluations in the batch or on
+  their prices. Say in the docstring how to measure it: the duration of a full batch
+  minus the duration of one evaluation alone.
 - **Docstring of `NumdiffCostModel`:** It only changes prices. If a run used closed form
   derivatives, the cost model assumes that numerical derivatives would have led to the
   same points. Say this, and that `use_closed_form_jac=False` shows what really happens.

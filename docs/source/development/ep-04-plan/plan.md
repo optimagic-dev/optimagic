@@ -25,7 +25,8 @@ information, mistakes to avoid, examples and tests.
    calculated by hand on small examples. All tests that a document lists are part of the
    pull request.
 1. **Update docstrings, the documentation and `CHANGES.md`.** Breaking changes and
-   deprecations are listed separately, see the [EP](#ep04-compatibility).
+   deprecations are listed at the end of each section of the EP, see the
+   [rules](#ep04-compatibility).
 1. **Run** the affected tests while working and `pixi run tests` at the end.
 1. **Keep the plan up to date.** If you learn something that a later pull request needs,
    add it to the section "Be careful" of its document.
@@ -85,8 +86,8 @@ interface. We take over the good parts in smaller pull requests:
 | 8       | [One function for every `OptimizeResult`](pr-08-create-optimize-result.md)                                      |                                                                                                                                                                                                                                     | yes              |
 | 9       | [Cost models](pr-09-cost-models.md)                                                                             | [7](pr-07-complete-histories.md)                                                                                                                                                                                                    | yes              |
 | 10      | [Cost models in history plots](pr-10-cost-models-in-history-plots.md)                                           | [9](pr-09-cost-models.md)                                                                                                                                                                                                           | yes              |
-| 11      | [`BenchmarkResults`](pr-11-benchmark-results.md)                                                                | [1](pr-01-errors-in-benchmark-plots.md), [7](pr-07-complete-histories.md), [8](pr-08-create-optimize-result.md), [35](pr-35-optimize-options.md)                                                                                    | yes              |
-| 12      | [Judging results and cost models in benchmarks (three pull requests)](pr-12-judging-results-and-cost-models.md) | [9](pr-09-cost-models.md), [11](pr-11-benchmark-results.md)                                                                                                                                                                         | yes              |
+| 11      | [`BenchmarkResults`](pr-11-benchmark-results.md)                                                                | [1](pr-01-errors-in-benchmark-plots.md), [7](pr-07-complete-histories.md), [8](pr-08-create-optimize-result.md), [35](pr-35-optimize-options.md), [EP-05: 7](../ep-05-plan/pr-07-connect-loggers-and-histories.md)                  | yes              |
+| 12      | [Judging results and cost models in benchmarks (three pull requests)](pr-12-judging-results-and-cost-models.md) | [9](pr-09-cost-models.md), [11](pr-11-benchmark-results.md), [39](pr-39-sequential-batch-evaluator.md)                                                                                                                              | yes              |
 | 13      | [Budgets and the end of a run](pr-13-budgets.md)                                                                | [6](pr-06-turn-off-convergence-criteria.md), [8](pr-08-create-optimize-result.md), [9](pr-09-cost-models.md), [11](pr-11-benchmark-results.md), [12](pr-12-judging-results-and-cost-models.md)                                      | yes              |
 | 14      | [Extend `profile_plot`](pr-14-extend-profile-plot.md)                                                           | [12](pr-12-judging-results-and-cost-models.md), [13](pr-13-budgets.md)                                                                                                                                                              | no               |
 | 15      | [Extend `convergence_plot`](pr-15-extend-convergence-plot.md)                                                   | [12](pr-12-judging-results-and-cost-models.md), [13](pr-13-budgets.md)                                                                                                                                                              | no               |
@@ -95,13 +96,13 @@ interface. We take over the good parts in smaller pull requests:
 | 18      | [`solution_cost_plot`](pr-18-solution-cost-plot.md)                                                             | [12](pr-12-judging-results-and-cost-models.md)                                                                                                                                                                                      | no               |
 | 19      | [`accuracy_plot`](pr-19-accuracy-plot.md)                                                                       | [12](pr-12-judging-results-and-cost-models.md), [13](pr-13-budgets.md)                                                                                                                                                              | no               |
 | 20      | [`benchmark_summary` and `comparison_plot`](pr-20-benchmark-summary-and-comparison-plot.md)                     | [12](pr-12-judging-results-and-cost-models.md), [13](pr-13-budgets.md)                                                                                                                                                              | no               |
-| 21      | [Information in functions and problems](pr-21-information-in-benchmark-function.md)                             | [34](pr-34-classes-for-benchmark-problems.md)                                                                                                                                                                                       | no               |
+| 21      | [Information in functions and problems](pr-21-information-in-benchmark-function.md)                             | [34](pr-34-classes-for-benchmark-problems.md)                                                                                                                                                                                       | yes              |
 | 22      | [Arguments that add difficulties (three pull requests)](pr-22-arguments-that-add-difficulties.md)               | [12](pr-12-judging-results-and-cost-models.md), [21](pr-21-information-in-benchmark-function.md), [38](pr-38-failed-evaluations.md)                                                                                                 | no               |
 | 23      | [General benchmark sets (at least eight pull requests)](pr-23-general-benchmark-sets.md)                        | [21](pr-21-information-in-benchmark-function.md), [27](pr-27-training-validation-test.md), [30](pr-30-first-functions-in-rust.md), [12](pr-12-judging-results-and-cost-models.md) for the sets with constraints                     | no               |
 | 24      | [Special benchmark sets (four pull requests)](pr-24-special-benchmark-sets.md)                                  | [21](pr-21-information-in-benchmark-function.md), [27](pr-27-training-validation-test.md), [30](pr-30-first-functions-in-rust.md), [38](pr-38-failed-evaluations.md), [23](pr-23-general-benchmark-sets.md) for the sets with kinks | no               |
 | 25      | [Documentation on comparing optimizers](pr-25-documentation-on-comparing-optimizers.md)                         | [14](pr-14-extend-profile-plot.md) to [20](pr-20-benchmark-summary-and-comparison-plot.md)                                                                                                                                          | no               |
 | 26      | [Workers don't receive the history](pr-26-workers-without-history.md)                                           |                                                                                                                                                                                                                                     | no               |
-| 27      | [Training, validation and test functions](pr-27-training-validation-test.md)                                    | [11](pr-11-benchmark-results.md), [21](pr-21-information-in-benchmark-function.md)                                                                                                                                                  | no               |
+| 27      | [Training, validation and test functions](pr-27-training-validation-test.md)                                    | [11](pr-11-benchmark-results.md), [21](pr-21-information-in-benchmark-function.md)                                                                                                                                                  | yes              |
 | 28      | [`improvement_report`](pr-28-improvement-report.md)                                                             | [12](pr-12-judging-results-and-cost-models.md), [27](pr-27-training-validation-test.md), [32](pr-32-scalar-metrics.md)                                                                                                              | no               |
 | 29      | [Guide and scripts for developing algorithms](pr-29-guide-on-developing-algorithms.md)                          | [22](pr-22-arguments-that-add-difficulties.md), [27](pr-27-training-validation-test.md), [28](pr-28-improvement-report.md)                                                                                                          | no               |
 | 30      | [First functions in Rust (two pull requests)](pr-30-first-functions-in-rust.md)                                 | [11](pr-11-benchmark-results.md), [21](pr-21-information-in-benchmark-function.md), [35](pr-35-optimize-options.md)                                                                                                                 | no               |
@@ -110,17 +111,27 @@ interface. We take over the good parts in smaller pull requests:
 | 33      | [Correct the benchmark functions](pr-33-correct-benchmark-functions.md)                                         |                                                                                                                                                                                                                                     | yes              |
 | 34      | [Classes for benchmark problems](pr-34-classes-for-benchmark-problems.md)                                       | [33](pr-33-correct-benchmark-functions.md), [#722](https://github.com/optimagic-dev/optimagic/pull/722)                                                                                                                             | yes              |
 | 35      | [`OptimizeOptions` and closed form derivatives](pr-35-optimize-options.md)                                      | [34](pr-34-classes-for-benchmark-problems.md)                                                                                                                                                                                       | yes              |
-| 36      | [Multistart in benchmarks](pr-36-multistart-in-benchmarks.md)                                                   | [7](pr-07-complete-histories.md), [8](pr-08-create-optimize-result.md), [11](pr-11-benchmark-results.md), [13](pr-13-budgets.md), [10](pr-10-cost-models-in-history-plots.md)                                                       | no               |
-| 37      | [Judge the returned point, `stopping_report`](pr-37-stopping-report.md)                                         | [12](pr-12-judging-results-and-cost-models.md), [13](pr-13-budgets.md), [28](pr-28-improvement-report.md), [32](pr-32-scalar-metrics.md)                                                                                            | no               |
+| 36      | [Multistart in benchmarks](pr-36-multistart-in-benchmarks.md)                                                   | [7](pr-07-complete-histories.md), [8](pr-08-create-optimize-result.md), [11](pr-11-benchmark-results.md), [13](pr-13-budgets.md), [10](pr-10-cost-models-in-history-plots.md), [EP-05: 8](../ep-05-plan/pr-08-multistart.md)        | no               |
+| 37      | [Judge the returned point, `convergence_criteria_report`](pr-37-convergence-criteria-report.md)                 | [12](pr-12-judging-results-and-cost-models.md), [13](pr-13-budgets.md), [28](pr-28-improvement-report.md), [32](pr-32-scalar-metrics.md)                                                                                            | no               |
 | 38      | [Failed evaluations (four pull requests)](pr-38-failed-evaluations.md)                                          |                                                                                                                                                                                                                                     | yes              |
+| 39      | [The batch evaluator `"sequential"`](pr-39-sequential-batch-evaluator.md)                                       |                                                                                                                                                                                                                                     | yes              |
 
-Numbers 1 to 5, 7, 8, 26, 33 and 38 can start immediately and in parallel. Number 33
-should be merged as early as possible, because 24 benchmark problems are wrong until
-then. The likelihood sets ([#722](https://github.com/optimagic-dev/optimagic/pull/722))
-are merged before number 34, which converts them. They don't depend on #751. Numbers 14
-to 20 are independent of each other, but several of them change
-`visualization/backends.py`. Numbers 4, 7, 8 and 26 are also needed for
-[EP-05](../ep-05-plan/plan.md) and are only done once.
+Numbers 1 to 5, 7, 8, 26, 33, 38 and 39 can start immediately and in parallel. Numbers 4
+and 39 build on [#684](https://github.com/optimagic-dev/optimagic/pull/684), which added
+the argument `batch_evaluator` to `minimize` and is merged. Number 33 should be merged
+as early as possible, because 24 benchmark problems are wrong until then. The likelihood
+sets ([#722](https://github.com/optimagic-dev/optimagic/pull/722)) are merged before
+number 34, which converts them. They don't depend on #751. Numbers 14 to 20 are
+independent of each other, but several of them change `visualization/backends.py`.
+Numbers 4, 7, 8 and 26 are also needed for [EP-05](../ep-05-plan/plan.md) and are only
+done once.
+
+**Two pull requests of EP-05 come first.** Number 11 needs
+[number 7 of EP-05](../ep-05-plan/pr-07-connect-loggers-and-histories.md), which adds
+histories without parameters and `info` in histories. Number 36 needs
+[number 8 of EP-05](../ep-05-plan/pr-08-multistart.md), which gives each part of a
+multistart optimization its own records. The maintainer decided this on 2027-01-01, so
+that nothing is built that EP-05 replaces.
 
 ## Parallel optimizers
 
@@ -185,6 +196,7 @@ pr-33-correct-benchmark-functions.md
 pr-34-classes-for-benchmark-problems.md
 pr-35-optimize-options.md
 pr-36-multistart-in-benchmarks.md
-pr-37-stopping-report.md
+pr-37-convergence-criteria-report.md
 pr-38-failed-evaluations.md
+pr-39-sequential-batch-evaluator.md
 ```

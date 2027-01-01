@@ -91,6 +91,12 @@ and follows the source.
   once. The new bounds are stored and never change. If there are several solutions, use
   one of them and check that the others are still correct or removed.
 
+- **Start points of the global sets:** The functions from SciPy and BBOB have none. Draw
+  one uniformly inside the final bounds of each problem, with fixed random numbers, and
+  store it in the raw problem. `start_region` is the whole region inside the bounds.
+  Additional start points are described in
+  [number 21](pr-21-information-in-benchmark-function.md).
+
 - **Our test:** We evaluated 102 functions from SciPy with at least three or any number
   of parameters in the center of their bounds. A problem counted as solved if the value
   was at most 0.001 above the solution, relative to the median of 200 random points. The
@@ -121,7 +127,8 @@ and follows the source.
   [number 12](pr-12-judging-results-and-cost-models.md), which is defined for such start
   points.
 - `"least_squares_global"` contains functions with several local minima. 18 of our
-  functions are marked as `multimodal`; for 33, this is not known. Each problem gets
+  functions are marked as `multimodal` in #751 (commit `1d741d35`); for 33, this is not
+  known. The attribute is not kept, so take the list from there. Each problem gets
   finite bounds that contain several local minima, because global optimizers and
   multistart need them. The solution is not in their center.
 

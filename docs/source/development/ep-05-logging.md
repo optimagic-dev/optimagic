@@ -544,7 +544,8 @@ def _add_evaluations(self, records):
 - `collect_history=False` is made to work. Then `res.history` is `None`. If there is a
   log, the history can be read from there.
 - Options for the history need their own place, for example
-  `collect_history=om.HistoryOptions(store_contributions=True)`.
+  `collect_history=om.HistoryOptions(store_contributions=True)`. `run_benchmark` uses
+  `HistoryOptions(store_params=False)`, see [EP-04](#ep04-no-params).
 
 ### Option B: Loggers store the history
 
@@ -583,8 +584,8 @@ class History:
   the records of one step.
 
 - All options have one place: the logger. An example is
-  `logging=om.MemoryLogger(store_contributions=True)`. `run_benchmark` can use
-  `MemoryLogger(store_params=False)` for the option it needs in EP-04.
+  `logging=om.MemoryLogger(store_contributions=True)`. `run_benchmark` uses
+  `MemoryLogger(store_params=False)`, see [EP-04](#ep04-no-params).
 
 - `collect_history` is deprecated. It currently has no effect. For the rare case that
   nothing should be stored, there is `om.NoLogger()`.

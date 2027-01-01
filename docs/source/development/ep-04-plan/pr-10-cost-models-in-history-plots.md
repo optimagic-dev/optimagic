@@ -20,13 +20,18 @@ changed costs. The axis label comes from the cost model. `criterion_plot` also a
   it shows one point per entry of the history. With `"fun_evaluations"`, which ignores
   batches, this stays the same.
 - **`"fun_evaluations"` is not exactly the old plot.** The old plot counts every entry
-  of the history, also if only a derivative was evaluated. With `"fun_evaluations"`,
-  such an entry costs nothing, so the plot gets shorter for optimizers that evaluate
-  derivatives separately. This is intended and listed as a
-  [breaking change](#ep04-compatibility).
+  of the history, also if only a derivative was evaluated. This is an error: a run of
+  `scipy_ls_trf` with 25 function evaluations and 18 derivatives is shown with 43
+  evaluations. With `"fun_evaluations"`, such an entry costs nothing, so the plot gets
+  shorter for optimizers that evaluate derivatives separately. It is listed as a
+  [breaking change](#ep04-compat-cost-models).
 - **Multistart:** [Number 36](pr-36-multistart-in-benchmarks.md) defines the costs of a
   combined history. Until then, `stack_multistart=True` keeps counting entries.
 - **`params_plot` only accepts one cost model.** It already has one line per parameter.
+- **A history with the same costs under all cost models gets one line** in
+  `criterion_plot`, with its own name. This is the rule of the
+  [EP](#ep04-several-cost-models). For example, a run of `nlopt_bobyqa` has the same
+  costs with `"autodiff"` and `"numerical"`.
 
 ## Examples
 

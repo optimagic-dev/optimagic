@@ -9,6 +9,12 @@ Issues [#768](https://github.com/optimagic-dev/optimagic/issues/768) and
 needs two batches per iteration, see [EP-05](#ep05-algorithms). Deprecate the option
 `disable_history` of `mark.minimizer`, because no algorithm needs it anymore.
 
+`neldermead_parallel`, `scipy_differential_evolution` and `scipy_brute` have an option
+`batch_evaluator` that they use instead of `problem.batch_fun`. Remove it without a
+deprecation period, as described in the [EP](#ep04-batch-evaluator). The argument
+`batch_evaluator` of `minimize` replaces it. List the removal in `CHANGES.md` as a
+breaking change.
+
 ## Files
 
 `optimizers/scipy_optimizers.py`, `optimizers/neldermead.py`, `mark.py`,

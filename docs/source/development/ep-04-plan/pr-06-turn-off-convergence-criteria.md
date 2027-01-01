@@ -16,8 +16,8 @@ to this number.
 
 ## Background
 
-- In a run with 54 problems, L-BFGS-B stopped because of its absolute gradient tolerance
-  on 47 of them, although convergence criteria were turned off.
+- In a run with 54 problems, L-BFGS-B ended its runs because of its absolute gradient
+  tolerance on 47 of them, although convergence criteria were turned off.
 - Powell solves 34 instead of 39 problems if `convergence_xtol_rel` is very small,
   because this option is the precision of its line searches.
 - `ipopt`, `nag_dfols` and `scipy_ls_lm` raise errors or return no result if all

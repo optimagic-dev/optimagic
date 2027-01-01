@@ -13,7 +13,7 @@ three separate pull requests:
 
 1. `undefined_regions` and `jumps`
 1. `random_shift`, see the section on [moving problems](#ep04-random-shift). It draws a
-   vector for each problem and stores it as `shift`.
+   vector for each problem and stores it as `shift`. The default is `False`.
 1. `scaling` for problems with constraints, see [below](#ep04-plan-scaling-constraints).
    This implements [#764](https://github.com/optimagic-dev/optimagic/issues/764).
 
@@ -188,9 +188,10 @@ class BenchmarkScaler(ABC):
 
 - **Order:** undo the scaling and the shift, check whether the point is undefined, apply
   jumps and evaluate the function, add noise.
-- **Names:** Each argument adds a suffix, as in
-  [number 34](pr-34-classes-for-benchmark-problems.md): `with_shift`,
-  `with_undefined_regions`, `with_jumps`.
+- **Names:** Each argument adds its difficulty to the suffix, at the place that
+  [number 34](pr-34-classes-for-benchmark-problems.md) defines: `shift`,
+  `undefined_regions`, `jumps`. For example,
+  `rosenbrock_good_start_with_shift_and_noise`.
 - **Judging results:** `noise_free_fun` only removes the noise. Undefined regions and
   jumps stay.
 - **Derivatives:** `jac` returns `None` for problems with jumps, because the closed form
@@ -204,7 +205,9 @@ class BenchmarkScaler(ABC):
 - **The shift:** Each entry is `u * max(1, abs(x))`, where `u` is drawn uniformly
   between -0.5 and 0.5 and `x` is the start value of the parameter. The random numbers
   only depend on `seed` and the name of the raw problem, so the shift does not change if
-  other problems are added or left out. The function is evaluated at `params - shift`.
+  other problems are added or left out. They are derived as described under "Seeds" in
+  [number 34](pr-34-classes-for-benchmark-problems.md). The function is evaluated at
+  `params - shift`.
 - **Shift with constraints:** Bounds and `start_region` are moved by the shift. A linear
   constraint keeps its weights, and its bounds or value change by the weighted sum of
   the shift of the selected parameters. A nonlinear constraint is evaluated at the
@@ -212,6 +215,17 @@ class BenchmarkScaler(ABC):
   types of constraints raise an error, because a shifted probability or covariance
   matrix is not valid. This is the case for `"likelihood_constrained"`.
 - **Shift and additional start points:** Start points are drawn first and then moved.
+- **Check undefined regions for every problem**, for all classes, also those of users.
+  Call `contains` for the start parameters and the solution when the problem is created.
+  If the solution or the original start parameters are undefined, raise an error that
+  names the problem and says which of the two it is. A drawn start point that is
+  undefined is drawn again, as [number 21](pr-21-information-in-benchmark-function.md)
+  does for function values that are not finite. Both checks count towards the same limit
+  of 100 attempts.
+- **Our two classes never reject a point.** The plane and the balls are placed relative
+  to the start parameters of each problem, also of those with drawn start points. The
+  start points are therefore the same with and without `undefined_regions`. A test
+  checks this.
 - **Pickling:** All objects must be picklable because benchmarks can run in parallel.
 
 ## Done when
@@ -227,6 +241,10 @@ class BenchmarkScaler(ABC):
   solution is unchanged.
 - Problems without known parameters at the solution are left out, and one warning lists
   them.
+- A class of a user that declares the solution undefined raises an error that names the
+  problem. One that declares half of the start region undefined gives start points that
+  are all defined. `n_start_points=4` gives the same start points with and without
+  `HalfSpaceUndefinedRegions` and `BallsUndefinedRegions`.
 - With `undefined_regions`, an algorithm without `supports_failed_evaluations` that
   evaluates an undefined point ends with `end="error"` and keeps its evaluations. With
   `error_handling="continue"`, it finishes. An algorithm with the field finishes in both
