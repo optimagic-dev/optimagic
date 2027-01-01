@@ -40,7 +40,7 @@ def test_minimize_uses_custom_batch_evaluator():
     minimize(
         fun=mark.least_squares(lambda x: x),
         params=np.array([1.0, 2.0, 3.0]),
-        algorithm="tranquilo_ls",
+        algorithm="pounders",
         batch_evaluator=spy_batch_evaluator,
         algo_options={"stopping_maxiter": 1},
     )
@@ -48,6 +48,7 @@ def test_minimize_uses_custom_batch_evaluator():
     assert used
 
 
+@pytest.mark.tranquilo
 def test_maximize_uses_custom_batch_evaluator():
     """Maximize threads a custom batch_evaluator through, same as minimize."""
     used = []
@@ -81,7 +82,7 @@ def test_minimize_rejects_unknown_batch_evaluator():
         minimize(
             fun=mark.least_squares(lambda x: x),
             params=np.array([1.0, 2.0]),
-            algorithm="tranquilo_ls",
+            algorithm="pounders",
             batch_evaluator="does_not_exist",  # ty: ignore[invalid-argument-type]
         )
 
