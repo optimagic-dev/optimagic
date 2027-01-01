@@ -63,14 +63,6 @@ def check_constraints_are_satisfied(flat_constraints, param_values, param_names)
             if np.any(subset > 1):
                 explanation = "There are probabilities larger than 1."
                 report.append(_msg(explanation))
-        elif typ == "fixed":
-            if "value" in constr and not np.allclose(subset, constr["value"]):
-                explanation = (
-                    "Fixing parameters to different values than their start values "
-                    "was allowed in earlier versions of optimagic but is "
-                    "forbidden now. "
-                )
-                report.append(_msg(explanation))
         elif typ == "increasing":
             if np.any(np.diff(subset) < 0):
                 report.append(_msg())
