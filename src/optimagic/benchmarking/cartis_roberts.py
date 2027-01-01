@@ -1,28 +1,86 @@
 """Define the medium scale CUTEst Benchmark Set.
 
-This benchmark set is contains 60 test cases for nonlinear least squares
+This benchmark set contains 60 test cases for nonlinear least squares
 solvers. It was used to benchmark all modern model based non-linear
 derivative free least squares solvers (e.g. POUNDERS, DFOGN, DFOLS).
 
 The parameter dimensions are of medium scale, varying between 25 and 100.
 
-The benchmark set is based on Table 3 in Cartis and Roberts (2019).
-Implementation is based on
-- the original SIF files: https://bitbucket.org/optrove/sif/src/master/
-- on sources cited in the SIF files or,
-- where available, on AMPL implementaions available here:
-- https://vanderbei.princeton.edu/ampl/nlmodels/cute/index.html
+The benchmark set is based on Table 3 in Cartis and Roberts (2019). The docstring of
+each function names the source that is cited in CUTEst and links to the original
+definition. Some implementations are based on the AMPL versions of the problems:
+https://vanderbei.princeton.edu/ampl/nlmodels/cute/index.html
+
+The start parameters, bounds and all residuals are tested against the original
+definitions, see ``.tools/benchmark_references/create_reference_values.py``.
+
+In a few cases, a SIF file contradicts the source it cites or its own description. We
+then follow the source. This is the case for the following problems:
+- broydn_bd: Squares and cubes are interchanged in some residuals.
+- brownale: The product only contains the first ten parameters.
+- luksan22: The last parameter is missing in the last residual because of a wrong
+  indentation.
+- morebvne: The last residual contains the second to last parameter instead of the last.
+- penalty_1: The scaling factor is 1e-5 instead of its square root.
+- watsonne: The squared sum only contains the first twelve parameters and the value
+  of 1 / 29 is wrong.
+- yatpsq_1 and yatpsq_2: The multiplier of the row is used for the column.
+
+References:
+- Brown and Saad (1990), Hybrid Krylov Methods for Nonlinear Systems of Equations, SIAM
+  Journal on Scientific and Statistical Computing 11, pp. 450-481.
+- Buckley (1989), Test functions for unconstrained minimization, Technical Report
+  1989CS-3, Dalhousie University.
+- Cartis and Roberts (2019), A derivative-free Gauss-Newton method, Mathematical
+  Programming Computation 11(4), pp. 631-674, https://arxiv.org/abs/1710.11005.
+- Conn, Gould, Lescrenier and Toint (1988), Performance of a multifrontal scheme for
+  partially separable optimization, Report 88/4, FUNDP Namur.
+- Irani, Kamat, Ribbens, Walker and Watson (1991), Experiments with conjugate gradient
+  algorithms for homotopy curve tracking, SIAM Journal on Optimization 1, pp. 222-251.
+- Kaporin and Axelsson (1995), On a class of nonlinear equation solvers based on the
+  residual norm reduction over a sequence of affine subspaces, SIAM Journal on
+  Scientific Computing 16(1).
+- Luksan (1996), Hybrid methods for large sparse nonlinear least squares, Journal of
+  Optimization Theory and Applications 89(3), pp. 575-595,
+  https://doi.org/10.1007/BF02275350.
+- More (1989), A collection of nonlinear model problems, Argonne National Laboratory
+  MCS-P60-0289.
+- More, Garbow and Hillstrom (1981), Testing Unconstrained Optimization Software, ACM
+  Transactions on Mathematical Software 7(1), pp. 17-41,
+  https://doi.org/10.1145/355934.355936.
+- OPTIMA user manual (1989), issue 8, Numerical Optimization Centre, Hatfield
+  Polytechnic.
+- Shadid (1989), Experimental and computational study of the stability of natural
+  convection flow in an inclined enclosure, PhD thesis, University of Minnesota.
+- Toint (1978), Some numerical results using a sparse matrix updating formula in
+  unconstrained optimization, Mathematics of Computation 32(114), pp. 839-852.
 
 """
 
+import math
+from dataclasses import dataclass
 from functools import partial
-from typing import Any
+from typing import NamedTuple
 
 import numpy as np
+from numpy.typing import NDArray
 
 from optimagic import mark
+from optimagic.benchmarking.benchmark_problem import (
+    BenchmarkFunction,
+    BenchmarkProblem,
+    BenchmarkSolution,
+    DerivativeFunction,
+)
+from optimagic.benchmarking.more_wild import (
+    BrownAlmostLinear,
+    LinearFullRank,
+    LinearRankOne,
+    Watson,
+)
 from optimagic.config import IS_NUMBA_INSTALLED
 from optimagic.parameters.bounds import Bounds
+from optimagic.typing import AggregationLevel
 
 if IS_NUMBA_INSTALLED:
     from numba import njit
@@ -32,16 +90,92 @@ else:
         return func
 
 
-from optimagic.benchmarking.more_wild import (
-    brown_almost_linear,
-    linear_full_rank,
-    linear_rank_one,
-    watson,
+chnrsbne_alfa = np.array(
+    [
+        1.25,
+        1.40,
+        2.40,
+        1.40,
+        1.75,
+        1.20,
+        2.25,
+        1.20,
+        1.00,
+        1.10,
+        1.50,
+        1.60,
+        1.25,
+        1.25,
+        1.20,
+        1.20,
+        1.40,
+        0.50,
+        0.50,
+        1.25,
+        1.80,
+        0.75,
+        1.25,
+        1.40,
+        1.60,
+        2.00,
+        1.00,
+        1.60,
+        1.25,
+        2.75,
+        1.25,
+        1.25,
+        1.25,
+        3.00,
+        1.50,
+        2.00,
+        1.25,
+        1.40,
+        1.80,
+        1.50,
+        2.20,
+        1.40,
+        1.50,
+        1.25,
+        2.00,
+        1.50,
+        1.25,
+        1.40,
+        0.60,
+        1.50,
+    ]
 )
 
 
 @mark.least_squares
-def luksan11(x):
+@dataclass(frozen=True)
+class Luksan11(BenchmarkFunction):
+    """The LUKSAN11 function from the CUTEst collection.
+
+    Source: Problem 11 in Luksan (1996). Original definition in CUTEst:
+
+    - `LUKSAN11.SIF <https://bitbucket.org/optrove/sif/src/master/LUKSAN11.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 47.1; the global minimum
+    # is zero.
+    multimodal = True
+    min_n_params = 2
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _luksan11(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _luksan11_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _luksan11_gradient
+        return None
+
+
+def _luksan11(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
     fvec = np.zeros(2 * (dim_in - 1))
     fvec[::2] = 20 * x[:-1] / (1 + x[:-1] ** 2) - 10 * x[1:]
@@ -49,8 +183,57 @@ def luksan11(x):
     return fvec
 
 
+def _luksan11_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    i = np.arange(len(x) - 1)
+    jac = np.zeros((2 * len(i), len(x)))
+    jac[2 * i, i] = 20 * (1 - x[:-1] ** 2) / (1 + x[:-1] ** 2) ** 2
+    jac[2 * i, i + 1] = -10
+    jac[2 * i + 1, i] = 1
+    return jac
+
+
+def _luksan11_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _luksan11(x)
+    gradient = np.zeros(len(x))
+    gradient[:-1] = (
+        fvec[::2] * 20 * (1 - x[:-1] ** 2) / (1 + x[:-1] ** 2) ** 2 + fvec[1::2]
+    )
+    gradient[1:] -= 10 * fvec[::2]
+    return 2 * gradient
+
+
 @mark.least_squares
-def luksan12(x):
+@dataclass(frozen=True)
+class Luksan12(BenchmarkFunction):
+    """The LUKSAN12 function from the CUTEst collection.
+
+    Source: Problem 12 in Luksan (1996). Original definition in CUTEst:
+
+    - `LUKSAN12.SIF <https://bitbucket.org/optrove/sif/src/master/LUKSAN12.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 4292.2 and a better one
+    # with 2762.8.
+    multimodal = True
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _luksan12(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _luksan12_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _luksan12_gradient
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params >= 5 and (n_params - 2) % 3 == 0
+
+
+def _luksan12(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
     n = (dim_in - 2) // 3
     i = np.arange(0, 3 * n, 3)
@@ -64,8 +247,76 @@ def luksan12(x):
     return fvec
 
 
+def _luksan12_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = (len(x) - 2) // 3
+    i = np.arange(0, 3 * n, 3)
+    k = 2 * i
+    cos = np.cos(x[i + 3] - x[i + 4])
+    jac = np.zeros((6 * n, len(x)))
+    jac[k, i] = 20 * x[i]
+    jac[k, i + 1] = -10
+    jac[k + 1, i + 2] = 1
+    jac[k + 2, i + 3] = 2 * (x[i + 3] - 1)
+    jac[k + 3, i + 4] = 3 * (x[i + 4] - 1) ** 2
+    jac[k + 4, i] = 2 * x[i] * x[i + 3]
+    jac[k + 4, i + 3] = x[i] ** 2 + cos
+    jac[k + 4, i + 4] = -cos
+    jac[k + 5, i + 1] = 1
+    jac[k + 5, i + 2] = 4 * x[i + 2] ** 3 * x[i + 3] ** 2
+    jac[k + 5, i + 3] = 2 * x[i + 2] ** 4 * x[i + 3]
+    return jac
+
+
+def _luksan12_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = (len(x) - 2) // 3
+    i = np.arange(0, 3 * n, 3)
+    f0, f1, f2, f3, f4, f5 = _luksan12(x).reshape(n, 6).T
+    cos = np.cos(x[i + 3] - x[i + 4])
+    gradient = np.zeros(len(x))
+    gradient[i] += 20 * x[i] * f0 + 2 * x[i] * x[i + 3] * f4
+    gradient[i + 1] += -10 * f0 + f5
+    gradient[i + 2] += f1 + 4 * x[i + 2] ** 3 * x[i + 3] ** 2 * f5
+    gradient[i + 3] += (
+        2 * (x[i + 3] - 1) * f2
+        + (x[i] ** 2 + cos) * f4
+        + 2 * x[i + 2] ** 4 * x[i + 3] * f5
+    )
+    gradient[i + 4] += 3 * (x[i + 4] - 1) ** 2 * f3 - cos * f4
+    return 2 * gradient
+
+
 @mark.least_squares
-def luksan13(x):
+@dataclass(frozen=True)
+class Luksan13(BenchmarkFunction):
+    """The LUKSAN13 function from the CUTEst collection.
+
+    Source: Problem 13 in Luksan (1996). Original definition in CUTEst:
+
+    - `LUKSAN13.SIF <https://bitbucket.org/optrove/sif/src/master/LUKSAN13.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 25395.2 and a better one
+    # with 25188.9.
+    multimodal = True
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _luksan13(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _luksan13_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _luksan13_gradient
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params >= 5 and (n_params - 2) % 3 == 0
+
+
+def _luksan13(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
     n = (dim_in - 2) // 3
     fvec = np.zeros(n * 7)
@@ -77,13 +328,82 @@ def luksan13(x):
     fvec[k + 3] = (x[3 * i + 3] - x[3 * i + 4]) ** 2
     fvec[k + 4] = x[3 * i] + x[3 * i + 1] ** 2 + x[3 * i + 2] - 30
     fvec[k + 5] = x[3 * i + 1] - x[3 * i + 2] ** 2 + x[3 * i + 3] - 10
-    fvec[k + 6] = x[3 * i + 1] * x[3 * i + 4] - 10
+    fvec[k + 6] = x[3 * i] * x[3 * i + 4] - 10
 
     return fvec
 
 
+def _luksan13_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = (len(x) - 2) // 3
+    i = np.arange(0, 3 * n, 3)
+    k = np.arange(0, 7 * n, 7)
+    jac = np.zeros((7 * n, len(x)))
+    jac[k, i] = 20 * x[i]
+    jac[k, i + 1] = -10
+    jac[k + 1, i + 1] = 20 * x[i + 1]
+    jac[k + 1, i + 2] = -10
+    jac[k + 2, i + 2] = 2 * (x[i + 2] - x[i + 3])
+    jac[k + 2, i + 3] = -2 * (x[i + 2] - x[i + 3])
+    jac[k + 3, i + 3] = 2 * (x[i + 3] - x[i + 4])
+    jac[k + 3, i + 4] = -2 * (x[i + 3] - x[i + 4])
+    jac[k + 4, i] = 1
+    jac[k + 4, i + 1] = 2 * x[i + 1]
+    jac[k + 4, i + 2] = 1
+    jac[k + 5, i + 1] = 1
+    jac[k + 5, i + 2] = -2 * x[i + 2]
+    jac[k + 5, i + 3] = 1
+    jac[k + 6, i] = x[i + 4]
+    jac[k + 6, i + 4] = x[i]
+    return jac
+
+
+def _luksan13_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = (len(x) - 2) // 3
+    i = np.arange(0, 3 * n, 3)
+    f0, f1, f2, f3, f4, f5, f6 = _luksan13(x).reshape(n, 7).T
+    temp_1 = 2 * (x[i + 2] - x[i + 3]) * f2
+    temp_2 = 2 * (x[i + 3] - x[i + 4]) * f3
+    gradient = np.zeros(len(x))
+    gradient[i] += 20 * x[i] * f0 + f4 + x[i + 4] * f6
+    gradient[i + 1] += -10 * f0 + 20 * x[i + 1] * f1 + 2 * x[i + 1] * f4 + f5
+    gradient[i + 2] += -10 * f1 + temp_1 + f4 - 2 * x[i + 2] * f5
+    gradient[i + 3] += -temp_1 + temp_2 + f5
+    gradient[i + 4] += -temp_2 + x[i] * f6
+    return 2 * gradient
+
+
 @mark.least_squares
-def luksan14(x):
+@dataclass(frozen=True)
+class Luksan14(BenchmarkFunction):
+    """The LUKSAN14 function from the CUTEst collection.
+
+    Source: Problem 14 in Luksan (1996). Original definition in CUTEst:
+
+    - `LUKSAN14.SIF <https://bitbucket.org/optrove/sif/src/master/LUKSAN14.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 124.4 and a better one
+    # with 123.9.
+    multimodal = True
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _luksan14(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _luksan14_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _luksan14_gradient
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params >= 5 and (n_params - 2) % 3 == 0
+
+
+def _luksan14(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
     dim_out = 7 * (dim_in - 2) // 3
     fvec = np.zeros(dim_out, dtype=np.float64)
@@ -103,8 +423,70 @@ def luksan14(x):
     return fvec
 
 
+def _luksan14_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = (len(x) - 2) // 3
+    i = np.arange(0, 3 * n, 3)
+    k = np.arange(0, 7 * n, 7)
+    jac = np.zeros((7 * n, len(x)))
+    jac[k, i] = 20 * x[i]
+    jac[k, i + 1] = -10
+    jac[k + 1, i + 1] = 1
+    jac[k + 1, i + 2] = 1
+    jac[k + 2, i + 3] = 1
+    jac[k + 3, i + 4] = 1
+    jac[k + 4, i] = 1
+    jac[k + 4, i + 1] = 3
+    jac[k + 5, i + 2] = 1
+    jac[k + 5, i + 3] = 1
+    jac[k + 5, i + 4] = -2
+    jac[k + 6, i + 1] = 20 * x[i + 1]
+    jac[k + 6, i + 4] = -10
+    return jac
+
+
+def _luksan14_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = (len(x) - 2) // 3
+    i = np.arange(0, 3 * n, 3)
+    f0, f1, f2, f3, f4, f5, f6 = _luksan14(x).reshape(n, 7).T
+    gradient = np.zeros(len(x))
+    gradient[i] += 20 * x[i] * f0 + f4
+    gradient[i + 1] += -10 * f0 + f1 + 3 * f4 + 20 * x[i + 1] * f6
+    gradient[i + 2] += f1 + f5
+    gradient[i + 3] += f2 + f5
+    gradient[i + 4] += f3 - 2 * f5 - 10 * f6
+    return 2 * gradient
+
+
 @mark.least_squares
-def luksan15(x):
+@dataclass(frozen=True)
+class Luksan15(BenchmarkFunction):
+    """The LUKSAN15 function from the CUTEst collection.
+
+    Source: Problem 15 in Luksan (1996). Original definition in CUTEst:
+
+    - `LUKSAN15.SIF <https://bitbucket.org/optrove/sif/src/master/LUKSAN15.SIF>`_
+
+    """
+
+    # The derivative of the absolute value is not defined at zero.
+    differentiable = False
+    convex = False
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _luksan15(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _luksan15_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _luksan15_gradient
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params >= 4 and n_params % 2 == 0
+
+
+def _luksan15(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
     dim_out = (dim_in - 2) * 2
     temp = np.zeros((dim_out, 3), dtype=np.float64)
@@ -125,8 +507,129 @@ def luksan15(x):
     return fvec
 
 
+def _luksan15_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    outer, inner = _calculate_luksan15_derivative_factors(x)
+    return _create_jac_with_overlapping_blocks(
+        outer[:, :, np.newaxis] * inner[:, np.newaxis, :], dim_in=len(x)
+    )
+
+
+def _luksan15_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    outer, inner = _calculate_luksan15_derivative_factors(x)
+    weights = (_luksan15(x).reshape(-1, 4) * outer).sum(axis=1, keepdims=True)
+    return 2 * _sum_overlapping_blocks(weights * inner, dim_in=len(x))
+
+
+def _calculate_luksan15_derivative_factors(
+    x: NDArray[np.float64],
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Calculate factors whose products are the derivatives of the residuals.
+
+    Each block of four residuals depends on four neighboring parameters via the product
+    of their powers. The derivatives are only defined if no parameter is zero.
+
+    Args:
+        x: The parameters.
+
+    Returns:
+        - Array of shape (n_blocks, 4) with one factor for each residual.
+        - Array of shape (n_blocks, 4) with one factor for each parameter.
+
+    """
+    blocks = _get_overlapping_blocks(x)
+    powers = np.arange(1, 5)
+    product = np.abs((blocks**powers).prod(axis=1, keepdims=True))
+    j = np.arange(1, 5)
+    outer = np.zeros(blocks.shape)
+    for p in range(1, 4):
+        outer -= p / j**2 * product ** (1 / (p * j))
+    return outer, powers / blocks
+
+
+def _get_overlapping_blocks(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Get the blocks of four neighboring parameters that start at every second one.
+
+    Args:
+        x: The parameters.
+
+    Returns:
+        Array of shape (n_blocks, 4).
+
+    """
+    starts = np.arange(0, len(x) - 2, 2)
+    return x[starts.reshape(-1, 1) + np.arange(4)]
+
+
+def _create_jac_with_overlapping_blocks(
+    derivatives: NDArray[np.float64], dim_in: int
+) -> NDArray[np.float64]:
+    """Create the jacobian if each block of parameters affects four residuals.
+
+    Args:
+        derivatives: The derivatives of the four residuals of each block with respect
+            to the four parameters of the block, shape (n_blocks, 4, 4).
+        dim_in: The number of parameters.
+
+    Returns:
+        The jacobian, shape (4 * n_blocks, dim_in).
+
+    """
+    n_blocks = len(derivatives)
+    jac = np.zeros((4 * n_blocks, dim_in))
+    for block in range(n_blocks):
+        jac[4 * block : 4 * block + 4, 2 * block : 2 * block + 4] = derivatives[block]
+    return jac
+
+
+def _sum_overlapping_blocks(
+    values: NDArray[np.float64], dim_in: int
+) -> NDArray[np.float64]:
+    """Add up the values that belong to the same parameter in different blocks.
+
+    Args:
+        values: One value for each parameter of each block, shape (n_blocks, 4).
+        dim_in: The number of parameters.
+
+    Returns:
+        The sums, shape (dim_in,).
+
+    """
+    starts = np.arange(0, dim_in - 2, 2)
+    out = np.zeros(dim_in)
+    for k in range(4):
+        out[starts + k] += values[:, k]
+    return out
+
+
 @mark.least_squares
-def luksan16(x):
+@dataclass(frozen=True)
+class Luksan16(BenchmarkFunction):
+    """The LUKSAN16 function from the CUTEst collection.
+
+    Source: Problem 16 in Luksan (1996). Original definition in CUTEst:
+
+    - `LUKSAN16.SIF <https://bitbucket.org/optrove/sif/src/master/LUKSAN16.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _luksan16(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _luksan16_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _luksan16_gradient
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params >= 4 and n_params % 2 == 0
+
+
+def _luksan16(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
     dim_out = (dim_in - 2) * 2
     temp = np.zeros((dim_out, 3), dtype=np.float64)
@@ -146,8 +649,71 @@ def luksan16(x):
     return fvec
 
 
+def _luksan16_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    outer = _calculate_luksan16_outer_derivative(x)
+    return _create_jac_with_overlapping_blocks(
+        outer[:, :, np.newaxis] * np.arange(1, 5), dim_in=len(x)
+    )
+
+
+def _luksan16_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    outer = _calculate_luksan16_outer_derivative(x)
+    weights = (_luksan16(x).reshape(-1, 4) * outer).sum(axis=1, keepdims=True)
+    return 2 * _sum_overlapping_blocks(weights * np.arange(1, 5), dim_in=len(x))
+
+
+def _calculate_luksan16_outer_derivative(
+    x: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Calculate the derivatives with respect to the weighted sums of the parameters.
+
+    Each block of four residuals depends on four neighboring parameters via their sum
+    with the weights 1, 2, 3 and 4.
+
+    Args:
+        x: The parameters.
+
+    Returns:
+        The derivatives of the residuals, shape (n_blocks, 4).
+
+    """
+    weighted_sum = (_get_overlapping_blocks(x) @ np.arange(1, 5)).reshape(-1, 1)
+    j = np.arange(1, 5)
+    out = np.zeros((len(weighted_sum), 4))
+    for p in range(1, 4):
+        out -= p / j**2 * np.exp(weighted_sum / (p * j))
+    return out
+
+
 @mark.least_squares
-def luksan17(x):
+@dataclass(frozen=True)
+class Luksan17(BenchmarkFunction):
+    """The LUKSAN17 function from the CUTEst collection.
+
+    Source: Problem 17 in Luksan (1996). Original definition in CUTEst:
+
+    - `LUKSAN17.SIF <https://bitbucket.org/optrove/sif/src/master/LUKSAN17.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _luksan17(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _luksan17_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _luksan17_gradient
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params >= 4 and n_params % 2 == 0
+
+
+def _luksan17(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
     dim_out = (dim_in - 2) * 2
     temp = np.zeros((dim_out, 4), dtype=np.float64)
@@ -167,8 +733,65 @@ def luksan17(x):
     return fvec
 
 
+def _luksan17_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return _create_jac_with_overlapping_blocks(
+        _calculate_luksan17_derivatives(x), dim_in=len(x)
+    )
+
+
+def _luksan17_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _luksan17(x).reshape(-1, 4, 1)
+    values = (fvec * _calculate_luksan17_derivatives(x)).sum(axis=1)
+    return 2 * _sum_overlapping_blocks(values, dim_in=len(x))
+
+
+def _calculate_luksan17_derivatives(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Calculate the derivatives of each block of residuals.
+
+    Args:
+        x: The parameters.
+
+    Returns:
+        The derivatives of the four residuals of each block with respect to the four
+        parameters of the block, shape (n_blocks, 4, 4).
+
+    """
+    blocks = _get_overlapping_blocks(x)[:, np.newaxis, :]
+    j = np.arange(1, 5).reshape(-1, 1)
+    q = np.arange(1, 5)
+    return j * q**2 * np.cos(blocks) + j**2 * q * np.sin(blocks)
+
+
 @mark.least_squares
-def luksan21(x):
+@dataclass(frozen=True)
+class Luksan21(BenchmarkFunction):
+    """The LUKSAN21 function from the CUTEst collection.
+
+    Source: Problem 21 in Luksan (1996). Original definition in CUTEst:
+
+    - `LUKSAN21.SIF <https://bitbucket.org/optrove/sif/src/master/LUKSAN21.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+    # The jacobian is invertible at all parameters. Therefore, the gradient can only be
+    # zero where all residuals are zero.
+    multimodal = False
+    min_n_params = 2
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _luksan21(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _luksan21_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _luksan21_gradient
+        return None
+
+
+def _luksan21(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_out = len(x)
     h = 1 / (dim_out + 1)
     fvec = np.zeros(dim_out, dtype=np.float64)
@@ -187,8 +810,84 @@ def luksan21(x):
     return fvec
 
 
+def _luksan21_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    dim_in = len(x)
+    return _create_tridiagonal_matrix(
+        lower=-1, diagonal=_calculate_luksan21_jac_diagonal(x), upper=-1, dim=dim_in
+    )
+
+
+def _luksan21_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _luksan21(x)
+    gradient = _calculate_luksan21_jac_diagonal(x) * fvec
+    gradient[1:] -= fvec[:-1]
+    gradient[:-1] -= fvec[1:]
+    return 2 * gradient
+
+
+def _calculate_luksan21_jac_diagonal(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Calculate the derivative of each residual with respect to its own parameter."""
+    h = 1 / (len(x) + 1)
+    i = np.arange(1, len(x) + 1)
+    return 2 + 1.5 * h**2 * (x + i * h + 1) ** 2
+
+
+def _create_tridiagonal_matrix(
+    lower: float | NDArray[np.float64],
+    diagonal: float | NDArray[np.float64],
+    upper: float | NDArray[np.float64],
+    dim: int,
+) -> NDArray[np.float64]:
+    """Create a matrix that is zero except for three diagonals.
+
+    Args:
+        lower: Entries below the diagonal. A number or an array of shape (dim - 1,).
+        diagonal: Entries on the diagonal. A number or an array of shape (dim,).
+        upper: Entries above the diagonal. A number or an array of shape (dim - 1,).
+        dim: The number of rows and columns.
+
+    Returns:
+        The matrix, shape (dim, dim).
+
+    """
+    i = np.arange(dim)
+    out = np.zeros((dim, dim))
+    out[i[1:], i[:-1]] = lower
+    out[i, i] = diagonal
+    out[i[:-1], i[1:]] = upper
+    return out
+
+
 @mark.least_squares
-def luksan22(x):
+@dataclass(frozen=True)
+class Luksan22(BenchmarkFunction):
+    """The LUKSAN22 function from the CUTEst collection.
+
+    Source: Problem 22 in Luksan (1996). Original definition in CUTEst:
+
+    - `LUKSAN22.SIF <https://bitbucket.org/optrove/sif/src/master/LUKSAN22.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 873.9 and points with very
+    # large parameters and values below 840.
+    multimodal = True
+    min_n_params = 3
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _luksan22(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _luksan22_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _luksan22_gradient
+        return None
+
+
+def _luksan22(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_out = 2 * len(x) - 2
     fvec = np.zeros(dim_out)
     fvec[0] = x[0] - 1
@@ -196,12 +895,77 @@ def luksan22(x):
     fvec[2:-1:2] = 2 * np.exp(-((x[:-2] - x[1:-1]) ** 2)) + np.exp(
         -2 * (x[1:-1] - x[2:]) ** 2
     )
-    fvec[-1] = -10 * (x[-2] ** 2)
+    fvec[-1] = 10 * (x[-2] ** 2 - x[-1])
     return fvec
 
 
+def _luksan22_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    dim_in = len(x)
+    i = np.arange(dim_in - 2)
+    diff_1 = x[:-2] - x[1:-1]
+    diff_2 = x[1:-1] - x[2:]
+    temp_1 = 4 * diff_1 * np.exp(-(diff_1**2))
+    temp_2 = 4 * diff_2 * np.exp(-2 * diff_2**2)
+    jac = np.zeros((2 * dim_in - 2, dim_in))
+    jac[0, 0] = 1
+    jac[2 * i + 1, i] = 20 * x[:-2]
+    jac[2 * i + 1, i + 1] = -10
+    jac[2 * i + 2, i] = -temp_1
+    jac[2 * i + 2, i + 1] = temp_1 - temp_2
+    jac[2 * i + 2, i + 2] = temp_2
+    jac[-1, -2] = 20 * x[-2]
+    jac[-1, -1] = -10
+    return jac
+
+
+def _luksan22_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _luksan22(x)
+    odd, even = fvec[1:-1:2], fvec[2:-1:2]
+    diff_1 = x[:-2] - x[1:-1]
+    diff_2 = x[1:-1] - x[2:]
+    temp_1 = 4 * diff_1 * np.exp(-(diff_1**2)) * even
+    temp_2 = 4 * diff_2 * np.exp(-2 * diff_2**2) * even
+    gradient = np.zeros(len(x))
+    gradient[0] = fvec[0]
+    gradient[:-2] += 20 * x[:-2] * odd - temp_1
+    gradient[1:-1] += -10 * odd + temp_1 - temp_2
+    gradient[2:] += temp_2
+    gradient[-2] += 20 * x[-2] * fvec[-1]
+    gradient[-1] -= 10 * fvec[-1]
+    return 2 * gradient
+
+
 @mark.least_squares
-def morebvne(x):
+@dataclass(frozen=True)
+class Morebvne(BenchmarkFunction):
+    """The MOREBVNE function from the CUTEst collection.
+
+    Source: Problem 28 in More, Garbow and Hillstrom (1981). Original definition in
+    CUTEst:
+
+    - `MOREBVNE.SIF <https://bitbucket.org/optrove/sif/src/master/MOREBVNE.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+    # The jacobian is invertible at all parameters. Therefore, the gradient can only be
+    # zero where all residuals are zero.
+    multimodal = False
+    min_n_params = 2
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _morebvne(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _morebvne_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _morebvne_gradient
+        return None
+
+
+def _morebvne(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
     h = 1 / (dim_in + 1)
     i = np.arange(1, dim_in + 1)
@@ -211,14 +975,94 @@ def morebvne(x):
     fvec[1:-1] = (
         2 * x[1:-1] - x[:-2] - x[2:] + h**2 / 2 * (x[1:-1] + i[1:-1] * h + 1) ** 3
     )
-    fvec[-1] = 2 * x[-2] - x[-2] + h**2 / 2 * (x[-1] + i[-1] * h + 1) ** 3
+    fvec[-1] = 2 * x[-1] - x[-2] + h**2 / 2 * (x[-1] + i[-1] * h + 1) ** 3
 
     return fvec
 
 
+def _morebvne_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    diagonal = _calculate_morebvne_jac_diagonal(x)
+    return _create_tridiagonal_matrix(-1, diagonal, -1, dim=len(x))
+
+
+def _morebvne_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _morebvne(x)
+    gradient = _calculate_morebvne_jac_diagonal(x) * fvec
+    gradient[1:] -= fvec[:-1]
+    gradient[:-1] -= fvec[1:]
+    return 2 * gradient
+
+
+def _calculate_morebvne_jac_diagonal(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Calculate the derivative of each residual with respect to its own parameter."""
+    h = 1 / (len(x) + 1)
+    i = np.arange(1, len(x) + 1)
+    return 2 + 1.5 * h**2 * (x + i * h + 1) ** 2
+
+
 @mark.least_squares
+@dataclass(frozen=True)
+class Flosp2(BenchmarkFunction):
+    """The FLOSP2 function from the CUTEst collection.
+
+    Source: Problem SP2 in Shadid (1989). Original definition in CUTEst:
+
+    - `FLOSP2HH.SIF <https://bitbucket.org/optrove/sif/src/master/FLOSP2HH.SIF>`_
+    - `FLOSP2HL.SIF <https://bitbucket.org/optrove/sif/src/master/FLOSP2HL.SIF>`_
+    - `FLOSP2HM.SIF <https://bitbucket.org/optrove/sif/src/master/FLOSP2HM.SIF>`_
+    - `FLOSP2TH.SIF <https://bitbucket.org/optrove/sif/src/master/FLOSP2TH.SIF>`_
+    - `FLOSP2TL.SIF <https://bitbucket.org/optrove/sif/src/master/FLOSP2TL.SIF>`_
+    - `FLOSP2TM.SIF <https://bitbucket.org/optrove/sif/src/master/FLOSP2TM.SIF>`_
+
+    """
+
+    a: tuple[float, float, float]
+    """Boundary condition of the temperature at the upper boundary. The first entry
+    times the derivative plus the second entry times the temperature is the third
+    entry."""
+
+    b: tuple[float, float, float]
+    """Boundary condition of the temperature at the lower boundary, in the same format
+    as ``a``."""
+
+    ra: float = 1.0e7
+    """The Rayleigh number."""
+
+    differentiable = True
+    convex = False
+    min_n_params = 59
+    max_n_params = 59
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _flosp2(
+            x,
+            a=np.array(self.a, dtype=np.float64),
+            b=np.array(self.b, dtype=np.float64),
+            ra=self.ra,
+        )
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(
+                _flosp2_jac,
+                a=np.array(self.a, dtype=np.float64),
+                b=np.array(self.b, dtype=np.float64),
+                ra=self.ra,
+            )
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(
+                _flosp2_gradient,
+                a=np.array(self.a, dtype=np.float64),
+                b=np.array(self.b, dtype=np.float64),
+                ra=self.ra,
+            )
+        return None
+
+
 @njit
-def flosp2(x, a, b, ra=1.0e7):
+def _flosp2(
+    x: NDArray[np.float64], a: NDArray[np.float64], b: NDArray[np.float64], ra: float
+) -> NDArray[np.float64]:
     n = 5
     xvec = np.ones((3, n, n), dtype=np.float64)
     xvec[0] = x[: n**2].reshape(n, n)
@@ -282,8 +1126,8 @@ def flosp2(x, a, b, ra=1.0e7):
 
     temp = np.zeros((n, n), dtype=np.float64)
     for k in range(n):
-        temp[k, -1] = a[2]
-        temp[k, 0] = b[2]
+        temp[k, -1] = -a[2]
+        temp[k, 0] = -b[2]
         temp[0, k] = 0
     temp[-1, -1] = 0
 
@@ -329,8 +1173,122 @@ def flosp2(x, a, b, ra=1.0e7):
     return fvec
 
 
+def _flosp2_jac(
+    x: NDArray[np.float64], a: NDArray[np.float64], b: NDArray[np.float64], ra: float
+) -> NDArray[np.float64]:
+    n = 5
+    dim_in = len(x)
+    inverse_h = 2.0
+    theta = 0.5 * np.pi
+    pi1 = -0.5 * ra * np.cos(theta)
+    pi2 = 0.5 * ra * np.sin(theta)
+
+    # The parameters are three functions on a grid. ``index`` contains the position of
+    # each grid point in x. The boundary of the third function is fixed. The derivatives
+    # with respect to those points are collected in an additional last column that is
+    # dropped in the end.
+    index = np.full((3, n, n), dim_in)
+    index[:2] = np.arange(2 * n**2).reshape(2, n, n)
+    index[2, 1:-1, 1:-1] = np.arange(2 * n**2, dim_in).reshape(n - 2, n - 2)
+    values = np.append(x, 1.0)[index]
+    jac = np.zeros((59, dim_in + 1))
+
+    # residuals at the interior grid points
+    i, j = (arr.flatten() for arr in np.meshgrid([1, 2, 3], [1, 2, 3], indexing="ij"))
+    rows = np.arange(27).reshape(3, 9)
+    for equation, function in [(0, 0), (1, 2), (2, 1)]:
+        jac[rows[equation], index[function, i, j]] -= 4 * inverse_h**2
+        for di, dj in [(1, 0), (-1, 0), (0, 1), (0, -1)]:
+            jac[rows[equation], index[function, i + di, j + dj]] += inverse_h**2
+
+    jac[rows[0], index[1, i + 1, j]] -= pi1 * inverse_h / 2
+    jac[rows[0], index[1, i - 1, j]] += pi1 * inverse_h / 2
+    jac[rows[0], index[1, i, j + 1]] -= pi2 * inverse_h / 2
+    jac[rows[0], index[1, i, j - 1]] += pi2 * inverse_h / 2
+    jac[rows[1], index[0, i, j]] += 0.25
+
+    temp = 0.25 * inverse_h**2
+    for first, second in [(1, 2), (2, 1)]:
+        diff_i = values[second, i + 1, j] - values[second, i - 1, j]
+        diff_j = values[second, i, j + 1] - values[second, i, j - 1]
+        sign = 1 if first == 1 else -1
+        jac[rows[2], index[first, i, j + 1]] += sign * temp * diff_i
+        jac[rows[2], index[first, i, j - 1]] -= sign * temp * diff_i
+        jac[rows[2], index[first, i + 1, j]] -= sign * temp * diff_j
+        jac[rows[2], index[first, i - 1, j]] += sign * temp * diff_j
+
+    # residuals at the boundary; residuals at the corners have two parts
+    boundary = np.zeros((n, n), dtype=np.int64)
+    boundary[0] = np.arange(27, 32)
+    boundary[-1] = np.arange(32, 37)
+    boundary[1:-1, 0] = np.arange(37, 40)
+    boundary[1:-1, -1] = np.arange(40, 43)
+
+    slope = 2 * inverse_h
+    jac[boundary[:, -1], index[1, :, -1]] += slope * a[0] + a[1]
+    jac[boundary[:, -1], index[1, :, -2]] -= slope * a[0]
+    jac[boundary[:, 0], index[1, :, 1]] += slope * b[0]
+    jac[boundary[:, 0], index[1, :, 0]] += b[1] - slope * b[0]
+    jac[boundary[-1], index[1, -1]] += slope
+    jac[boundary[-1], index[1, -2]] -= slope
+    jac[boundary[0], index[1, 1]] += slope
+    jac[boundary[0], index[1, 0]] -= slope
+
+    boundary = boundary + 16
+    jac[boundary[:, -1], index[2, :, -2]] += slope
+    jac[boundary[:, -1], index[2, :, -1]] -= slope
+    jac[boundary[:, 0], index[2, :, 1]] += slope
+    jac[boundary[:, 0], index[2, :, 0]] -= slope
+    jac[boundary[-1], index[2, -2]] += slope
+    jac[boundary[-1], index[2, -1]] -= slope
+    jac[boundary[0], index[2, 1]] += slope
+    jac[boundary[0], index[2, 0]] -= slope
+
+    return jac[:, :-1]
+
+
+def _flosp2_gradient(
+    x: NDArray[np.float64], a: NDArray[np.float64], b: NDArray[np.float64], ra: float
+) -> NDArray[np.float64]:
+    return 2 * _flosp2(x, a=a, b=b, ra=ra) @ _flosp2_jac(x, a=a, b=b, ra=ra)
+
+
 @mark.least_squares
-def oscigrne(x):
+@dataclass(frozen=True)
+class Oscigrne(BenchmarkFunction):
+    """The OSCIGRNE function from the CUTEst collection.
+
+    Source: Defined in CUTEst, based on a problem by Nesterov. Original definition in
+    CUTEst:
+
+    - `OSCIGRNE.SIF <https://bitbucket.org/optrove/sif/src/master/OSCIGRNE.SIF>`_
+
+    According to CUTEst, the residuals are the gradient of the "oscillating path"
+    function by Nesterov. However, the factor of the second term in each residual is
+    ``-4 * rho`` in CUTEst and here, whereas it is ``-8 * rho`` in the gradient. Both
+    versions have the same solution.
+
+    """
+
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 285582; the global
+    # minimum is zero.
+    multimodal = True
+    min_n_params = 2
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _oscigrne(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _oscigrne_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _oscigrne_gradient
+        return None
+
+
+def _oscigrne(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
     rho = 500
 
@@ -338,90 +1296,173 @@ def oscigrne(x):
     fvec[0] = 0.5 * x[0] - 0.5 - 4 * rho * (x[1] - 2.0 * x[0] ** 2 + 1.0) * x[0]
     fvec[1:-1] = (
         2 * rho * (x[1:-1] - 2.0 * x[:-2] ** 2 + 1.0)
-        - 4 * rho * (x[2:] - 2.0 * x[:-2] ** 2 + 1.0) * x[2:]
+        - 4 * rho * (x[2:] - 2.0 * x[1:-1] ** 2 + 1.0) * x[1:-1]
     )
     fvec[-1] = 2 * rho * (x[-1] - 2.0 * x[-2] ** 2 + 1.0)
 
     return fvec
 
 
-@mark.least_squares
-def spmsqrt(x):
-    m = (len(x) + 2) // 3
-    xmat = np.diag(x[2:-1:3], -1) + np.diag(x[::3], 0) + np.diag(x[1:-2:3], 1)
-
-    b = np.zeros((m, m), dtype=np.float64)
-    b[0, 0] = np.sin(1)
-    b[0, 1] = np.sin(4)
-    k = 2
-    for i in range(1, m - 1):
-        k += 1
-        b[i, i - 1] = np.sin(k**2)
-        k += 1
-        b[i, i] = np.sin(k**2)
-        k += 1
-        b[i, i + 1] = np.sin(k**2)
-    k += 1
-    b[-1, -2] = np.sin(k**2)
-    k += 1
-    b[-1, -1] = np.sin(k**2)
-
-    fmat = np.zeros((m, m), dtype=np.float64)
-    fmat[0, 0] = xmat[0, 0] ** 2 + xmat[0, 1] * xmat[1, 0]
-    fmat[0, 1] = xmat[0, 0] * xmat[0, 1] + xmat[0, 1] * xmat[1, 1]
-    fmat[0, 2] = xmat[0, 1] * xmat[1, 2]
-
-    fmat[1, 0] = xmat[1, 0] * xmat[0, 0] + xmat[1, 1] * xmat[1, 0]
-    fmat[1, 1] = xmat[1, 0] * xmat[0, 1] + xmat[1, 1] ** 2 + xmat[1, 2] * xmat[2, 1]
-    fmat[1, 2] = xmat[1, 1] * xmat[1, 2] + xmat[1, 2] * xmat[2, 2]
-    fmat[1, 3] = xmat[1, 2] * xmat[2, 3]
-
-    for i in range(2, m - 2):
-        fmat[i, i - 2] = xmat[i, i - 1] * xmat[i - 1, i - 2]
-        fmat[i, i - 1] = (
-            xmat[i, i - 1] * xmat[i - 1, i - 1] + xmat[i, i] * xmat[i, i - 1]
-        )
-        fmat[i, i] = (
-            xmat[i, i - 1] * xmat[i - 1, i]
-            + xmat[i, i] ** 2
-            + xmat[i, i + 1] * xmat[i + 1, i]
-        )
-        fmat[i, i + 1] = (
-            xmat[i, i] * xmat[i, i + 1] + xmat[i, i + 1] * xmat[i + 1, i + 1]
-        )
-        fmat[i, i + 2] = xmat[i, i + 1] * xmat[i + 1, i + 2]
-
-    fmat[-2, -4] = xmat[-2, -3] * xmat[-3, -4]
-    fmat[-2, -3] = xmat[-2, -3] * xmat[-3, -3] + xmat[-2, -2] * xmat[-2, -3]
-    fmat[-2, -2] = (
-        xmat[-2, -3] * xmat[-3, -2] + xmat[-2, -2] ** 2 + xmat[-2, -1] * xmat[-1, -2]
+def _oscigrne_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    rho = 500
+    return _create_tridiagonal_matrix(
+        lower=-8 * rho * x[:-1],
+        diagonal=_calculate_oscigrne_jac_diagonal(x),
+        upper=-4 * rho * x[:-1],
+        dim=len(x),
     )
-    fmat[-2, -1] = xmat[-2, -2] * xmat[-2, -1] + xmat[-2, -1] * xmat[-1, -1]
 
-    fmat[-1, -3] = xmat[-1, -2] * xmat[-2, -3]
-    fmat[-1, -2] = xmat[-1, -2] * xmat[-2, -2] + xmat[-1, -1] * xmat[-1, -2]
-    fmat[-1, -1] = xmat[-1, -2] * xmat[-2, -1] + xmat[-1, -1] ** 2
 
-    fmat[0, 0] -= b[0, 0] ** 2 + b[0, 1] * b[1, 0]
-    for i in range(1, m - 1):
-        fmat[i, i] -= (
-            b[i, i] ** 2 + b[i - 1, i] * b[i, i - 1] + b[i + 1, i] * b[i, i + 1]
-        )
-    fmat[-1, -1] -= b[-1, -1] ** 2 + b[-2, -1] * b[-1, -2]
-    for i in range(m - 1):
-        fmat[i + 1, i] -= b[i + 1, i] * b[i, i] + b[i + 1, i + 1] * b[i + 1, i]
-    for i in range(1, m):
-        fmat[i - 1, i] -= b[i - 1, i] * b[i, i] + b[i - 1, i - 1] * b[i - 1, i]
-    for i in range(1, m - 1):
-        fmat[i + 1, i - 1] -= b[i + 1, i] * b[i, i - 1]
-    for i in range(1, m - 1):
-        fmat[i - 1, i + 1] -= b[i - 1, i] * b[i, i + 1]
+def _oscigrne_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    rho = 500
+    fvec = _oscigrne(x)
+    gradient = _calculate_oscigrne_jac_diagonal(x) * fvec
+    gradient[:-1] -= 8 * rho * x[:-1] * fvec[1:]
+    gradient[1:] -= 4 * rho * x[:-1] * fvec[:-1]
+    return 2 * gradient
 
-    return fmat.flatten()
+
+def _calculate_oscigrne_jac_diagonal(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Calculate the derivative of each residual with respect to its own parameter."""
+    rho = 500
+    diagonal = np.full(len(x), 2.0 * rho)
+    diagonal[0] = 0.5
+    diagonal[:-1] -= 4 * rho * (x[1:] - 6 * x[:-1] ** 2 + 1)
+    return diagonal
 
 
 @mark.least_squares
-def semicon2(x):
+@dataclass(frozen=True)
+class Spmsqrt(BenchmarkFunction):
+    """The SPMSQRT function from the CUTEst collection.
+
+    Source: Problem 151 in Buckley (1989). Original definition in CUTEst:
+
+    - `SPMSQRT.SIF <https://bitbucket.org/optrove/sif/src/master/SPMSQRT.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 4.34; the global minimum
+    # is zero.
+    multimodal = True
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _spmsqrt(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _spmsqrt_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _spmsqrt_gradient
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params >= 10 and (n_params + 2) % 3 == 0
+
+
+def _spmsqrt(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    rows, columns = _get_spmsqrt_positions(len(x))
+    dim = rows[-1] + 1
+    xmat = np.zeros((dim, dim))
+    xmat[rows, columns] = x
+    root = np.zeros((dim, dim))
+    root[rows, columns] = np.sin(np.arange(1, len(x) + 1) ** 2)
+    return (xmat @ xmat - root @ root)[_is_in_spmsqrt_band(dim)]
+
+
+def _spmsqrt_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    rows, columns = _get_spmsqrt_positions(len(x))
+    dim = rows[-1] + 1
+    xmat = np.zeros((dim, dim))
+    xmat[rows, columns] = x
+    jac = _calculate_jac_of_matrix_products(xmat, xmat, rows, columns)
+    return jac[_is_in_spmsqrt_band(dim).flatten()]
+
+
+def _spmsqrt_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    rows, columns = _get_spmsqrt_positions(len(x))
+    dim = rows[-1] + 1
+    xmat = np.zeros((dim, dim))
+    xmat[rows, columns] = x
+    fmat = np.zeros((dim, dim))
+    fmat[_is_in_spmsqrt_band(dim)] = _spmsqrt(x)
+    return 2 * (fmat @ xmat.T + xmat.T @ fmat)[rows, columns]
+
+
+def _is_in_spmsqrt_band(dim: int) -> NDArray[np.bool_]:
+    """Check which entries of the square of a tridiagonal matrix can be nonzero."""
+    rows, columns = np.indices((dim, dim))
+    return np.abs(rows - columns) <= 2
+
+
+def _get_spmsqrt_positions(
+    dim_in: int,
+) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
+    """Get the row and column of each parameter in the tridiagonal matrix."""
+    i = np.arange(dim_in)
+    return (i + 1) // 3, i // 3 + (i % 3 == 1)
+
+
+def _calculate_jac_of_matrix_products(
+    left: NDArray[np.float64],
+    right: NDArray[np.float64],
+    rows: NDArray[np.int64],
+    columns: NDArray[np.int64],
+) -> NDArray[np.float64]:
+    """Calculate the derivative of ``X @ right + left @ X`` with respect to X.
+
+    With ``left = right = X`` this is the derivative of ``X @ X``.
+
+    Args:
+        left: Array of shape (m, m).
+        right: Array of shape (m, m).
+        rows: The rows of the entries of X that are parameters, shape (n_params,).
+        columns: The columns of the entries of X that are parameters, shape (n_params,).
+
+    Returns:
+        The derivative of the flattened result, shape (m**2, n_params).
+
+    """
+    dim = len(left)
+    params = np.arange(len(rows))
+    jac = np.zeros((dim, dim, len(rows)))
+    jac[rows, :, params] += right[columns]
+    jac[:, columns, params] += left[:, rows]
+    return jac.reshape(dim**2, len(rows))
+
+
+@mark.least_squares
+@dataclass(frozen=True)
+class Semicon2(BenchmarkFunction):
+    """The SEMICON2 function from the CUTEst collection.
+
+    Source: Problem 10 in More (1989). Original definition in CUTEst:
+
+    - `SEMICON2.SIF <https://bitbucket.org/optrove/sif/src/master/SEMICON2.SIF>`_
+    - `SEMICN2U.SIF <https://bitbucket.org/optrove/sif/src/master/SEMICN2U.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+    # The jacobian is invertible at all parameters. Therefore, the gradient can only be
+    # zero where all residuals are zero.
+    multimodal = False
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _semicon2(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _semicon2_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _semicon2_gradient
+        return None
+
+
+def _semicon2(x: NDArray[np.float64]) -> NDArray[np.float64]:
     n = len(x) // 1
     ln = 9 * n // 10
 
@@ -467,8 +1508,62 @@ def semicon2(x):
     return fvec
 
 
+def _semicon2_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    diagonal = _calculate_semicon2_jac_diagonal(x)
+    return _create_tridiagonal_matrix(1, diagonal, 1, dim=len(x))
+
+
+def _semicon2_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _semicon2(x)
+    gradient = _calculate_semicon2_jac_diagonal(x) * fvec
+    gradient[1:] += fvec[:-1]
+    gradient[:-1] += fvec[1:]
+    return 2 * gradient
+
+
+def _calculate_semicon2_jac_diagonal(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Calculate the derivative of each residual with respect to its own parameter."""
+    lambda_ = 0.2
+    lb = lambda_ * 40.0
+    lub = lambda_ * 700.0
+    h = (0.00001 + 0.00009) / (len(x) + 1)
+    temp = 1e12 * np.exp(-lb * x) + 1e13 * np.exp(lb * (x - lub))
+    return -2 - lambda_ * h**2 * lb * temp
+
+
 @mark.least_squares
-def qr3d(x, m=5):
+@dataclass(frozen=True)
+class Qr3d(BenchmarkFunction):
+    """The QR3D function from the CUTEst collection.
+
+    Source: Private communication by Toint, defined in CUTEst. Original definition in
+    CUTEst:
+
+    - `QR3D.SIF <https://bitbucket.org/optrove/sif/src/master/QR3D.SIF>`_
+
+    """
+
+    m: int = 5
+    """The number of rows and columns of the matrices Q and R."""
+
+    differentiable = True
+    convex = False
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _qr3d(x, m=self.m)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_qr3d_jac, m=self.m)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_qr3d_gradient, m=self.m)
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params == self.m**2 + self.m * (self.m + 1) // 2
+
+
+def _qr3d(x: NDArray[np.float64], m: int) -> NDArray[np.float64]:
     q = x[: m**2].reshape(m, m)
     r = np.zeros((m, m), dtype=np.float64)
     r[np.triu_indices_from(r)] = x[m**2 :]
@@ -509,8 +1604,119 @@ def qr3d(x, m=5):
     return np.concatenate((omat[np.triu_indices_from(omat)].flatten(), fmat.flatten()))
 
 
+def _qr3d_jac(x: NDArray[np.float64], m: int) -> NDArray[np.float64]:
+    rows, columns = np.triu_indices(m)
+    return _calculate_jac_of_qr_decomposition(x, m, rows, columns)
+
+
+def _qr3d_gradient(x: NDArray[np.float64], m: int) -> NDArray[np.float64]:
+    rows, columns = np.triu_indices(m)
+    return _calculate_gradient_of_qr_decomposition(x, _qr3d(x, m=m), m, rows, columns)
+
+
+def _calculate_jac_of_qr_decomposition(
+    x: NDArray[np.float64],
+    m: int,
+    rows: NDArray[np.int64],
+    columns: NDArray[np.int64],
+) -> NDArray[np.float64]:
+    """Calculate the jacobian of the residuals of a QR decomposition.
+
+    The residuals are the upper triangle of ``Q @ Q.T`` and all entries of ``Q @ R``,
+    both up to a constant.
+
+    Args:
+        x: The parameters. The first m**2 are the entries of Q, the others those entries
+            of R that are not fixed at zero.
+        m: The number of rows and columns of Q and R.
+        rows: The rows of the parameters in R.
+        columns: The columns of the parameters in R.
+
+    Returns:
+        The jacobian, shape (m * (m + 1) / 2 + m**2, n_params).
+
+    """
+    q = x[: m**2].reshape(m, m)
+    r = np.zeros((m, m))
+    r[rows, columns] = x[m**2 :]
+    identity = np.eye(m)
+
+    # dimensions: row and column of the product, row and column of the matrix
+    qq_wrt_q = np.einsum("ia,jb->ijab", identity, q)
+    qq_wrt_q = qq_wrt_q + qq_wrt_q.transpose(1, 0, 2, 3)
+    qr_wrt_q = np.einsum("ia,bj->ijab", identity, r)
+    qr_wrt_r = np.einsum("ia,jb->ijab", q, identity)
+
+    upper = np.triu_indices(m)
+    n_orthogonality = len(upper[0])
+    jac = np.zeros((n_orthogonality + m**2, len(x)))
+    jac[:n_orthogonality, : m**2] = qq_wrt_q[upper].reshape(n_orthogonality, m**2)
+    jac[n_orthogonality:, : m**2] = qr_wrt_q.reshape(m**2, m**2)
+    jac[n_orthogonality:, m**2 :] = qr_wrt_r[:, :, rows, columns].reshape(m**2, -1)
+    return jac
+
+
+def _calculate_gradient_of_qr_decomposition(
+    x: NDArray[np.float64],
+    fvec: NDArray[np.float64],
+    m: int,
+    rows: NDArray[np.int64],
+    columns: NDArray[np.int64],
+) -> NDArray[np.float64]:
+    """Calculate the gradient of the sum of squares of a QR decomposition.
+
+    Args:
+        x: See ``_calculate_jac_of_qr_decomposition``.
+        fvec: The residuals at x.
+        m: See ``_calculate_jac_of_qr_decomposition``.
+        rows: See ``_calculate_jac_of_qr_decomposition``.
+        columns: See ``_calculate_jac_of_qr_decomposition``.
+
+    Returns:
+        The gradient, shape (n_params,).
+
+    """
+    q = x[: m**2].reshape(m, m)
+    r = np.zeros((m, m))
+    r[rows, columns] = x[m**2 :]
+    omat = np.zeros((m, m))
+    omat[np.triu_indices(m)] = fvec[: -(m**2)]
+    fmat = fvec[-(m**2) :].reshape(m, m)
+    wrt_q = (omat + omat.T) @ q + fmat @ r.T
+    wrt_r = (q.T @ fmat)[rows, columns]
+    return 2 * np.concatenate([wrt_q.flatten(), wrt_r])
+
+
 @mark.least_squares
-def qr3dbd(x, m=5):
+@dataclass(frozen=True)
+class Qr3dbd(BenchmarkFunction):
+    """The QR3DBD function from the CUTEst collection.
+
+    Source: Private communication by Toint, defined in CUTEst. Original definition in
+    CUTEst:
+
+    - `QR3DBD.SIF <https://bitbucket.org/optrove/sif/src/master/QR3DBD.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+    min_n_params = 37
+    max_n_params = 37
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _qr3dbd(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _qr3dbd_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _qr3dbd_gradient
+        return None
+
+
+def _qr3dbd(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    m = 5
     q = x[: m**2].reshape(m, m)
     r = np.zeros((m, m), dtype=np.float64)
     r[0, :-2] = x[m**2 : -9]
@@ -557,18 +1763,133 @@ def qr3dbd(x, m=5):
     return np.concatenate((omat[np.triu_indices_from(omat)].flatten(), fmat.flatten()))
 
 
-@mark.least_squares
-def eigen(x, param):
-    dim_in = int(np.sqrt(len(x) + 0.25))
-    dvec = x[:dim_in]
-    qmat = x[dim_in:].reshape(dim_in, dim_in)
-    emat = qmat @ np.diag(dvec) @ qmat - param
-    omat = qmat @ qmat - np.eye(dim_in)
-    return np.concatenate((emat.flatten(), omat.flatten()))
+def _qr3dbd_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    rows, columns = _get_qr3dbd_positions()
+    return _calculate_jac_of_qr_decomposition(x, 5, rows, columns)
+
+
+def _qr3dbd_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    rows, columns = _get_qr3dbd_positions()
+    return _calculate_gradient_of_qr_decomposition(x, _qr3dbd(x), 5, rows, columns)
+
+
+def _get_qr3dbd_positions() -> tuple[NDArray[np.int64], NDArray[np.int64]]:
+    """Get the rows and columns of the parameters in the banded matrix R."""
+    rows, columns = np.triu_indices(5)
+    in_band = columns - rows <= 2
+    return rows[in_band], columns[in_band]
 
 
 @mark.least_squares
-def powell_singular(x):
+@dataclass(frozen=True, eq=False)
+class Eigen(BenchmarkFunction):
+    """The EIGEN function from the CUTEst collection.
+
+    Source: An idea by Gould, defined in CUTEst. Original definition in CUTEst:
+
+    - `EIGENA.SIF <https://bitbucket.org/optrove/sif/src/master/EIGENA.SIF>`_
+    - `EIGENB.SIF <https://bitbucket.org/optrove/sif/src/master/EIGENB.SIF>`_
+
+    """
+
+    matrix: NDArray[np.float64]
+    """The symmetric matrix whose eigendecomposition is searched, shape (m, m). The
+    number of parameters is m * (m + 1)."""
+
+    differentiable = True
+    convex = False
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _eigen(x, matrix=self.matrix)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_eigen_jac, matrix=self.matrix)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_eigen_gradient, matrix=self.matrix)
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params == len(self.matrix) * (len(self.matrix) + 1)
+
+
+def _eigen(x: NDArray[np.float64], matrix: NDArray[np.float64]) -> NDArray[np.float64]:
+    dim = len(matrix)
+    dvec = x[:dim]
+    qmat = x[dim:].reshape(dim, dim)
+    emat = qmat.T @ np.diag(dvec) @ qmat - matrix
+    omat = qmat.T @ qmat - np.eye(dim)
+    # Both matrices are symmetric.
+    upper = np.triu_indices(dim)
+    return np.concatenate((emat[upper], omat[upper]))
+
+
+def _eigen_jac(
+    x: NDArray[np.float64], matrix: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    dim = len(matrix)
+    dvec = x[:dim]
+    qmat = x[dim:].reshape(dim, dim)
+    scaled_qmat = dvec.reshape(-1, 1) * qmat
+    rows, columns = np.triu_indices(dim)
+    n_entries = len(rows)
+    jac = np.zeros((2 * n_entries, len(x)))
+    jac[:n_entries, :dim] = (qmat[:, rows] * qmat[:, columns]).T
+    for offset, other in [(0, scaled_qmat), (n_entries, qmat)]:
+        # The entry in row i and column j is a product of columns i and j of qmat.
+        wrt_qmat = np.zeros((n_entries, dim, dim))
+        entry = np.arange(n_entries)
+        wrt_qmat[entry, :, rows] += other[:, columns].T
+        wrt_qmat[entry, :, columns] += other[:, rows].T
+        jac[offset : offset + n_entries, dim:] = wrt_qmat.reshape(n_entries, dim**2)
+    return jac
+
+
+def _eigen_gradient(
+    x: NDArray[np.float64], matrix: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    dim = len(matrix)
+    dvec = x[:dim]
+    qmat = x[dim:].reshape(dim, dim)
+    emat, omat = np.zeros((2, dim, dim))
+    upper = np.triu_indices(dim)
+    emat[upper], omat[upper] = _eigen(x, matrix=matrix).reshape(2, -1)
+    wrt_dvec = ((qmat @ emat) * qmat).sum(axis=1)
+    wrt_qmat = dvec.reshape(-1, 1) * qmat @ (emat + emat.T) + qmat @ (omat + omat.T)
+    return 2 * np.concatenate([wrt_dvec, wrt_qmat.flatten()])
+
+
+@mark.least_squares
+@dataclass(frozen=True)
+class ExtendedPowellSingular(BenchmarkFunction):
+    """The extended Powell singular function (POWELLSE in the CUTEst collection).
+
+    Source: Problem 13 in More, Garbow and Hillstrom (1981). Original definition in
+    CUTEst:
+
+    - `POWELLSE.SIF <https://bitbucket.org/optrove/sif/src/master/POWELLSE.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = True
+    multimodal = False
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _extended_powell_singular(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _extended_powell_singular_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _extended_powell_singular_gradient
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params >= 4 and n_params % 4 == 0
+
+
+def _extended_powell_singular(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
     fvec = np.zeros(dim_in)
     fvec[::4] = x[::4] + 10 * x[1::4]
@@ -578,14 +1899,74 @@ def powell_singular(x):
     return fvec
 
 
+def _extended_powell_singular_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    i = np.arange(0, len(x), 4)
+    temp_1 = 2 * (x[i + 1] - 2 * x[i + 2])
+    temp_2 = 20 * (x[i] - x[i + 3])
+    jac = np.zeros((len(x), len(x)))
+    jac[i, i] = 1
+    jac[i, i + 1] = 10
+    jac[i + 1, i + 2] = 5
+    jac[i + 1, i + 3] = -5
+    jac[i + 2, i + 1] = temp_1
+    jac[i + 2, i + 2] = -2 * temp_1
+    jac[i + 3, i] = temp_2
+    jac[i + 3, i + 3] = -temp_2
+    return jac
+
+
+def _extended_powell_singular_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    f0, f1, f2, f3 = _extended_powell_singular(x).reshape(-1, 4).T
+    temp_1 = 2 * (x[1::4] - 2 * x[2::4]) * f2
+    temp_2 = 20 * (x[::4] - x[3::4]) * f3
+    gradient = np.zeros(len(x))
+    gradient[::4] = f0 + temp_2
+    gradient[1::4] = 10 * f0 + temp_1
+    gradient[2::4] = 5 * f1 - 2 * temp_1
+    gradient[3::4] = -5 * f1 - temp_2
+    return 2 * gradient
+
+
 @mark.least_squares
+@dataclass(frozen=True)
+class Hydcar(BenchmarkFunction):
+    """The HYDCAR function from the CUTEst collection.
+
+    Source: Problems 2a and 2b in More (1989). Original definition in CUTEst:
+
+    - `HYDCAR6.SIF <https://bitbucket.org/optrove/sif/src/master/HYDCAR6.SIF>`_
+    - `HYDCAR20.SIF <https://bitbucket.org/optrove/sif/src/master/HYDCAR20.SIF>`_
+
+    """
+
+    n: int
+    """The number of plates."""
+
+    m: int
+    """The number of components."""
+
+    k: int
+    """The index of the feed plate."""
+
+    differentiable = True
+    convex = False
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _hydcar(x, n=self.n, m=self.m, k=self.k)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_hydcar_jac, n=self.n, m=self.m, k=self.k)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_hydcar_gradient, n=self.n, m=self.m, k=self.k)
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params == self.n * (self.m + 2) - 1
+
+
 @njit
-def hydcar(
-    x_in,
-    n,
-    m,
-    k,
-):
+def _hydcar(x_in: NDArray[np.float64], n: int, m: int, k: int) -> NDArray[np.float64]:
     x = x_in[: (n * m)].reshape((n, m))
     t = x_in[(n * m) : 4 * n]
     v = x_in[4 * n :]
@@ -675,7 +2056,7 @@ def hydcar(
             fvec9[i - 1] += 1 * x[i, j] * (v[i - 1] + b) * (alp[j] * t[i])
             fvec9[i - 1] += (-1) * x[i + 1, j] * (v[i] + b) * (alp[j] * t[i + 1])
 
-        fvec9[k - 1] += 1 * x[k, j] * (v[k - 1] + b) * (alp[j] * t[i])
+        fvec9[k - 1] += 1 * x[k, j] * (v[k - 1] + b) * (alp[j] * t[k])
         fvec9[k - 1] += (-1) * x[k + 1, j] * (v[k] - d) * (alp[j] * t[k + 1])
 
         for i in range(k + 1, n - 1):
@@ -700,8 +2081,218 @@ def hydcar(
     return out
 
 
+def _hydcar_jac(
+    x_in: NDArray[np.float64], n: int, m: int, k: int
+) -> NDArray[np.float64]:
+    x = x_in[: n * m].reshape(n, m)
+    t = x_in[n * m : 4 * n].reshape(-1, 1)
+    v = x_in[4 * n :]
+
+    avec = np.array([9.647, 9.953, 9.466])
+    bvec = np.array([-2998, -3448.10, -3347.25])
+    cvec = np.array([230.66, 235.88, 215.31])
+    alp = np.array([37.6, 48.2, 45.4])
+    be = np.array([8425, 9395, 10466])
+    bep = np.array([24.2, 35.6, 31.9])
+    flow_difference = np.where(np.arange(n - 1) < k, 40.0, -60.0)
+
+    x_index = np.arange(n * m).reshape(n, m)
+    t_index = np.arange(n * m, 4 * n)
+    v_index = np.arange(4 * n, len(x_in))
+
+    volatility = np.exp(avec + bvec / (t + cvec))
+    jacs = _calculate_distillation_jacs(
+        x=x,
+        v=v,
+        flow_difference=flow_difference,
+        volatility=volatility,
+        volatility_deriv=-volatility * bvec / (t + cvec) ** 2,
+        vapor_enthalpy=be + bep * t,
+        vapor_enthalpy_deriv=np.tile(bep, (n, 1)),
+        liquid_enthalpy=alp * t,
+        liquid_enthalpy_deriv=np.tile(alp, (n, 1)),
+        x_index=x_index,
+        t_index=t_index,
+        v_index=v_index,
+    )
+
+    return np.vstack(
+        [
+            jacs.mass_first * 1e-2,
+            jacs.mass_last,
+            jacs.mass_middle.reshape(-1, len(x_in)) * 1e-2,
+            jacs.vapor_sums,
+            jacs.energy_first * 1e-5,
+            jacs.energy_middle * 1e-5,
+        ]
+    )
+
+
+def _hydcar_gradient(
+    x_in: NDArray[np.float64], n: int, m: int, k: int
+) -> NDArray[np.float64]:
+    return 2 * _hydcar(x_in, n=n, m=m, k=k) @ _hydcar_jac(x_in, n=n, m=m, k=k)
+
+
+class _DistillationJacs(NamedTuple):
+    """Unscaled jacobians of the residuals of a distillation column."""
+
+    mass_first: NDArray[np.float64]
+    """Mass balances of the first plate, shape (n_components, n_params)."""
+
+    mass_middle: NDArray[np.float64]
+    """Mass balances of the plates between the first and the last, shape
+    (n_plates - 2, n_components, n_params)."""
+
+    mass_last: NDArray[np.float64]
+    """Mass balances of the last plate, shape (n_components, n_params)."""
+
+    vapor_sums: NDArray[np.float64]
+    """Sums of the vapor shares of each plate, shape (n_plates, n_params)."""
+
+    energy_first: NDArray[np.float64]
+    """Energy balance of the first plate, shape (n_params,)."""
+
+    energy_middle: NDArray[np.float64]
+    """Energy balances of the plates between the first and the last, shape
+    (n_plates - 2, n_params)."""
+
+
+def _calculate_distillation_jacs(
+    *,
+    x: NDArray[np.float64],
+    v: NDArray[np.float64],
+    flow_difference: NDArray[np.float64],
+    volatility: NDArray[np.float64],
+    volatility_deriv: NDArray[np.float64],
+    vapor_enthalpy: NDArray[np.float64],
+    vapor_enthalpy_deriv: NDArray[np.float64],
+    liquid_enthalpy: NDArray[np.float64],
+    liquid_enthalpy_deriv: NDArray[np.float64],
+    x_index: NDArray[np.int64],
+    t_index: NDArray[np.int64],
+    v_index: NDArray[np.int64],
+) -> _DistillationJacs:
+    """Calculate the jacobians of the residuals of a distillation column.
+
+    The Hydcar and Methane functions have the same structure: Vapor flows from each
+    plate to the next one and liquid flows back. The residuals are the balances of the
+    mass of each component and of the energy on each plate and the sums of the shares
+    of the components in the vapor.
+
+    Args:
+        x: Shares of the components in the liquid, shape (n_plates, n_components).
+        v: Vapor flow from each plate to the next one, shape (n_plates - 1,).
+        flow_difference: Liquid flow from the next plate minus the vapor flow to it,
+            shape (n_plates - 1,).
+        volatility: Ratio of the shares of each component in the vapor and in the
+            liquid, shape (n_plates, n_components).
+        volatility_deriv: Derivative of volatility with respect to the temperature of
+            the plate.
+        vapor_enthalpy: Enthalpy of the vapor, shape (n_plates, n_components).
+        vapor_enthalpy_deriv: Derivative of vapor_enthalpy with respect to the
+            temperature of the plate.
+        liquid_enthalpy: Enthalpy of the liquid, shape (n_plates, n_components).
+        liquid_enthalpy_deriv: Derivative of liquid_enthalpy with respect to the
+            temperature of the plate.
+        x_index: Positions of x in the parameters, shape (n_plates, n_components).
+        t_index: Positions of the temperatures in the parameters, shape (n_plates,).
+        v_index: Positions of v in the parameters, shape (n_plates - 1,).
+
+    Returns:
+        The jacobians of the different types of residuals.
+
+    """
+    n_plates, n_components = x.shape
+    n_params = x_index.size + t_index.size + v_index.size
+    plate = np.arange(n_plates - 1)
+    row = plate.reshape(-1, 1)
+    component = np.arange(n_components)
+
+    # Mass of each component in the vapor from each plate to the next one
+    v = v.reshape(-1, 1)
+    vapor = v * x[:-1] * volatility[:-1]
+    d_vapor = np.zeros((n_plates - 1, n_components, n_params))
+    d_vapor[row, component, x_index[:-1]] = v * volatility[:-1]
+    d_vapor[row, component, t_index[:-1].reshape(-1, 1)] = (
+        v * x[:-1] * volatility_deriv[:-1]
+    )
+    d_vapor[row, component, v_index.reshape(-1, 1)] = x[:-1] * volatility[:-1]
+
+    # Mass of each component in the liquid that flows back to each plate
+    liquid_flow = v + flow_difference.reshape(-1, 1)
+    liquid = liquid_flow * x[1:]
+    d_liquid = np.zeros((n_plates - 1, n_components, n_params))
+    d_liquid[row, component, x_index[1:]] = liquid_flow
+    d_liquid[row, component, v_index.reshape(-1, 1)] = x[1:]
+
+    # Mass and energy that leave the first plate for good
+    bottom_flow = flow_difference[0]
+    d_bottom = np.zeros((n_components, n_params))
+    d_bottom[component, x_index[0]] = bottom_flow
+    d_bottom_energy = liquid_enthalpy[0] @ d_bottom
+    d_bottom_energy[t_index[0]] = bottom_flow * (x[0] @ liquid_enthalpy_deriv[0])
+
+    # Energy in the vapor and liquid flows
+    d_vapor_energy = np.einsum("ij,ijk->ik", vapor_enthalpy[:-1], d_vapor)
+    d_vapor_energy[plate, t_index[:-1]] += (vapor * vapor_enthalpy_deriv[:-1]).sum(
+        axis=1
+    )
+    d_liquid_energy = np.einsum("ij,ijk->ik", liquid_enthalpy[1:], d_liquid)
+    d_liquid_energy[plate, t_index[1:]] += (liquid * liquid_enthalpy_deriv[1:]).sum(
+        axis=1
+    )
+
+    d_mass_last = np.zeros((n_components, n_params))
+    d_mass_last[component, x_index[-1]] = -1
+    d_mass_last[component, x_index[-2]] = volatility[-2]
+    d_mass_last[component, t_index[-2]] = x[-2] * volatility_deriv[-2]
+
+    all_plates = np.arange(n_plates)
+    d_vapor_sums = np.zeros((n_plates, n_params))
+    d_vapor_sums[all_plates.reshape(-1, 1), x_index] = volatility
+    d_vapor_sums[all_plates, t_index] = (x * volatility_deriv).sum(axis=1)
+
+    return _DistillationJacs(
+        mass_first=d_vapor[0] - d_liquid[0] + d_bottom,
+        mass_middle=np.diff(d_vapor, axis=0) - np.diff(d_liquid, axis=0),
+        mass_last=d_mass_last,
+        vapor_sums=d_vapor_sums,
+        energy_first=d_vapor_energy[0] - d_liquid_energy[0] + d_bottom_energy,
+        energy_middle=np.diff(d_vapor_energy, axis=0)
+        - np.diff(d_liquid_energy, axis=0),
+    )
+
+
 @mark.least_squares
-def methane(x):
+@dataclass(frozen=True)
+class Methane(BenchmarkFunction):
+    """Function of the METHANB8 and METHANL8 problems from the CUTEst collection.
+
+    Source: Problems 2c and 2d in More (1989). Original definition in CUTEst:
+
+    - `METHANL8.SIF <https://bitbucket.org/optrove/sif/src/master/METHANL8.SIF>`_
+    - `METHANB8.SIF <https://bitbucket.org/optrove/sif/src/master/METHANB8.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+    min_n_params = 31
+    max_n_params = 31
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _methane(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _methane_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _methane_gradient
+        return None
+
+
+def _methane(x: NDArray[np.float64]) -> NDArray[np.float64]:
     fvec = np.zeros(31, dtype=np.float64)
     fvec[0] = 0.01 * (
         0.000826446280991736
@@ -1083,8 +2674,78 @@ def methane(x):
     return fvec
 
 
+def _methane_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n_plates = 8
+    index = np.arange(3 * n_plates).reshape(n_plates, 3)
+    t = x[index[:, 0]].reshape(-1, 1)
+    pressure = np.arange(1210, 1130, -10).reshape(-1, 1)
+    temp = np.array([3632.649, 3841.2203]) / (t + np.array([239.2, 228]))
+    volatility = np.exp(np.array([18.5751, 18.3443]) - temp) / pressure
+    ones = np.ones(n_plates)
+    t = t.flatten()
+
+    jacs = _calculate_distillation_jacs(
+        x=x[index[:, 1:]],
+        v=x[24:],
+        flow_difference=np.where(np.arange(n_plates - 1) < 2, 693.37, -442.13),
+        volatility=volatility,
+        volatility_deriv=volatility * temp**2 / np.array([3632.649, 3841.2203]),
+        vapor_enthalpy=np.column_stack(
+            [9566.67 + 0.0422 * t**2 - 1.59 * t, 10834.67 + 8.74 * t]
+        ),
+        vapor_enthalpy_deriv=np.column_stack([0.0844 * t - 1.59, 8.74 * ones]),
+        liquid_enthalpy=np.column_stack([0.0422 * t**2 + 15.97 * t, 18.1 * t]),
+        liquid_enthalpy_deriv=np.column_stack([0.0844 * t + 15.97, 18.1 * ones]),
+        x_index=index[:, 1:],
+        t_index=index[:, 0],
+        v_index=np.arange(24, 31),
+    )
+
+    rows = []
+    for component in range(2):
+        rows += [
+            jacs.mass_first[component] * 0.01,
+            jacs.mass_last[component],
+            jacs.mass_middle[:, component] * 0.01,
+        ]
+    rows += [jacs.vapor_sums, jacs.energy_first * 1e-5, jacs.energy_middle * 1e-5]
+    return np.vstack(rows)
+
+
+def _methane_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return 2 * _methane(x) @ _methane_jac(x)
+
+
 @mark.least_squares
-def argtrig(x):
+@dataclass(frozen=True)
+class Argtrig(BenchmarkFunction):
+    """The ARGTRIG function from the CUTEst collection.
+
+    Source: Problem 26 in More, Garbow and Hillstrom (1981). Original definition in
+    CUTEst:
+
+    - `ARGTRIG.SIF <https://bitbucket.org/optrove/sif/src/master/ARGTRIG.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 3970.8; the global minimum
+    # is zero.
+    multimodal = True
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _argtrig(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _argtrig_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _argtrig_gradient
+        return None
+
+
+def _argtrig(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
     fvec = (
         dim_in
@@ -1094,8 +2755,47 @@ def argtrig(x):
     return fvec
 
 
+def _argtrig_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    i = np.arange(1, len(x) + 1)
+    return np.sin(x) + np.diag(i * (np.sin(x) - np.cos(x)))
+
+
+def _argtrig_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    i = np.arange(1, len(x) + 1)
+    fvec = _argtrig(x)
+    return 2 * (np.sin(x) * fvec.sum() + i * (np.sin(x) - np.cos(x)) * fvec)
+
+
 @mark.least_squares
-def artif(x):
+@dataclass(frozen=True)
+class Artif(BenchmarkFunction):
+    """The ARTIF function from the CUTEst collection.
+
+    Source: Irani, Kamat, Ribbens, Walker and Watson (1991). Original definition in
+    CUTEst:
+
+    - `ARTIF.SIF <https://bitbucket.org/optrove/sif/src/master/ARTIF.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 0.081; the global minimum
+    # is zero.
+    multimodal = True
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _artif(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _artif_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _artif_gradient
+        return None
+
+
+def _artif(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
     xvec = np.zeros(dim_in + 2, dtype=np.float64)
     xvec[1:-1] = x
@@ -1107,8 +2807,54 @@ def artif(x):
     return fvec
 
 
+def _artif_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    diagonal = _calculate_artif_jac_diagonal(x)
+    return _create_tridiagonal_matrix(-0.05, diagonal, -0.05, dim=len(x))
+
+
+def _artif_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _artif(x)
+    gradient = _calculate_artif_jac_diagonal(x) * fvec
+    gradient[1:] -= 0.05 * fvec[:-1]
+    gradient[:-1] -= 0.05 * fvec[1:]
+    return 2 * gradient
+
+
+def _calculate_artif_jac_diagonal(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Calculate the derivative of each residual with respect to its own parameter."""
+    factor = np.arange(1, len(x) + 1) % 100
+    return factor * np.cos(factor * x) / (1 + np.sin(factor * x) ** 2) - 0.05
+
+
 @mark.least_squares
-def arwhdne(x):
+@dataclass(frozen=True)
+class Arwhdne(BenchmarkFunction):
+    """The ARWHDNE function from the CUTEst collection.
+
+    Source: Problem 55 in Conn, Gould, Lescrenier and Toint (1988). Original definition
+    in CUTEst:
+
+    - `ARWHDNE.SIF <https://bitbucket.org/optrove/sif/src/master/ARWHDNE.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = True
+    multimodal = False
+    min_n_params = 2
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _arwhdne(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _arwhdne_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _arwhdne_gradient
+        return None
+
+
+def _arwhdne(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
     fvec = np.zeros(2 * (dim_in - 1))
     fvec[: dim_in - 1] = x[:-1] ** 2 + x[-1] ** 2
@@ -1116,9 +2862,52 @@ def arwhdne(x):
     return fvec
 
 
+def _arwhdne_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = len(x) - 1
+    i = np.arange(n)
+    jac = np.zeros((2 * n, len(x)))
+    jac[i, i] = 2 * x[:-1]
+    jac[i, -1] = 2 * x[-1]
+    jac[n + i, i] = 4
+    return jac
+
+
+def _arwhdne_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec_1, fvec_2 = _arwhdne(x).reshape(2, len(x) - 1)
+    return np.append(4 * x[:-1] * fvec_1 + 8 * fvec_2, 4 * x[-1] * fvec_1.sum())
+
+
 @mark.least_squares
+@dataclass(frozen=True)
+class Bdvalues(BenchmarkFunction):
+    """The BDVALUES function from the CUTEst collection.
+
+    Source: A variant of problem 28 in More, Garbow and Hillstrom (1981). Original
+    definition in CUTEst:
+
+    - `BDVALUES.SIF <https://bitbucket.org/optrove/sif/src/master/BDVALUES.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+    # The jacobian is invertible at all parameters. Therefore, the gradient can only be
+    # zero where all residuals are zero.
+    multimodal = False
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _bdvalues(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _bdvalues_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _bdvalues_gradient
+        return None
+
+
 @njit
-def bdvalues(x):
+def _bdvalues(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
     h = 1 / (dim_in + 1)
     xvec = np.zeros(dim_in + 2, dtype=np.float64)
@@ -1135,8 +2924,62 @@ def bdvalues(x):
     return fvec
 
 
+def _bdvalues_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    diagonal = _calculate_bdvalues_jac_diagonal(x)
+    return _create_tridiagonal_matrix(-1, diagonal, -1, dim=len(x))
+
+
+def _bdvalues_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _bdvalues(x)
+    gradient = _calculate_bdvalues_jac_diagonal(x) * fvec
+    gradient[1:] -= fvec[:-1]
+    gradient[:-1] -= fvec[1:]
+    return 2 * gradient
+
+
+def _calculate_bdvalues_jac_diagonal(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Calculate the derivative of each residual with respect to its own parameter."""
+    h = 1 / (len(x) + 1)
+    i = np.arange(2, len(x) + 2)
+    return 2 + 1.5 * h**2 * (x + i * h + 1) ** 2
+
+
 @mark.least_squares
-def bratu_2d(x, alpha):
+@dataclass(frozen=True)
+class Bratu2d(BenchmarkFunction):
+    """The BRATU2D function from the CUTEst collection.
+
+    Source: Problem 3 in More (1989). Original definition in CUTEst:
+
+    - `BRATU2D.SIF <https://bitbucket.org/optrove/sif/src/master/BRATU2D.SIF>`_
+    - `BRATU2DT.SIF <https://bitbucket.org/optrove/sif/src/master/BRATU2DT.SIF>`_
+
+    """
+
+    alpha: float
+    """The parameter of the Bratu equation."""
+
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 6.28; the global minimum
+    # is zero.
+    multimodal = True
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _bratu_2d(x, alpha=self.alpha)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_bratu_2d_jac, alpha=self.alpha)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_bratu_2d_gradient, alpha=self.alpha)
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return math.isqrt(n_params) ** 2 == n_params
+
+
+def _bratu_2d(x: NDArray[np.float64], alpha: float) -> NDArray[np.float64]:
     x = x.reshape((int(np.sqrt(len(x))), int(np.sqrt(len(x)))))
     p = x.shape[0] + 2
     h = 1 / (p - 1)
@@ -1157,9 +3000,97 @@ def bratu_2d(x, alpha):
     return fvec.flatten()
 
 
+def _bratu_2d_jac(x: NDArray[np.float64], alpha: float) -> NDArray[np.float64]:
+    n = math.isqrt(len(x))
+    c = alpha / (n + 1) ** 2
+    return _create_laplace_matrix(n, n_dims=2) - np.diag(c * np.exp(x))
+
+
+def _bratu_2d_gradient(x: NDArray[np.float64], alpha: float) -> NDArray[np.float64]:
+    n = math.isqrt(len(x))
+    c = alpha / (n + 1) ** 2
+    fvec = _bratu_2d(x, alpha=alpha)
+    laplace_part = _apply_laplace_matrix(fvec.reshape(n, n)).flatten()
+    return 2 * (laplace_part - c * np.exp(x) * fvec)
+
+
+def _create_laplace_matrix(n: int, n_dims: int) -> NDArray[np.float64]:
+    """Create the matrix of a discretized negative Laplace operator.
+
+    Multiplying the matrix with the flattened values on a grid gives, for each grid
+    point, the value times ``2 * n_dims`` minus the values of all direct neighbors.
+
+    Args:
+        n: The number of grid points in each dimension.
+        n_dims: The number of dimensions of the grid.
+
+    Returns:
+        The matrix, shape (n**n_dims, n**n_dims).
+
+    """
+    matrix = _create_tridiagonal_matrix(-1, 2, -1, dim=n)
+    out = matrix
+    for _ in range(n_dims - 1):
+        out = np.kron(out, np.eye(n)) + np.kron(np.eye(len(out)), matrix)
+    return out
+
+
+def _apply_laplace_matrix(values: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Multiply the matrix from _create_laplace_matrix with the values on a grid.
+
+    Args:
+        values: The values on the grid, shape (n, ..., n).
+
+    Returns:
+        The product, in the same shape as values.
+
+    """
+    out = 2 * values.ndim * values
+    for axis in range(values.ndim):
+        moved_values = np.moveaxis(values, axis, 0)
+        # this is a view, i.e. changing it also changes out
+        moved_out = np.moveaxis(out, axis, 0)
+        moved_out[1:] -= moved_values[:-1]
+        moved_out[:-1] -= moved_values[1:]
+    return out
+
+
 @mark.least_squares
-def bratu_3d(x, alpha):
-    n = int(np.cbrt(len(x)))
+@dataclass(frozen=True)
+class Bratu3d(BenchmarkFunction):
+    """The BRATU3D function from the CUTEst collection.
+
+    Source: Problem 3 in More (1989). Original definition in CUTEst:
+
+    - `BRATU3D.SIF <https://bitbucket.org/optrove/sif/src/master/BRATU3D.SIF>`_
+
+    """
+
+    alpha: float
+    """The parameter of the Bratu equation."""
+
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 0.515; the global minimum
+    # is zero.
+    multimodal = True
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _bratu_3d(x, alpha=self.alpha)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_bratu_3d_jac, alpha=self.alpha)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_bratu_3d_gradient, alpha=self.alpha)
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return round(n_params ** (1 / 3)) ** 3 == n_params
+
+
+def _bratu_3d(x: NDArray[np.float64], alpha: float) -> NDArray[np.float64]:
+    n = round(np.cbrt(len(x)))
     x = x.reshape((n, n, n))
     p = x.shape[0] + 2
     h = 1 / (p - 1)
@@ -1178,13 +3109,56 @@ def bratu_3d(x, alpha):
                     - xvec[i - 1, j - 2, k - 1]
                     - xvec[i - 1, j - 1, k]
                     - xvec[i - 1, j - 1, k - 2]
-                    - c * np.exp(xvec[i, j, k])
+                    - c * np.exp(xvec[i - 1, j - 1, k - 1])
                 )
     return fvec.flatten()
 
 
+def _bratu_3d_jac(x: NDArray[np.float64], alpha: float) -> NDArray[np.float64]:
+    n = round(np.cbrt(len(x)))
+    c = alpha / (n + 1) ** 2
+    return _create_laplace_matrix(n, n_dims=3) - np.diag(c * np.exp(x))
+
+
+def _bratu_3d_gradient(x: NDArray[np.float64], alpha: float) -> NDArray[np.float64]:
+    n = round(np.cbrt(len(x)))
+    c = alpha / (n + 1) ** 2
+    fvec = _bratu_3d(x, alpha=alpha)
+    laplace_part = _apply_laplace_matrix(fvec.reshape(n, n, n)).flatten()
+    return 2 * (laplace_part - c * np.exp(x) * fvec)
+
+
 @mark.least_squares
-def broydn_3d(x):
+@dataclass(frozen=True)
+class Broydn3d(BenchmarkFunction):
+    """The BROYDN3D function from the CUTEst collection.
+
+    Source: Problem 30 in More, Garbow and Hillstrom (1981). Original definition in
+    CUTEst:
+
+    - `BROYDN3D.SIF <https://bitbucket.org/optrove/sif/src/master/BROYDN3D.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 1.02; the global minimum
+    # is zero.
+    multimodal = True
+    min_n_params = 2
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _broydn_3d(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _broydn_3d_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _broydn_3d_gradient
+        return None
+
+
+def _broydn_3d(x: NDArray[np.float64]) -> NDArray[np.float64]:
     kappa_1 = 2
     kappa_2 = 1
     fvec = np.zeros_like(x)
@@ -1196,8 +3170,50 @@ def broydn_3d(x):
     return fvec
 
 
+def _broydn_3d_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return _create_tridiagonal_matrix(-1, 3 - 4 * x, -2, dim=len(x))
+
+
+def _broydn_3d_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _broydn_3d(x)
+    gradient = (3 - 4 * x) * fvec
+    gradient[:-1] -= fvec[1:]
+    gradient[1:] -= 2 * fvec[:-1]
+    return 2 * gradient
+
+
 @mark.least_squares
-def broydn_bd(x):
+@dataclass(frozen=True)
+class BroydnBd(BenchmarkFunction):
+    """The BROYDNBD function from the CUTEst collection.
+
+    Source: Problem 31 in More, Garbow and Hillstrom (1981). Original definition in
+    CUTEst:
+
+    - `BROYDNBD.SIF <https://bitbucket.org/optrove/sif/src/master/BROYDNBD.SIF>`_
+
+    Squares and cubes are not interchanged in the middle part, as they are in CUTEst. As
+    in CUTEst, the residuals do not contain the constant 1 of the function in the
+    cited source. Therefore, all residuals are zero if all parameters are zero.
+
+    """
+
+    differentiable = True
+    convex = False
+    min_n_params = 2
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _broydn_bd(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _broydn_bd_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _broydn_bd_gradient
+        return None
+
+
+def _broydn_bd(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
     fvec = np.zeros(dim_in, dtype=np.float64)
     for i in range(1, 1 + dim_in):
@@ -1213,8 +3229,55 @@ def broydn_bd(x):
     return fvec
 
 
+def _broydn_bd_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return np.diag(2 + 15 * x**2) - _get_broydn_bd_neighbors(len(x)) * (1 + 2 * x)
+
+
+def _broydn_bd_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _broydn_bd(x)
+    neighbors = _get_broydn_bd_neighbors(len(x))
+    return 2 * ((2 + 15 * x**2) * fvec - (1 + 2 * x) * (fvec @ neighbors))
+
+
+def _get_broydn_bd_neighbors(dim_in: int) -> NDArray[np.float64]:
+    """Get a matrix of ones and zeros that shows which residual depends on which params.
+
+    Each residual depends on the five previous and the next parameter. The dependency
+    on its own parameter has a different form and is not included.
+
+    """
+    return np.tri(dim_in, k=1) - np.tri(dim_in, k=-6) - np.eye(dim_in)
+
+
 @mark.least_squares
-def cbratu_2d(x):
+@dataclass(frozen=True)
+class Cbratu2d(BenchmarkFunction):
+    """The CBRATU2D function from the CUTEst collection.
+
+    Source: Problem 3 in More (1989). Original definition in CUTEst:
+
+    - `CBRATU2D.SIF <https://bitbucket.org/optrove/sif/src/master/CBRATU2D.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _cbratu_2d(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _cbratu_2d_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _cbratu_2d_gradient
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params % 2 == 0 and math.isqrt(n_params // 2) ** 2 == n_params // 2
+
+
+def _cbratu_2d(x: NDArray[np.float64]) -> NDArray[np.float64]:
     n = int(np.sqrt(len(x) / 2))
     x = x.reshape((2, n, n))
     xvec = np.zeros((x.shape[0], x.shape[1] + 2, x.shape[2] + 2), dtype=np.float64)
@@ -1233,7 +3296,7 @@ def cbratu_2d(x):
                 - xvec[0, i - 2, j - 1]
                 - xvec[0, i - 1, j]
                 - xvec[0, i - 1, j - 2]
-                - c * np.exp(xvec[0, i - 1, j - 1]) * np.cos(xvec[0, i - 1, j - 1])
+                - c * np.exp(xvec[0, i - 1, j - 1]) * np.cos(xvec[1, i - 1, j - 1])
             )
             fvec[1, i - 2, j - 2] = (
                 4 * xvec[1, i - 1, j - 1]
@@ -1241,26 +3304,132 @@ def cbratu_2d(x):
                 - xvec[1, i - 2, j - 1]
                 - xvec[1, i - 1, j]
                 - xvec[1, i - 1, j - 2]
-                - c * np.exp(xvec[1, i - 1, j - 1]) * np.sin(xvec[1, i - 1, j - 1])
+                - c * np.exp(xvec[0, i - 1, j - 1]) * np.sin(xvec[1, i - 1, j - 1])
             )
     return fvec.flatten()
 
 
-@mark.least_squares
-def chandheq(x):
-    dim_in = len(x)
-    constant = 1
-    w = np.ones(dim_in, dtype=np.int64) / dim_in
-    h = np.ones(dim_in, dtype=np.int64)
-    fvec = np.zeros(dim_in, dtype=np.float64)
-    for i in range(dim_in):
-        fvec[i] = (-0.5 * constant * w * x[i] / (x[i] + x) * h[i] * h + h[i] - 1).sum()
-    return fvec
+def _cbratu_2d_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = math.isqrt(len(x) // 2)
+    real, imaginary = _calculate_cbratu_2d_exponential(x)
+    diagonal_block = _create_laplace_matrix(n, n_dims=2) - np.diag(real)
+    return np.block(
+        [
+            [diagonal_block, np.diag(imaginary)],
+            [-np.diag(imaginary), diagonal_block],
+        ]
+    )
+
+
+def _cbratu_2d_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = math.isqrt(len(x) // 2)
+    real, imaginary = _calculate_cbratu_2d_exponential(x)
+    f1, f2 = _cbratu_2d(x).reshape(2, n**2)
+    laplace_1 = _apply_laplace_matrix(f1.reshape(n, n)).flatten()
+    laplace_2 = _apply_laplace_matrix(f2.reshape(n, n)).flatten()
+    wrt_real = laplace_1 - real * f1 - imaginary * f2
+    wrt_imaginary = laplace_2 + imaginary * f1 - real * f2
+    return 2 * np.concatenate([wrt_real, wrt_imaginary])
+
+
+def _calculate_cbratu_2d_exponential(
+    x: NDArray[np.float64],
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Calculate the real and imaginary part of the exponential term at each point."""
+    alpha = 5
+    n = math.isqrt(len(x) // 2)
+    x1, x2 = x.reshape(2, n**2)
+    c = alpha / (n + 1) ** 2
+    return c * np.exp(x1) * np.cos(x2), c * np.exp(x1) * np.sin(x2)
 
 
 @mark.least_squares
+@dataclass(frozen=True)
+class Chandheq(BenchmarkFunction):
+    """The CHANDHEQ function from the CUTEst collection.
+
+    Source: Problem 4 in More (1989). Original definition in CUTEst:
+
+    - `CHANDHEQ.SIF <https://bitbucket.org/optrove/sif/src/master/CHANDHEQ.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _chandheq(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _chandheq_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _chandheq_gradient
+        return None
+
+
+def _chandheq(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return x - 1 - x * (_create_chandheq_kernel(len(x)) @ x)
+
+
+def _chandheq_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    kernel = _create_chandheq_kernel(len(x))
+    return np.diag(1 - kernel @ x) - x.reshape(-1, 1) * kernel
+
+
+def _chandheq_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    kernel = _create_chandheq_kernel(len(x))
+    fvec = _chandheq(x)
+    return 2 * ((1 - kernel @ x) * fvec - (x * fvec) @ kernel)
+
+
+def _create_chandheq_kernel(dim: int) -> NDArray[np.float64]:
+    """Create the matrix that approximates the integral in the Chandrasekhar equation.
+
+    The parameters are the values of the unknown function on an equally spaced grid.
+    The constant in the original problem, which can be between zero and one, is one.
+
+    """
+    grid = np.arange(1, dim + 1) / dim
+    return 0.5 / dim * grid.reshape(-1, 1) / (grid.reshape(-1, 1) + grid)
+
+
+@mark.least_squares
+@dataclass(frozen=True)
+class Chemrcta(BenchmarkFunction):
+    """The CHEMRCTA function from the CUTEst collection.
+
+    Source: Problem 8, equations 8.6 to 8.9, in More (1989). Original definition in
+    CUTEst:
+
+    - `CHEMRCTA.SIF <https://bitbucket.org/optrove/sif/src/master/CHEMRCTA.SIF>`_
+
+    The constant ``beta`` has no influence, because its two terms cancel out. This is
+    also the case in CUTEst. In other descriptions of tubular reactors, it is
+    multiplied by the difference between the temperature and a reference temperature. We
+    follow CUTEst because we could not access the source.
+
+    """
+
+    differentiable = True
+    convex = False
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _chemrcta(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _chemrcta_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _chemrcta_gradient
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params >= 4 and n_params % 2 == 0
+
+
 @njit
-def chemrcta(x):
+def _chemrcta(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = int(len(x) / 2)
     x = x.reshape((2, dim_in))
     fvec = np.zeros(2 * dim_in, dtype=np.float64)
@@ -1301,9 +3470,80 @@ def chemrcta(x):
     return fvec
 
 
+def _chemrcta_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = len(x) // 2
+    pem = 1.0
+    peh = 5.0
+    d = 0.135
+    b = 0.5
+    gamma = 25.0
+    h = 1 / (n - 1)
+
+    # positions of the two variables at the inner grid points in the parameters
+    i = np.arange(1, n - 1)
+    k = n + i
+    exp_term = d * np.exp(gamma - gamma / x[k])
+    exp_term_deriv = x[i] * exp_term * gamma / x[k] ** 2
+
+    jac = np.zeros((2 * n, 2 * n))
+    jac[0, 0] = -1
+    jac[0, 1] = -h * pem
+    jac[1, n] = -1
+    jac[1, n + 1] = -h * peh
+
+    jac[i + 1, i - 1] = 1 / (h**2 * pem) + 1 / h
+    jac[i + 1, i] = -1 / h - 2 / (h**2 * pem) - exp_term
+    jac[i + 1, i + 1] = 1 / (h**2 * pem)
+    jac[i + 1, k] = -exp_term_deriv
+
+    jac[k - 1, k - 1] = 1 / (h**2 * peh) + 1 / h
+    jac[k - 1, k] = -1 / h - 2 / (h**2 * peh) + b * exp_term_deriv
+    jac[k - 1, k + 1] = 1 / (h**2 * peh)
+    jac[k - 1, i] = b * exp_term
+
+    jac[-2, n - 2] = -1
+    jac[-2, n - 1] = 1
+    jac[-1, -2] = -1
+    jac[-1, -1] = 1
+    return jac
+
+
+def _chemrcta_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return 2 * _chemrcta(x) @ _chemrcta_jac(x)
+
+
 @mark.least_squares
+@dataclass(frozen=True)
+class Chemrctb(BenchmarkFunction):
+    """The CHEMRCTB function from the CUTEst collection.
+
+    Source: Problem 8, equations 8.10 and 8.11, in More (1989). Original definition in
+    CUTEst:
+
+    - `CHEMRCTB.SIF <https://bitbucket.org/optrove/sif/src/master/CHEMRCTB.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 0.0014; the global minimum
+    # is zero.
+    multimodal = True
+    min_n_params = 2
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _chemrctb(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _chemrctb_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _chemrctb_gradient
+        return None
+
+
 @njit
-def chemrctb(x):
+def _chemrctb(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = int(len(x))
     fvec = np.zeros(dim_in, dtype=np.float64)
 
@@ -1329,62 +3569,63 @@ def chemrctb(x):
     return fvec
 
 
+def _chemrctb_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    dim_in = len(x)
+    pe = 5.0
+    d = 0.135
+    b = 0.5
+    gamma = 25.0
+    h = 1 / (dim_in - 1)
+
+    inner = x[1:-1]
+    exp_term = d * np.exp(gamma - gamma / inner)
+    exp_term_deriv = exp_term * ((b + 1 - inner) * gamma / inner**2 - 1)
+
+    lower = np.full(dim_in - 1, 1 / (h**2 * pe) + 1 / h)
+    lower[-1] = -1
+    diagonal = np.ones(dim_in)
+    diagonal[0] = -1
+    diagonal[1:-1] = -1 / h - 2 / (h**2 * pe) + exp_term_deriv
+    upper = np.full(dim_in - 1, 1 / (h**2 * pe))
+    upper[0] = -h * pe
+    return _create_tridiagonal_matrix(lower, diagonal, upper, dim=dim_in)
+
+
+def _chemrctb_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return 2 * _chemrctb(x) @ _chemrctb_jac(x)
+
+
 @mark.least_squares
-def chnrsbne(x):
-    alfa = np.array(
-        [
-            1.25,
-            1.40,
-            2.40,
-            1.40,
-            1.75,
-            1.20,
-            2.25,
-            1.20,
-            1.00,
-            1.10,
-            1.50,
-            1.60,
-            1.25,
-            1.25,
-            1.20,
-            1.20,
-            1.40,
-            0.50,
-            0.50,
-            1.25,
-            1.80,
-            0.75,
-            1.25,
-            1.40,
-            1.60,
-            2.00,
-            1.00,
-            1.60,
-            1.25,
-            2.75,
-            1.25,
-            1.25,
-            1.25,
-            3.00,
-            1.50,
-            2.00,
-            1.25,
-            1.40,
-            1.80,
-            1.50,
-            2.20,
-            1.40,
-            1.50,
-            1.25,
-            2.00,
-            1.50,
-            1.25,
-            1.40,
-            0.60,
-            1.50,
-        ]
-    )
+@dataclass(frozen=True)
+class Chnrsbne(BenchmarkFunction):
+    """The CHNRSBNE function from the CUTEst collection.
+
+    Source: Toint (1978). Original definition in CUTEst:
+
+    - `CHNRSBNE.SIF <https://bitbucket.org/optrove/sif/src/master/CHNRSBNE.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 3.92; the global minimum
+    # is zero.
+    multimodal = True
+    min_n_params = 50
+    max_n_params = 50
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _chnrsbne(x, alfa=chnrsbne_alfa)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_chnrsbne_jac, alfa=chnrsbne_alfa)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_chnrsbne_gradient, alfa=chnrsbne_alfa)
+        return None
+
+
+def _chnrsbne(x: NDArray[np.float64], alfa: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
     fvec = np.zeros(2 * (dim_in - 1))
     fvec[: dim_in - 1] = 4 * alfa[1:] * (x[:-1] - x[1:] ** 2)
@@ -1392,9 +3633,67 @@ def chnrsbne(x):
     return fvec
 
 
+def _chnrsbne_jac(
+    x: NDArray[np.float64], alfa: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    n = len(x) - 1
+    i = np.arange(n)
+    jac = np.zeros((2 * n, len(x)))
+    jac[i, i] = 4 * alfa[1:]
+    jac[i, i + 1] = -8 * alfa[1:] * x[1:]
+    jac[n + i, i + 1] = 1
+    return jac
+
+
+def _chnrsbne_gradient(
+    x: NDArray[np.float64], alfa: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    fvec_1, fvec_2 = _chnrsbne(x, alfa=alfa).reshape(2, len(x) - 1)
+    gradient = np.zeros(len(x))
+    gradient[:-1] = 8 * alfa[1:] * fvec_1
+    gradient[1:] += -16 * alfa[1:] * x[1:] * fvec_1 + 2 * fvec_2
+    return gradient
+
+
 @mark.least_squares
+@dataclass(frozen=True)
+class Drcavty(BenchmarkFunction):
+    """The DRCAVTY function from the CUTEst collection.
+
+    Source: Brown and Saad (1990), with the boundary conditions of Kaporin and Axelsson
+    (1995). Original definition in CUTEst:
+
+    - `DRCAVTY1.SIF <https://bitbucket.org/optrove/sif/src/master/DRCAVTY1.SIF>`_
+    - `DRCAVTY2.SIF <https://bitbucket.org/optrove/sif/src/master/DRCAVTY2.SIF>`_
+    - `DRCAVTY3.SIF <https://bitbucket.org/optrove/sif/src/master/DRCAVTY3.SIF>`_
+
+    """
+
+    r: float
+    """The Reynolds number."""
+
+    differentiable = True
+    convex = False
+    # With a Reynolds number of 1000, there is a local minimum with a function value of
+    # about 0.00545; the global minimum is zero.
+    multimodal = True
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _drcavty(x, r=self.r)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_drcavty_jac, r=self.r)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_drcavty_gradient, r=self.r)
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return math.isqrt(n_params) ** 2 == n_params
+
+
 @njit
-def drcavty(x, r):
+def _drcavty(x: NDArray[np.float64], r: float) -> NDArray[np.float64]:
     m = int(np.sqrt(len(x)))
     x = x.reshape((m, m))
     h = 1 / (m + 2)
@@ -1412,7 +3711,7 @@ def drcavty(x, r):
                 - 8 * xvec[i + 2, j + 1]
                 - 8 * xvec[i + 2, j + 3]
                 + 2 * xvec[i + 1, j + 3]
-                + 2 * xvec[i + 3, j + 2]
+                + 2 * xvec[i + 3, j + 1]
                 + 2 * xvec[i + 1, j + 1]
                 + 2 * xvec[i + 3, j + 3]
                 + xvec[i, j + 2]
@@ -1426,8 +3725,8 @@ def drcavty(x, r):
                     + xvec[i + 1, j + 1]
                     + xvec[i + 1, j + 3]
                     - 4 * xvec[i + 1, j + 2]
-                    - 4 * xvec[i + 3, j + 2]
-                    - xvec[i + 3, j + 2]
+                    + 4 * xvec[i + 3, j + 2]
+                    - xvec[i + 3, j + 1]
                     - xvec[i + 3, j + 3]
                     - xvec[i + 4, j + 2]
                 )
@@ -1438,7 +3737,7 @@ def drcavty(x, r):
                     + xvec[i + 1, j + 1]
                     + xvec[i + 3, j + 1]
                     - 4 * xvec[i + 2, j + 1]
-                    - 4 * xvec[i + 2, j + 3]
+                    + 4 * xvec[i + 2, j + 3]
                     - xvec[i + 1, j + 3]
                     - xvec[i + 3, j + 3]
                     - xvec[i + 2, j + 4]
@@ -1448,8 +3747,114 @@ def drcavty(x, r):
     return fvec.flatten()
 
 
+def _drcavty_jac(x: NDArray[np.float64], r: float) -> NDArray[np.float64]:
+    m = math.isqrt(len(x))
+    h = 1 / (m + 2)
+    values = np.zeros((m + 4, m + 4))
+    values[2:-2, 2:-2] = x.reshape(m, m)
+    values[-2, :] = -h / 2
+    values[-1, :] = h / 2
+
+    # ``index`` contains the position of each grid point in x. The derivatives with
+    # respect to the fixed points at the boundary are collected in an additional last
+    # column that is dropped in the end.
+    index = np.full((m + 4, m + 4), m**2)
+    index[2:-2, 2:-2] = np.arange(m**2).reshape(m, m)
+    i, j = (arr.flatten() + 2 for arr in np.indices((m, m)))
+
+    # Each residual is linear + r / 4 * (a * b - c * d). All five terms are weighted
+    # sums of grid points. The keys are the positions relative to the residual.
+    linear = {
+        (0, 0): 20,
+        (-1, 0): -8,
+        (1, 0): -8,
+        (0, -1): -8,
+        (0, 1): -8,
+        (-1, -1): 2,
+        (-1, 1): 2,
+        (1, -1): 2,
+        (1, 1): 2,
+        (-2, 0): 1,
+        (2, 0): 1,
+        (0, -2): 1,
+        (0, 2): 1,
+    }
+    a = {(0, 1): 1, (0, -1): -1}
+    b = {
+        (-2, 0): 1,
+        (-1, -1): 1,
+        (-1, 1): 1,
+        (-1, 0): -4,
+        (1, 0): 4,
+        (1, -1): -1,
+        (1, 1): -1,
+        (2, 0): -1,
+    }
+    c = {(1, 0): 1, (-1, 0): -1}
+    d = {
+        (0, -2): 1,
+        (-1, -1): 1,
+        (1, -1): 1,
+        (0, -1): -4,
+        (0, 1): 4,
+        (-1, 1): -1,
+        (1, 1): -1,
+        (0, 2): -1,
+    }
+
+    def _evaluate(weights: dict[tuple[int, int], int]) -> NDArray[np.float64]:
+        terms = [w * values[i + di, j + dj] for (di, dj), w in weights.items()]
+        return np.sum(terms, axis=0)
+
+    jac = np.zeros((m**2, m**2 + 1))
+    rows = np.arange(m**2)
+    for factor, weights in [
+        (1.0, linear),
+        (r / 4 * _evaluate(b), a),
+        (r / 4 * _evaluate(a), b),
+        (-r / 4 * _evaluate(d), c),
+        (-r / 4 * _evaluate(c), d),
+    ]:
+        for (di, dj), weight in weights.items():
+            jac[rows, index[i + di, j + dj]] += factor * weight
+    return jac[:, :-1]
+
+
+def _drcavty_gradient(x: NDArray[np.float64], r: float) -> NDArray[np.float64]:
+    return 2 * _drcavty(x, r=r) @ _drcavty_jac(x, r=r)
+
+
 @mark.least_squares
-def freurone(x):
+@dataclass(frozen=True)
+class Freurone(BenchmarkFunction):
+    """The FREURONE function from the CUTEst collection.
+
+    Source: Problem 2 in More, Garbow and Hillstrom (1981). Original definition in
+    CUTEst:
+
+    - `FREURONE.SIF <https://bitbucket.org/optrove/sif/src/master/FREURONE.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 7563.4 and a better one
+    # with 7378.3.
+    multimodal = True
+    min_n_params = 2
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _freurone(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _freurone_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _freurone_gradient
+        return None
+
+
+def _freurone(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
     fvec = np.zeros((2, dim_in - 1), dtype=np.float64)
     for i in range(dim_in - 1):
@@ -1458,8 +3863,56 @@ def freurone(x):
     return fvec.flatten()
 
 
+def _freurone_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    n = len(x) - 1
+    i = np.arange(n)
+    jac = np.zeros((2 * n, len(x)))
+    jac[i, i] = 1
+    jac[i, i + 1] = (10 - 3 * x[1:]) * x[1:] - 2
+    jac[n + i, i] = 1
+    jac[n + i, i + 1] = (2 + 3 * x[1:]) * x[1:] - 14
+    return jac
+
+
+def _freurone_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec_1, fvec_2 = _freurone(x).reshape(2, len(x) - 1)
+    gradient = np.zeros(len(x))
+    gradient[:-1] = fvec_1 + fvec_2
+    gradient[1:] += ((10 - 3 * x[1:]) * x[1:] - 2) * fvec_1
+    gradient[1:] += ((2 + 3 * x[1:]) * x[1:] - 14) * fvec_2
+    return 2 * gradient
+
+
 @mark.least_squares
-def hatfldg(x):
+@dataclass(frozen=True)
+class Hatfldg(BenchmarkFunction):
+    """The HATFLDG function from the CUTEst collection.
+
+    Source: Page 49 in the OPTIMA user manual (1989). Original definition in CUTEst:
+
+    - `HATFLDG.SIF <https://bitbucket.org/optrove/sif/src/master/HATFLDG.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+    # There is a local minimum with a function value of about 0.434; the global minimum
+    # is zero.
+    multimodal = True
+    min_n_params = 13
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _hatfldg(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _hatfldg_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _hatfldg_gradient
+        return None
+
+
+def _hatfldg(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
     fvec = np.zeros(dim_in, dtype=np.float64)
     for i in range(1, dim_in - 1):
@@ -1469,63 +3922,237 @@ def hatfldg(x):
     return fvec
 
 
-@mark.least_squares
-def integreq(x):
+def _hatfldg_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
-    h = 1 / (dim_in + 1)
-    t = np.arange(1, dim_in + 1) * h
-    xvec = np.zeros(dim_in + 2, dtype=np.float64)
-    xvec[1:-1] = x
-    fvec = np.zeros_like(x)
-    for i in range(1, dim_in):
-        fvec[i - 1] = (
-            xvec[i]
-            + h
-            * (
-                (1 - t[i - 1]) * (t[:i] * (xvec[1 : i + 1] + t[:i] + 1) ** 3).sum()
-                + t[i - 1] * ((1 - t[i:]) * (xvec[i + 1 : -1] + t[i:] + 1) ** 3).sum()
-            )
-            / 2
-        )
-    fvec[-1] = (
-        xvec[-2]
-        + h
-        * (
-            (1 - t[-1]) * (t * (xvec[1:-1] + t + 1) ** 3).sum()
-            + t[-1] * ((1 - t[-1]) * (xvec[-2] + t[-1] + 1) ** 3)
-        )
-        / 2
-    )
-    return fvec
+    i = np.arange(1, dim_in - 1)
+    jac = np.zeros((dim_in, dim_in))
+    jac[i - 1, i - 1] = x[1:-1]
+    jac[i - 1, i] = x[:-2] - x[2:] + 1
+    jac[i - 1, i + 1] = -x[1:-1]
+    jac[-2, 0] = 1 - x[1]
+    jac[-2, 1] = -x[0]
+    jac[-1, -2] = x[-1]
+    jac[-1, -1] = 1 + x[-2]
+    # the parameter with index 12 is part of all residuals
+    jac[:, 12] -= 1
+    return jac
+
+
+def _hatfldg_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _hatfldg(x)
+    gradient = np.zeros(len(x))
+    gradient[:-2] += x[1:-1] * fvec[:-2]
+    gradient[1:-1] += (x[:-2] - x[2:] + 1) * fvec[:-2]
+    gradient[2:] -= x[1:-1] * fvec[:-2]
+    gradient[0] += (1 - x[1]) * fvec[-2]
+    gradient[1] -= x[0] * fvec[-2]
+    gradient[-2] += x[-1] * fvec[-1]
+    gradient[-1] += (1 + x[-2]) * fvec[-1]
+    gradient[12] -= fvec.sum()
+    return 2 * gradient
 
 
 @mark.least_squares
-def msqrta(x):
-    dim_in = int(np.sqrt(len(x)))
-    xmat = x.reshape((dim_in, dim_in))
-    bmat = 5 * xmat
-    amat = np.zeros((dim_in, dim_in), dtype=np.float64)
-    for i in range(1, dim_in + 1):
-        for j in range(1, dim_in + 1):
-            amat[i - 1, j - 1] = (bmat[i - 1, :] * bmat[:, j - 1]).sum()
-    fmat = np.zeros((dim_in, dim_in))
-    for i in range(1, dim_in + 1):
-        for j in range(1, dim_in + 1):
-            fmat[i - 1, j - 1] = (xmat[i - 1, :] * xmat[:, j - 1]).sum() - amat[
-                i - 1, j - 1
-            ]
-    return fmat.flatten()
+@dataclass(frozen=True)
+class Integreq(BenchmarkFunction):
+    """The INTEGREQ function from the CUTEst collection.
+
+    Source: Problem 29 in More, Garbow and Hillstrom (1981). Original definition in
+    CUTEst:
+
+    - `INTEGREQ.SIF <https://bitbucket.org/optrove/sif/src/master/INTEGREQ.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = False
+    # The jacobian is invertible at all parameters. Therefore, the gradient can only be
+    # zero where all residuals are zero.
+    multimodal = False
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _integreq(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _integreq_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _integreq_gradient
+        return None
+
+
+def _integreq(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    h = 1 / (len(x) + 1)
+    t = np.arange(1, len(x) + 1) * h
+    return x + h / 2 * _create_integreq_kernel(len(x)) @ (x + t + 1) ** 3
+
+
+def _integreq_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    return np.eye(len(x)) + _calculate_integreq_integral_derivative(x)
+
+
+def _integreq_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    fvec = _integreq(x)
+    return 2 * (fvec + fvec @ _calculate_integreq_integral_derivative(x))
+
+
+def _calculate_integreq_integral_derivative(
+    x: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Calculate the derivative of the discretized integral in each residual.
+
+    Args:
+        x: The parameters.
+
+    Returns:
+        The derivatives, shape (n_residuals, n_params).
+
+    """
+    h = 1 / (len(x) + 1)
+    t = np.arange(1, len(x) + 1) * h
+    return 1.5 * h * _create_integreq_kernel(len(x)) * (x + t + 1) ** 2
+
+
+def _create_integreq_kernel(dim: int) -> NDArray[np.float64]:
+    """Create the weights of the discretized integral, shape (dim, dim)."""
+    t = np.arange(1, dim + 1) / (dim + 1)
+    row_t = t.reshape(-1, 1)
+    return np.where(t <= row_t, (1 - row_t) * t, row_t * (1 - t))
 
 
 @mark.least_squares
-def penalty_1(x, a=1e-5):
-    fvec = np.sqrt(a) * (x - 2)
+@dataclass(frozen=True, eq=False)
+class Msqrta(BenchmarkFunction):
+    """The MSQRTA function from the CUTEst collection.
+
+    Source: Problems 201 and 204 in Buckley (1989). Original definition in CUTEst:
+
+    - `MSQRTA.SIF <https://bitbucket.org/optrove/sif/src/master/MSQRTA.SIF>`_
+    - `MSQRTB.SIF <https://bitbucket.org/optrove/sif/src/master/MSQRTB.SIF>`_
+
+    """
+
+    matrix: NDArray[np.float64]
+    """The matrix whose square root is searched, shape (m, m). The number of parameters
+    is m**2."""
+
+    differentiable = True
+    convex = False
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _msqrta(x, matrix=self.matrix)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_msqrta_jac, matrix=self.matrix)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_msqrta_gradient, matrix=self.matrix)
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params == self.matrix.size
+
+
+def _msqrta(x: NDArray[np.float64], matrix: NDArray[np.float64]) -> NDArray[np.float64]:
+    xmat = x.reshape(matrix.shape)
+    return (xmat @ xmat - matrix).flatten()
+
+
+def _msqrta_jac(
+    x: NDArray[np.float64], matrix: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    xmat = x.reshape(matrix.shape)
+    rows, columns = (arr.flatten() for arr in np.indices(matrix.shape))
+    return _calculate_jac_of_matrix_products(xmat, xmat, rows, columns)
+
+
+def _msqrta_gradient(
+    x: NDArray[np.float64], matrix: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    xmat = x.reshape(matrix.shape)
+    fmat = xmat @ xmat - matrix
+    return 2 * (fmat @ xmat.T + xmat.T @ fmat).flatten()
+
+
+@mark.least_squares
+@dataclass(frozen=True)
+class Penalty1(BenchmarkFunction):
+    """The PENALTY1 function from the CUTEst collection.
+
+    Source: Problem 23 in More, Garbow and Hillstrom (1981). Original definition in
+    CUTEst:
+
+    - `PENALTY1.SIF <https://bitbucket.org/optrove/sif/src/master/PENALTY1.SIF>`_
+
+    """
+
+    a: float = 1e-5
+    """Scaling factor. All residuals except the last are multiplied by its square
+    root."""
+
+    differentiable = True
+    convex = False
+    # All stationary points except the global minimum are saddle points. This requires
+    # at least two parameters.
+    multimodal = False
+    min_n_params = 2
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _penalty_1(x, a=self.a)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_penalty_1_jac, a=self.a)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_penalty_1_gradient, a=self.a)
+        return None
+
+
+def _penalty_1(x: NDArray[np.float64], a: float) -> NDArray[np.float64]:
+    fvec = np.sqrt(a) * (x - 1)
     fvec = np.concatenate([fvec, [x @ x - 1 / 4]])
     return fvec
 
 
+def _penalty_1_jac(x: NDArray[np.float64], a: float) -> NDArray[np.float64]:
+    return np.vstack([np.sqrt(a) * np.eye(len(x)), 2 * x])
+
+
+def _penalty_1_gradient(x: NDArray[np.float64], a: float) -> NDArray[np.float64]:
+    return 2 * a * (x - 1) + 4 * (x @ x - 1 / 4) * x
+
+
 @mark.least_squares
-def penalty_2(x, a=1e-10):
+@dataclass(frozen=True)
+class Penalty2(BenchmarkFunction):
+    """The PENALTY2 function from the CUTEst collection.
+
+    Source: Problem 24 in More, Garbow and Hillstrom (1981). Original definition in
+    CUTEst:
+
+    - `PENLT2NE.SIF <https://bitbucket.org/optrove/sif/src/master/PENLT2NE.SIF>`_
+
+    """
+
+    a: float = 1e-10
+    """Scaling factor. All residuals except the first and the last are multiplied by
+    its square root."""
+
+    differentiable = True
+    convex = False
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _penalty_2(x, a=self.a)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_penalty_2_jac, a=self.a)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_penalty_2_gradient, a=self.a)
+        return None
+
+
+def _penalty_2(x: NDArray[np.float64], a: float) -> NDArray[np.float64]:
     dim_in = len(x)
     y = np.exp(np.arange(1, 2 * dim_in + 1) / 10) + np.exp(np.arange(2 * dim_in) / 10)
     fvec = np.zeros(2 * dim_in)
@@ -1538,8 +4165,58 @@ def penalty_2(x, a=1e-10):
     return fvec
 
 
+def _penalty_2_jac(x: NDArray[np.float64], a: float) -> NDArray[np.float64]:
+    dim_in = len(x)
+    i = np.arange(1, dim_in)
+    exp_deriv = np.sqrt(a) / 10 * np.exp(x / 10)
+    jac = np.zeros((2 * dim_in, dim_in))
+    jac[0, 0] = 1
+    jac[i, i] = exp_deriv[1:]
+    jac[i, i - 1] = exp_deriv[:-1]
+    jac[dim_in - 1 + i, i] = exp_deriv[1:]
+    jac[-1] = 2 * np.arange(dim_in, 0, -1) * x
+    return jac
+
+
+def _penalty_2_gradient(x: NDArray[np.float64], a: float) -> NDArray[np.float64]:
+    dim_in = len(x)
+    fvec = _penalty_2(x, a=a)
+    exp_deriv = np.sqrt(a) / 10 * np.exp(x / 10)
+    gradient = 2 * np.arange(dim_in, 0, -1) * x * fvec[-1]
+    gradient[0] += fvec[0]
+    gradient[1:] += exp_deriv[1:] * (fvec[1:dim_in] + fvec[dim_in:-1])
+    gradient[:-1] += exp_deriv[:-1] * fvec[1:dim_in]
+    return 2 * gradient
+
+
 @mark.least_squares
-def vardimne(x):
+@dataclass(frozen=True)
+class Vardimne(BenchmarkFunction):
+    """The VARDIMNE function from the CUTEst collection.
+
+    Source: Problem 25 in More, Garbow and Hillstrom (1981). Original definition in
+    CUTEst:
+
+    - `VARDIMNE.SIF <https://bitbucket.org/optrove/sif/src/master/VARDIMNE.SIF>`_
+
+    """
+
+    differentiable = True
+    convex = True
+    multimodal = False
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _vardimne(x)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return _vardimne_jac
+        if solver_type == AggregationLevel.SCALAR:
+            return _vardimne_gradient
+        return None
+
+
+def _vardimne(x: NDArray[np.float64]) -> NDArray[np.float64]:
     dim_in = len(x)
     fvec = np.zeros(dim_in + 2)
     fvec[:-2] = x - 1
@@ -1548,8 +4225,53 @@ def vardimne(x):
     return fvec
 
 
+def _vardimne_jac(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    i = np.arange(1, len(x) + 1)
+    return np.vstack([np.eye(len(x)), i, 2 * (i @ (x - 1)) * i])
+
+
+def _vardimne_gradient(x: NDArray[np.float64]) -> NDArray[np.float64]:
+    i = np.arange(1, len(x) + 1)
+    weighted_sum = i @ (x - 1)
+    return 2 * (x - 1) + (2 * weighted_sum + 4 * weighted_sum**3) * i
+
+
 @mark.least_squares
-def yatpsq_1(x, dim_in):
+@dataclass(frozen=True)
+class Yatpsq1(BenchmarkFunction):
+    """The YATP1SQ function from the CUTEst collection.
+
+    Source: An idea by Toint, defined in CUTEst. Original definition in CUTEst:
+
+    - `YATP1CNE.SIF <https://bitbucket.org/optrove/sif/src/master/YATP1CNE.SIF>`_
+
+    The multipliers belong to the rows and columns of the matrix, as in the corrected
+    version of the problem, YATP1CNE.
+
+    """
+
+    dim_in: int
+    """The number of rows and columns of the matrix in the parameters. The number of
+    parameters is dim_in**2 + 2 * dim_in."""
+
+    differentiable = True
+    convex = False
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _yatpsq_1(x, dim_in=self.dim_in)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_yatpsq_1_jac, dim_in=self.dim_in)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_yatpsq_1_gradient, dim_in=self.dim_in)
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params == self.dim_in**2 + 2 * self.dim_in
+
+
+def _yatpsq_1(x: NDArray[np.float64], dim_in: int) -> NDArray[np.float64]:
     xvec = x[: dim_in**2]
     xvec = xvec.reshape((dim_in, dim_in))
     yvec = x[dim_in**2 : dim_in**2 + dim_in]
@@ -1571,8 +4293,137 @@ def yatpsq_1(x, dim_in):
     return fvec
 
 
+def _yatpsq_1_jac(x: NDArray[np.float64], dim_in: int) -> NDArray[np.float64]:
+    return _create_yatpsq_jac(*_calculate_yatpsq_1_derivatives(x, dim_in=dim_in))
+
+
+def _yatpsq_1_gradient(x: NDArray[np.float64], dim_in: int) -> NDArray[np.float64]:
+    return _calculate_yatpsq_gradient(
+        _yatpsq_1(x, dim_in=dim_in),
+        *_calculate_yatpsq_1_derivatives(x, dim_in=dim_in),
+    )
+
+
+def _calculate_yatpsq_1_derivatives(
+    x: NDArray[np.float64], dim_in: int
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Calculate the derivatives of the terms that belong to each matrix entry.
+
+    Args:
+        x: The parameters.
+        dim_in: The number of rows and columns of the matrix in the parameters.
+
+    Returns:
+        Three arrays of shape (dim_in, dim_in):
+        - The derivative of the residual of each entry with respect to the entry.
+        - The derivative of the residual of each entry with respect to the multiplier of
+          its row, which is also the derivative with respect to that of its column.
+        - The derivative of the terms in the row and column sums.
+
+    """
+    xmat = x[: dim_in**2].reshape(dim_in, dim_in)
+    multipliers = x[dim_in**2 : -dim_in].reshape(-1, 1) + x[-dim_in:]
+    sin, cos = np.sin(xmat), np.cos(xmat)
+    wrt_entry = 3 * xmat**2 - 20 * xmat + multipliers * xmat * sin
+    wrt_multiplier = sin - xmat * cos
+    wrt_entry_in_sums = cos / xmat - sin / xmat**2
+    return wrt_entry, wrt_multiplier, wrt_entry_in_sums
+
+
+def _create_yatpsq_jac(
+    wrt_entry: NDArray[np.float64],
+    wrt_multiplier: NDArray[np.float64],
+    wrt_entry_in_sums: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Create the jacobian of a YATPSQ function.
+
+    Args:
+        wrt_entry: See ``_calculate_yatpsq_1_derivatives``.
+        wrt_multiplier: See ``_calculate_yatpsq_1_derivatives``.
+        wrt_entry_in_sums: See ``_calculate_yatpsq_1_derivatives``.
+
+    Returns:
+        The jacobian, shape (dim_in**2 + 2 * dim_in, dim_in**2 + 2 * dim_in).
+
+    """
+    dim = len(wrt_entry)
+    n_entries = dim**2
+    entry = np.arange(n_entries)
+    row, column = (arr.flatten() for arr in np.indices((dim, dim)))
+    jac = np.zeros((n_entries + 2 * dim, n_entries + 2 * dim))
+    jac[entry, entry] = wrt_entry.flatten()
+    jac[entry, n_entries + row] = wrt_multiplier.flatten()
+    jac[entry, n_entries + dim + column] = wrt_multiplier.flatten()
+    jac[n_entries + column, entry] = wrt_entry_in_sums.flatten()
+    jac[n_entries + dim + row, entry] = wrt_entry_in_sums.flatten()
+    return jac
+
+
+def _calculate_yatpsq_gradient(
+    fvec: NDArray[np.float64],
+    wrt_entry: NDArray[np.float64],
+    wrt_multiplier: NDArray[np.float64],
+    wrt_entry_in_sums: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Calculate the gradient of the sum of squares of a YATPSQ function.
+
+    Args:
+        fvec: The residuals.
+        wrt_entry: See ``_calculate_yatpsq_1_derivatives``.
+        wrt_multiplier: See ``_calculate_yatpsq_1_derivatives``.
+        wrt_entry_in_sums: See ``_calculate_yatpsq_1_derivatives``.
+
+    Returns:
+        The gradient, shape (dim_in**2 + 2 * dim_in,).
+
+    """
+    dim = len(wrt_entry)
+    fmat = fvec[: dim**2].reshape(dim, dim)
+    column_sums = fvec[dim**2 : -dim]
+    row_sums = fvec[-dim:].reshape(-1, 1)
+    entries = wrt_entry * fmat + wrt_entry_in_sums * (column_sums + row_sums)
+    multipliers = wrt_multiplier * fmat
+    return 2 * np.concatenate(
+        [entries.flatten(), multipliers.sum(axis=1), multipliers.sum(axis=0)]
+    )
+
+
 @mark.least_squares
-def yatpsq_2(x, dim_in):
+@dataclass(frozen=True)
+class Yatpsq2(BenchmarkFunction):
+    """The YATP2SQ function from the CUTEst collection.
+
+    Source: An idea by Toint, defined in CUTEst. Original definition in CUTEst:
+
+    - `YATP2CNE.SIF <https://bitbucket.org/optrove/sif/src/master/YATP2CNE.SIF>`_
+
+    The multipliers belong to the rows and columns of the matrix, as in the corrected
+    version of the problem, YATP2CNE.
+
+    """
+
+    dim_in: int
+    """The number of rows and columns of the matrix in the parameters. The number of
+    parameters is dim_in**2 + 2 * dim_in."""
+
+    differentiable = True
+    convex = False
+
+    def fun(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _yatpsq_2(x, dim_in=self.dim_in)
+
+    def jac(self, solver_type: AggregationLevel) -> DerivativeFunction | None:
+        if solver_type == AggregationLevel.LEAST_SQUARES:
+            return partial(_yatpsq_2_jac, dim_in=self.dim_in)
+        if solver_type == AggregationLevel.SCALAR:
+            return partial(_yatpsq_2_gradient, dim_in=self.dim_in)
+        return None
+
+    def supports_n_params(self, n_params: int) -> bool:
+        return n_params == self.dim_in**2 + 2 * self.dim_in
+
+
+def _yatpsq_2(x: NDArray[np.float64], dim_in: int) -> NDArray[np.float64]:
     xvec = x[: dim_in**2]
     xvec = xvec.reshape((dim_in, dim_in))
     yvec = x[dim_in**2 : dim_in**2 + dim_in]
@@ -1589,15 +4440,54 @@ def yatpsq_2(x, dim_in):
     return fvec
 
 
-def get_start_points_msqrta(dim_in, flag=1):
-    bmat = np.zeros((dim_in, dim_in))
-    for i in range(1, dim_in + 1):
-        for j in range(1, dim_in + 1):
-            bmat[i - 1, j - 1] = np.sin(((i - 1) * dim_in + j) ** 2)
+def _yatpsq_2_jac(x: NDArray[np.float64], dim_in: int) -> NDArray[np.float64]:
+    return _create_yatpsq_jac(*_calculate_yatpsq_2_derivatives(x, dim_in=dim_in))
+
+
+def _yatpsq_2_gradient(x: NDArray[np.float64], dim_in: int) -> NDArray[np.float64]:
+    return _calculate_yatpsq_gradient(
+        _yatpsq_2(x, dim_in=dim_in),
+        *_calculate_yatpsq_2_derivatives(x, dim_in=dim_in),
+    )
+
+
+def _calculate_yatpsq_2_derivatives(
+    x: NDArray[np.float64], dim_in: int
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Calculate the derivatives of the terms that belong to each matrix entry.
+
+    The arguments and returns are the same as in ``_calculate_yatpsq_1_derivatives``.
+
+    """
+    xmat = x[: dim_in**2].reshape(dim_in, dim_in)
+    multipliers = x[dim_in**2 : -dim_in].reshape(-1, 1) + x[-dim_in:]
+    wrt_entry = 1 + multipliers * np.sin(xmat)
+    wrt_multiplier = -1 - np.cos(xmat)
+    wrt_entry_in_sums = np.cos(xmat) + 1
+    return wrt_entry, wrt_multiplier, wrt_entry_in_sums
+
+
+def get_solution_msqrta(dim_in: int, flag: int = 1) -> NDArray[np.float64]:
+    """Get the matrix whose square is the target matrix of the MSQRT problems.
+
+    Args:
+        dim_in: The number of rows and columns.
+        flag: 1 for the problem MSQRTA, 2 for MSQRTB, where one entry is zero.
+
+    Returns:
+        The matrix, shape (dim_in, dim_in).
+
+    """
+    out = np.sin(np.arange(1, dim_in**2 + 1) ** 2).reshape(dim_in, dim_in)
     if flag == 2:
-        bmat[2, 0] = 0
-    xmat = 0.2 * bmat
-    return xmat.flatten().tolist()
+        out[2, 0] = 0
+    return out
+
+
+def get_start_points_msqrta(dim_in, flag=1):
+    # The subtracted part does not contain the zero of MSQRTB.
+    start = get_solution_msqrta(dim_in, flag) - 0.8 * get_solution_msqrta(dim_in)
+    return start.flatten().tolist()
 
 
 def get_start_points_bdvalues(n, a=1):
@@ -2054,33 +4944,33 @@ solution_x_bratu_2d_t = [
 
 
 solution_x_bratu_3d = [
-    0.24431369,
-    0.27785366,
-    0.19682155,
-    0.27785366,
-    0.32761664,
-    0.23878408,
-    0.19682155,
-    0.23878408,
-    0.18908409,
-    0.27785366,
-    0.32761664,
-    0.23878408,
-    0.32761664,
-    0.39611483,
-    0.29367471,
-    0.23878408,
-    0.29367471,
-    0.2314289,
-    0.19682155,
-    0.23878408,
-    0.18908409,
-    0.23878408,
-    0.29367471,
-    0.2314289,
-    0.18908409,
-    0.2314289,
-    0.18663237,
+    0.247621786828177,
+    0.31355536616003,
+    0.247621786828177,
+    0.31355536616003,
+    0.401937351650493,
+    0.31355536616003,
+    0.247621786828177,
+    0.31355536616003,
+    0.247621786828177,
+    0.31355536616003,
+    0.401937351650493,
+    0.31355536616003,
+    0.401937351650493,
+    0.521389058573803,
+    0.401937351650493,
+    0.31355536616003,
+    0.401937351650493,
+    0.31355536616003,
+    0.247621786828177,
+    0.31355536616003,
+    0.247621786828177,
+    0.31355536616003,
+    0.401937351650493,
+    0.31355536616003,
+    0.247621786828177,
+    0.31355536616003,
+    0.247621786828177,
 ]
 
 solution_x_broydn_3d = [
@@ -2187,36 +5077,6 @@ solution_x_broydn_3d = [
 ]
 
 
-solution_x_cbratu_2d = [
-    0.16692195,
-    0.2529246,
-    0.2796211,
-    0.2529246,
-    0.16692195,
-    0.2529246,
-    0.39198662,
-    0.43607163,
-    0.39198662,
-    0.2529246,
-    0.2796211,
-    0.43607163,
-    0.48598608,
-    0.43607163,
-    0.2796211,
-    0.2529246,
-    0.39198662,
-    0.43607163,
-    0.39198662,
-    0.2529246,
-    0.16692195,
-    0.2529246,
-    0.2796211,
-    0.2529246,
-    0.16692195,
-]
-
-solution_x_cbratu_2d = solution_x_cbratu_2d + [0] * 25
-
 solution_x_broydn_bd = [
     -0.00000000e00,
     -0.00000000e00,
@@ -2320,728 +5180,211 @@ solution_x_broydn_bd = [
     1.55247986e00,
 ]
 
-solution_x_chemrctb = [
-    0.05141945,
-    0.05203209,
-    0.05267567,
-    0.05335175,
-    0.05406197,
-    0.05480806,
-    0.05559182,
-    0.05641517,
-    0.05728009,
-    0.05818869,
-    0.05914317,
-    0.06014585,
-    0.06119916,
-    0.06230566,
-    0.06346804,
-    0.06468911,
-    0.06597184,
-    0.06731935,
-    0.0687349,
-    0.07022193,
-    0.07178406,
-    0.07342507,
-    0.07514894,
-    0.07695987,
-    0.07886224,
-    0.08086068,
-    0.08296004,
-    0.08516541,
-    0.08748215,
-    0.08991588,
-    0.09247251,
-    0.09515826,
-    0.09797963,
-    0.10094348,
-    0.104057,
-    0.10732776,
-    0.11076369,
-    0.11437313,
-    0.11816486,
-    0.12214807,
-    0.12633243,
-    0.13072811,
-    0.13534578,
-    0.14019665,
-    0.14529249,
-    0.15064569,
-    0.15626923,
-    0.16217677,
-    0.16838265,
-    0.17490194,
-    0.18175047,
-    0.18894487,
-    0.19650261,
-    0.20444203,
-    0.21278242,
-    0.22154402,
-    0.23074811,
-    0.24041703,
-    0.25057426,
-    0.26124447,
-    0.27245356,
-    0.28422875,
-    0.29659862,
-    0.30959322,
-    0.32324409,
-    0.33758438,
-    0.35264891,
-    0.36847425,
-    0.38509884,
-    0.40256304,
-    0.42090924,
-    0.440182,
-    0.46042812,
-    0.48169675,
-    0.50403953,
-    0.52751072,
-    0.55216731,
-    0.57806915,
-    0.60527915,
-    0.63386338,
-    0.66389124,
-    0.69543563,
-    0.72857315,
-    0.76338427,
-    0.79995348,
-    0.83836951,
-    0.87872535,
-    0.921118,
-    0.96564698,
-    1.01240975,
-    1.06148865,
-    1.11291774,
-    1.16660739,
-    1.22219286,
-    1.27878417,
-    1.33468684,
-    1.38740197,
-    1.43443791,
-    1.47507982,
-    1.51238643,
-]
-
-
-solution_x_drcavty3 = [
-    6.90580000e-06,
-    -3.04054000e-05,
-    -1.34595400e-04,
-    -2.98301400e-04,
-    -3.97564800e-04,
-    -2.82615200e-04,
-    -1.00791500e-04,
-    1.18693000e-05,
-    4.83418000e-05,
-    3.86272000e-05,
-    -3.61169000e-05,
-    -1.56090300e-04,
-    -3.44522400e-04,
-    -5.22159200e-04,
-    -5.02848100e-04,
-    -1.96532500e-04,
-    4.01814000e-05,
-    1.66926300e-04,
-    1.64254200e-04,
-    9.75942000e-05,
-    -1.53179900e-04,
-    -3.26999400e-04,
-    -5.35655500e-04,
-    -5.17594800e-04,
-    -2.45473400e-04,
-    2.11398200e-04,
-    3.85544900e-04,
-    4.70161600e-04,
-    3.19836200e-04,
-    1.48115900e-04,
-    -3.44263800e-04,
-    -3.05706200e-04,
-    -6.07866500e-04,
-    -1.40639000e-04,
-    3.54345200e-04,
-    1.17906180e-03,
-    1.27587890e-03,
-    6.46781700e-04,
-    2.97807400e-04,
-    9.77706000e-05,
-    -3.80139500e-04,
-    5.85784900e-04,
-    -4.34699000e-04,
-    1.15040270e-03,
-    2.93253490e-03,
-    5.19921130e-03,
-    3.26982700e-03,
-    -1.15543100e-03,
-    -3.31632400e-04,
-    -9.65743000e-05,
-    8.88011200e-04,
-    4.55121760e-03,
-    1.59257740e-03,
-    4.02608170e-03,
-    5.27395750e-03,
-    -2.05009960e-03,
-    -7.90681200e-04,
-    1.29072190e-03,
-    3.92764700e-04,
-    -7.23810000e-05,
-    1.10527329e-02,
-    1.14289463e-02,
-    1.01554380e-03,
-    -4.10803130e-03,
-    -1.39518580e-03,
-    1.43680550e-03,
-    -2.32410100e-04,
-    3.02444440e-03,
-    1.54672000e-04,
-    -3.88632200e-04,
-    4.87177720e-03,
-    -1.17441400e-03,
-    6.05647400e-04,
-    -6.18932200e-04,
-    -1.81334350e-03,
-    5.15906690e-03,
-    1.41277700e-04,
-    6.31930020e-03,
-    8.67670500e-04,
-    1.30191470e-03,
-    2.96133460e-03,
-    3.64054300e-03,
-    2.00721890e-03,
-    5.74324870e-03,
-    2.01317600e-04,
-    5.60508670e-03,
-    1.15676060e-03,
-    8.20725550e-03,
-    -9.88774500e-04,
-    1.46054681e-02,
-    4.93810300e-04,
-    3.65006800e-04,
-    6.47333900e-04,
-    7.25182800e-04,
-    1.71821900e-04,
-    2.96466900e-04,
-    -7.95212300e-04,
-    1.80194150e-03,
-    8.79835000e-04,
-    1.17217338e-02,
-]
-
-solution_x_drcavty2 = [
-    -8.30500000e-07,
-    1.79025100e-04,
-    4.69755400e-04,
-    6.91706100e-04,
-    7.63680500e-04,
-    6.99211100e-04,
-    5.59898000e-04,
-    4.13496000e-04,
-    2.89295400e-04,
-    1.58674600e-04,
-    1.44396300e-04,
-    6.45348200e-04,
-    1.19393250e-03,
-    1.48581000e-03,
-    1.49174680e-03,
-    1.30666740e-03,
-    1.04594130e-03,
-    7.90114600e-04,
-    5.54089300e-04,
-    2.86541200e-04,
-    4.86092200e-04,
-    1.31996230e-03,
-    1.90360630e-03,
-    2.06459340e-03,
-    1.95310610e-03,
-    1.71807210e-03,
-    1.41349750e-03,
-    1.06405470e-03,
-    6.90019300e-04,
-    2.91278200e-04,
-    1.00536400e-03,
-    1.98412810e-03,
-    2.39879170e-03,
-    2.47713040e-03,
-    2.38995890e-03,
-    2.11023730e-03,
-    1.58275540e-03,
-    9.59023300e-04,
-    3.65828300e-04,
-    -2.52386000e-05,
-    1.70639510e-03,
-    2.47798200e-03,
-    2.96272640e-03,
-    3.23424450e-03,
-    2.92194380e-03,
-    1.83925430e-03,
-    5.17510800e-04,
-    -2.72294500e-04,
-    -8.42981300e-04,
-    -6.44882600e-04,
-    3.47563010e-03,
-    3.68554070e-03,
-    4.85243520e-03,
-    4.30556650e-03,
-    2.59563830e-03,
-    1.23414300e-04,
-    -1.12148630e-03,
-    -1.16433340e-03,
-    -1.76218150e-03,
-    -5.08449600e-04,
-    1.02089465e-02,
-    9.19876750e-03,
-    7.38832940e-03,
-    8.91347900e-04,
-    -2.02918160e-03,
-    -4.35306900e-04,
-    1.74552680e-03,
-    -3.82299000e-04,
-    -1.89595900e-03,
-    1.44318390e-03,
-    8.39182720e-03,
-    2.10036430e-03,
-    -2.07708990e-03,
-    -7.15986500e-04,
-    -1.22269490e-03,
-    2.85020860e-03,
-    1.86361079e-02,
-    -1.85665600e-04,
-    5.77159200e-04,
-    1.16139361e-02,
-    7.12641800e-03,
-    2.28174230e-03,
-    -4.41730960e-03,
-    1.19527564e-02,
-    2.02136034e-02,
-    1.78591365e-02,
-    1.06707580e-01,
-    3.00444810e-03,
-    1.98001460e-02,
-    1.37005246e-01,
-    2.73846000e-03,
-    7.47556450e-03,
-    1.07964128e-02,
-    1.81864591e-02,
-    -1.19626975e-02,
-    -5.17858661e-02,
-    -2.97147410e-02,
-    -5.84116800e-03,
-    1.62672675e-01,
-    9.02415668e-01,
-]
-
 solution_x_freurone = [
-    12.26912153,
-    -0.83186186,
-    -1.50692279,
-    -1.53467102,
-    -1.53579843,
-    -1.53584421,
-    -1.53584607,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584616,
-    -1.53584616,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584616,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584616,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584616,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584616,
-    -1.53584615,
-    -1.53584616,
-    -1.53584615,
-    -1.53584615,
-    -1.53584615,
-    -1.53584617,
-    -1.53584665,
-    -1.53585846,
-    -1.53614941,
-    -1.54330584,
+    4.98310044308101,
+    4.0010560132142,
+    4.01770428394153,
+    4.01742485251699,
+    4.01742954339276,
+    4.01742946464624,
+    4.01742946596817,
+    4.01742946594598,
+    4.01742946594635,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594634,
+    4.01742946594635,
+    4.01742946594633,
+    4.01742946594732,
+    4.01742946588807,
+    4.0174294694176,
+    4.01742925916582,
+    4.01744178368682,
+    4.01669559755661,
 ]
 
 
 solution_x_integreq = [
-    -0.0049257,
-    -0.00980164,
-    -0.01462709,
-    -0.01940127,
-    -0.02412341,
-    -0.0287927,
-    -0.03340834,
-    -0.03796949,
-    -0.04247531,
-    -0.04692493,
-    -0.05131748,
-    -0.05565204,
-    -0.0599277,
-    -0.06414352,
-    -0.06829854,
-    -0.07239178,
-    -0.07642224,
-    -0.08038888,
-    -0.08429068,
-    -0.08812655,
-    -0.09189541,
-    -0.09559613,
-    -0.09922759,
-    -0.1027886,
-    -0.10627797,
-    -0.10969449,
-    -0.11303691,
-    -0.11630394,
-    -0.11949428,
-    -0.1226066,
-    -0.12563951,
-    -0.12859164,
-    -0.13146152,
-    -0.13424771,
-    -0.1369487,
-    -0.13956294,
-    -0.14208886,
-    -0.14452484,
-    -0.14686924,
-    -0.14912034,
-    -0.15127642,
-    -0.15333569,
-    -0.15529633,
-    -0.15715646,
-    -0.15891416,
-    -0.16056747,
-    -0.16211435,
-    -0.16355275,
-    -0.16488053,
-    -0.16609551,
-    -0.16719544,
-    -0.16817804,
-    -0.16904092,
-    -0.16978168,
-    -0.17039781,
-    -0.17088676,
-    -0.17124589,
-    -0.17147249,
-    -0.1715638,
-    -0.17151695,
-    -0.171329,
-    -0.17099693,
-    -0.17051763,
-    -0.16988789,
-    -0.16910442,
-    -0.16816384,
-    -0.16706265,
-    -0.16579725,
-    -0.16436394,
-    -0.16275891,
-    -0.16097822,
-    -0.15901783,
-    -0.15687354,
-    -0.15454105,
-    -0.15201592,
-    -0.14929355,
-    -0.14636922,
-    -0.14323804,
-    -0.13989497,
-    -0.13633479,
-    -0.13255212,
-    -0.1285414,
-    -0.12429688,
-    -0.11981262,
-    -0.11508247,
-    -0.11010007,
-    -0.10485884,
-    -0.09935198,
-    -0.09357242,
-    -0.08751287,
-    -0.08116576,
-    -0.07452324,
-    -0.06757719,
-    -0.06031917,
-    -0.05274045,
-    -0.04483194,
-    -0.03658422,
-    -0.02798751,
-    -0.01903165,
-    -0.01008278,
-]
-
-solution_x_msqrta = [
-    8.0e-10,
-    -5.0e-10,
-    -2.0e-10,
-    -1.0e-10,
-    1.0e-10,
-    -5.0e-10,
-    -1.0e-10,
-    -4.0e-10,
-    -2.0e-10,
-    2.0e-10,
-    2.1e-09,
-    -1.0e-09,
-    -7.0e-10,
-    -4.0e-10,
-    7.0e-10,
-    -1.4e-09,
-    -3.0e-10,
-    -8.0e-10,
-    4.0e-10,
-    6.0e-10,
-    2.2e-09,
-    -1.6e-09,
-    8.0e-10,
-    -5.0e-10,
-    -1.2e-09,
-    -5.0e-10,
-    -7.0e-10,
-    -1.7e-09,
-    -2.1e-09,
-    2.0e-10,
-    -1.2e-09,
-    -3.0e-10,
-    1.4e-09,
-    -1.0e-10,
-    -1.7e-09,
-    1.4e-09,
-    1.0e-10,
-    -9.0e-10,
-    -2.1e-09,
-    -5.0e-10,
-    -2.7e-09,
-    6.0e-10,
-    -1.0e-09,
-    2.0e-10,
-    1.2e-09,
-    -4.0e-10,
-    2.1e-09,
-    8.0e-10,
-    6.0e-10,
-    4.0e-10,
-    -2.9e-09,
-    1.0e-09,
-    -4.0e-10,
-    3.0e-10,
-    5.0e-10,
-    6.0e-10,
-    1.5e-09,
-    9.0e-10,
-    4.0e-10,
-    -1.0e-10,
-    2.9e-09,
-    -1.4e-09,
-    5.0e-10,
-    -4.0e-10,
-    -7.0e-10,
-    -7.0e-10,
-    -1.2e-09,
-    -1.4e-09,
-    -1.2e-09,
-    2.0e-10,
-    -1.3e-09,
-    9.0e-10,
-    -4.0e-10,
-    3.0e-10,
-    6.0e-10,
-    2.0e-10,
-    5.0e-10,
-    1.1e-09,
-    1.0e-09,
-    -1.0e-10,
-    2.5e-09,
-    -1.1e-09,
-    1.3e-09,
-    -3.0e-10,
-    -1.6e-09,
-    3.0e-10,
-    -1.6e-09,
-    -1.4e-09,
-    -1.7e-09,
-    -3.0e-10,
-    -3.1e-09,
-    7.0e-10,
-    4.0e-10,
-    3.0e-10,
-    -6.0e-10,
-    1.4e-09,
-    1.3e-09,
-    2.0e-10,
-    -8.0e-10,
-    -5.0e-10,
-]
-
-
-solution_x_msqrtb = [
-    1.2e-09,
-    -3.0e-10,
-    2.0e-10,
-    -4.0e-10,
-    -3.0e-10,
-    6.0e-10,
-    -2.0e-10,
-    -8.0e-10,
-    -6.0e-10,
-    -0.0e00,
-    8.0e-10,
-    -1.6e-09,
-    -1.3e-09,
-    -5.0e-10,
-    -0.0e00,
-    -2.0e-09,
-    3.0e-10,
-    -9.0e-10,
-    -1.0e-10,
-    1.0e-09,
-    2.3e-09,
-    -0.0e00,
-    1.3e-09,
-    -6.0e-10,
-    -1.3e-09,
-    1.1e-09,
-    -1.0e-09,
-    -1.2e-09,
-    -1.9e-09,
-    0.0e00,
-    -1.1e-09,
-    1.9e-09,
-    1.9e-09,
-    7.0e-10,
-    -5.0e-10,
-    1.0e-09,
-    -8.0e-10,
-    1.3e-09,
-    -4.0e-10,
-    -6.0e-10,
-    -3.1e-09,
-    -1.0e-10,
-    -2.2e-09,
-    7.0e-10,
-    2.2e-09,
-    -7.0e-10,
-    1.8e-09,
-    1.3e-09,
-    3.1e-09,
-    -4.0e-10,
-    -1.6e-09,
-    1.7e-09,
-    1.3e-09,
-    8.0e-10,
-    -0.0e00,
-    1.0e-09,
-    -3.0e-10,
-    1.5e-09,
-    3.0e-10,
-    -7.0e-10,
-    4.2e-09,
-    -1.0e-09,
-    5.0e-10,
-    -1.4e-09,
-    -9.0e-10,
-    2.7e-09,
-    -7.0e-10,
-    -2.7e-09,
-    -2.0e-09,
-    -3.0e-10,
-    -8.0e-10,
-    5.0e-10,
-    -4.0e-10,
-    2.0e-10,
-    1.2e-09,
-    2.2e-09,
-    7.0e-10,
-    3.0e-10,
-    1.3e-09,
-    -1.1e-09,
-    2.7e-09,
-    4.0e-10,
-    2.6e-09,
-    -5.0e-10,
-    -2.8e-09,
-    -6.0e-10,
-    -2.2e-09,
-    -9.0e-10,
-    -3.6e-09,
-    8.0e-10,
-    -2.4e-09,
-    3.1e-09,
-    2.9e-09,
-    1.4e-09,
-    -8.0e-10,
-    1.1e-09,
-    -1.1e-09,
-    2.5e-09,
-    -4.0e-10,
-    -9.0e-10,
+    -0.00492569804815453,
+    -0.00980164605906263,
+    -0.0146270940198499,
+    -0.0194012767663716,
+    -0.0241234135986762,
+    -0.0287927078846965,
+    -0.033408346651749,
+    -0.037969500165398,
+    -0.0424753214952294,
+    -0.0469249460670544,
+    -0.051317491201048,
+    -0.0556520556353019,
+    -0.0599277190342542,
+    -0.06414354148143,
+    -0.068298562955908,
+    -0.0723918027918994,
+    -0.076422259120801,
+    -0.080388908295054,
+    -0.0842907042931155,
+    -0.0881265781048134,
+    -0.0918954370963283,
+    -0.0955961643540083,
+    -0.0992276180061908,
+    -0.102788630522165,
+    -0.106278007987373,
+    -0.109694529353899,
+    -0.113036945665269,
+    -0.116303979254518,
+    -0.11949432291444,
+    -0.122606639038908,
+    -0.125639558734052,
+    -0.128591680898084,
+    -0.131461571268438,
+    -0.134247761434901,
+    -0.136948747817272,
+    -0.139562990606087,
+    -0.142088912664811,
+    -0.144524898391885,
+    -0.146869292540878,
+    -0.149120398996946,
+    -0.151276479507694,
+    -0.153335752366458,
+    -0.15529639104589,
+    -0.157156522779665,
+    -0.15891422708999,
+    -0.16056753425848,
+    -0.162114423737849,
+    -0.163552822501718,
+    -0.164880603329724,
+    -0.166095583024931,
+    -0.167195520560423,
+    -0.168178115151761,
+    -0.169041004251832,
+    -0.16978176146441,
+    -0.170397894372567,
+    -0.170886842277846,
+    -0.171245973845891,
+    -0.171472584653989,
+    -0.171563894635716,
+    -0.171517045417624,
+    -0.171329097542604,
+    -0.170997027574264,
+    -0.170517725076324,
+    -0.169887989460693,
+    -0.169104526697525,
+    -0.168163945880136,
+    -0.167062755637273,
+    -0.165797360384754,
+    -0.164364056408018,
+    -0.162759027766641,
+    -0.160978342011285,
+    -0.159017945702989,
+    -0.156873659724079,
+    -0.154541174369305,
+    -0.152016044205087,
+    -0.14929368268399,
+    -0.146369356500728,
+    -0.143238179675104,
+    -0.139895107346345,
+    -0.136334929262284,
+    -0.13255226294573,
+    -0.128541546519198,
+    -0.124297031167916,
+    -0.119812773219639,
+    -0.11508262581836,
+    -0.110100230167413,
+    -0.104859006315751,
+    -0.099352143459373,
+    -0.0935725897278517,
+    -0.0875130414237946,
+    -0.0811659316807461,
+    -0.0745234185025253,
+    -0.067577372144285,
+    -0.0603193617926325,
+    -0.0527406414989671,
+    -0.0448321353167252,
+    -0.0365844215894749,
+    -0.0279877163327132,
+    -0.0190318556477896,
+    -0.00970627710154508,
 ]
 
 solution_x_penalty2 = [
@@ -3183,318 +5526,107 @@ solution_x_watson = [
 ]
 
 
-solution_x_yatpsq_1 = [7.06817436] * 100 + [4011.71977601] * 10 + [-4045.83698215] * 10
-
-solution_x_yatpsq_2 = [0.0500104219] * 100 + [31.74567612] * 10 + [-32.22096803] * 10
-
-solution_x_arglble = [
-    1.47780425,
-    1.95560851,
-    3.92938553,
-    2.91121702,
-    8.01627094,
-    6.85877107,
-    15.21786782,
-    4.82243403,
-    6.00860058,
-    15.03254187,
-    23.28986922,
-    12.71754213,
-    -26.58525249,
-    29.43573564,
-    15.37597436,
-    8.64486806,
-    -29.5319652,
-    11.01720116,
-    -42.30702246,
-    29.06508375,
-    -6.28404714,
-    45.57973843,
-    -20.97480585,
-    24.43508427,
-    -31.03091276,
-    -54.17050498,
-    -28.61801666,
-    57.87147127,
-    51.17010631,
-    29.75194872,
-    -20.71188224,
-    16.28973612,
-    150.20741347,
-    -60.0639304,
-    -83.05993998,
-    21.03440232,
-    91.61798856,
-    -85.61404492,
-    18.37256156,
-    57.1301675,
-    37.08398118,
-    -13.56809428,
-    121.49145482,
-    90.15947687,
-    12.46203868,
-    -42.9496117,
-    -29.66369732,
-    47.87016853,
-    142.29920239,
-    -63.06182553,
-    3.443138,
-    -109.34100996,
-    -194.46227627,
-    -58.23603332,
-    74.84482245,
-    114.74294254,
-    -32.27461444,
-    101.34021261,
-    48.55025892,
-    58.50389743,
-    66.92509996,
-    -42.42376449,
-    -96.64369487,
-    31.57947224,
-    -83.36761354,
-    299.41482695,
-    -67.29433552,
-    -121.1278608,
-    -35.15915764,
-    -167.11987996,
-    -88.92036545,
-    41.06880464,
-    242.22658666,
-    182.23597711,
-    72.43687845,
-    -172.22808985,
-    156.51103949,
-    35.74512311,
-    -129.889251,
-    113.260335,
-    61.76069205,
-    73.16796235,
-    -226.09539309,
-    -28.13618857,
-    -140.01767085,
-    241.98290964,
-    -188.31315279,
-    179.31895373,
-    -102.19596978,
-    23.92407737,
-    -20.6453831,
-    -86.8992234,
-    -260.60293104,
-    -60.32739463,
-    -187.46576175,
-    94.74033707,
-    -26.40609501,
-    283.59840478,
-    -81.00626161,
-    -6.23327543,
-]
-
-
 solution_x_morebvne = [
-    -0.00480171244711894,
-    -0.009553656441466189,
-    -0.014255063178091082,
-    -0.018905148312847776,
-    -0.02350311156607665,
-    -0.028048136314090373,
-    -0.03253938916802462,
-    -0.03697601953959521,
-    -0.04135715919328434,
-    -0.04568192178445848,
-    -0.04994940238289979,
-    -0.054158676981210775,
-    -0.058308801987528955,
-    -0.06239881370196436,
-    -0.06642772777614718,
-    -0.07039453865524663,
-    -0.07429821900179416,
-    -0.07813771910061508,
-    -0.08191196624414197,
-    -0.0856198640973513,
-    -0.08926029204153081,
-    -0.09283210449604987,
-    -0.09633413021726782,
-    -0.09976517157367622,
-    -0.10312400379632972,
-    -0.10640937420357734,
-    -0.10962000139906009,
-    -0.11275457444189355,
-    -0.11581175198790325,
-    -0.11879016140072804,
-    -0.12168839783155079,
-    -0.12450502326615709,
-    -0.12723856553796054,
-    -0.12988751730556838,
-    -0.13245033499339215,
-    -0.13492543769373558,
-    -0.13731120602871583,
-    -0.13960598097029298,
-    -0.14180806261659795,
-    -0.1439157089226587,
-    -0.14592713438352983,
-    -0.14784050866773057,
-    -0.1496539551987893,
-    -0.15136554968258126,
-    -0.1529733185780274,
-    -0.15447523750859646,
-    -0.15586922961191965,
-    -0.15715316382468714,
-    -0.15832485309984537,
-    -0.1593820525529578,
-    -0.16032245753442315,
-    -0.1611437016240685,
-    -0.16184335454444554,
-    -0.16241891998896002,
-    -0.16286783336074998,
-    -0.16318745941800578,
-    -0.16337508982118337,
-    -0.16342794057730933,
-    -0.1633431493763049,
-    -0.16311777281396858,
-    -0.16274878349595126,
-    -0.16223306701673054,
-    -0.1615674188072447,
-    -0.16074854084447576,
-    -0.15977303821587704,
-    -0.15863741553111918,
-    -0.15733807317317933,
-    -0.15587130338031904,
-    -0.15423328614998352,
-    -0.15242008495510762,
-    -0.15042764226272823,
-    -0.14825177484417715,
-    -0.145888168865457,
-    -0.14333237474568616,
-    -0.14057980177072898,
-    -0.13762571244830293,
-    -0.13446521658997057,
-    -0.13109326510447508,
-    -0.12750464348585883,
-    -0.12369396497871003,
-    -0.11965566340170586,
-    -0.11538398560935402,
-    -0.11087298357047293,
-    -0.10611650604048345,
-    -0.1011081898030038,
-    -0.09584145045453528,
-    -0.09030947270418657,
-    -0.08450520015839938,
-    -0.07842132455849246,
-    -0.07205027443652223,
-    -0.06538420315244962,
-    -0.058414976272886505,
-    -0.05113415824875308,
-    -0.04353299834598826,
-    -0.03560241577999431,
-    -0.027332984000740478,
-    -0.018714914071368417,
-    -0.009738037078703543,
-    -0.00039178550924665913,
-    0.009334826481040273,
-]
-
-solution_x_oscigrne = [
-    -0.999903551150572,
-    1.000114247321587,
-    0.9998642692032601,
-    1.0001606899137698,
-    0.9998089690015318,
-    1.00022598434592,
-    0.999731099815014,
-    1.0003177559633685,
-    0.9996214137443762,
-    1.000446688078944,
-    0.9994668378325214,
-    1.0006277224039304,
-    0.999248858409288,
-    1.000881705203141,
-    0.9989411926230166,
-    1.0012376192059906,
-    0.998506407461758,
-    1.0017355588402022,
-    0.9978909678746266,
-    1.0024305943941474,
-    0.9970179188459485,
-    1.0033975851656824,
-    0.9957759910544586,
-    1.0047367560724156,
-    0.9940033482196368,
-    1.0065792892561265,
-    0.991463576275275,
-    1.0090910440981682,
-    0.9878113950447263,
-    1.0124704597271386,
-    0.9825476906558169,
-    1.016933474160337,
-    0.97497223558056,
-    1.0226745117037057,
-    0.9641665140655163,
-    1.0297915464178238,
-    0.949087499582646,
-    1.0381739331985491,
-    0.9289092394703534,
-    1.0473881814350956,
-    0.9037032879438561,
-    1.0566576332592028,
-    0.8751912025461293,
-    1.0650493325263044,
-    0.8467346025073008,
-    1.071836505625808,
-    0.8219637719978666,
-    1.0767742560792348,
-    0.8030052123113574,
-    1.0800668731949534,
-    0.7899438210393462,
-    1.0821271313195384,
-    0.781606186399683,
-    1.0833627968298138,
-    0.7765461227304188,
-    1.0840845613674477,
-    0.7735701654509769,
-    1.0844995317623756,
-    0.7718524469999704,
-    1.0847359223290596,
-    0.7708717537908896,
-    1.084869871714956,
-    0.7703153481248035,
-    1.0849455446733298,
-    0.770000790359205,
-    1.084988222260974,
-    0.7698233176390366,
-    1.0850122686562047,
-    0.7697233024137095,
-    1.0850258120070317,
-    0.7696669756983013,
-    1.0850334441314584,
-    0.7696352680150108,
-    1.0850377667549869,
-    0.7696174327289053,
-    1.0850402906360344,
-    0.769607435938671,
-    1.0850420199210213,
-    0.7696019492096186,
-    1.0850440403901882,
-    0.7695993333871978,
-    1.085048727912368,
-    0.7695994609478275,
-    1.0850634025349974,
-    0.769604955537232,
-    1.0851124682328854,
-    0.7696264320469576,
-    1.0852784437585632,
-    0.7697008512420949,
-    1.0858411700848751,
-    0.7699541437010324,
-    1.0877518530579322,
-    0.7708145141755096,
-    1.0942649130343773,
-    0.7737450447320231,
-    1.1167550385396223,
-    0.7838340360674543,
-    1.197692695917145,
-    0.8197587877734469,
-    0.34400894026358253,
+    -0.00492569804815446,
+    -0.0098016460590625,
+    -0.0146270940198497,
+    -0.0194012767663714,
+    -0.0241234135986759,
+    -0.0287927078846962,
+    -0.0334083466517486,
+    -0.0379695001653975,
+    -0.0424753214952289,
+    -0.0469249460670538,
+    -0.0513174912010473,
+    -0.0556520556353012,
+    -0.0599277190342534,
+    -0.0641435414814291,
+    -0.068298562955907,
+    -0.0723918027918985,
+    -0.0764222591207999,
+    -0.0803889082950529,
+    -0.0842907042931143,
+    -0.0881265781048122,
+    -0.091895437096327,
+    -0.095596164354007,
+    -0.0992276180061894,
+    -0.102788630522164,
+    -0.106278007987371,
+    -0.109694529353897,
+    -0.113036945665268,
+    -0.116303979254516,
+    -0.119494322914438,
+    -0.122606639038906,
+    -0.125639558734051,
+    -0.128591680898082,
+    -0.131461571268436,
+    -0.134247761434899,
+    -0.13694874781727,
+    -0.139562990606085,
+    -0.142088912664809,
+    -0.144524898391883,
+    -0.146869292540876,
+    -0.149120398996944,
+    -0.151276479507692,
+    -0.153335752366456,
+    -0.155296391045888,
+    -0.157156522779662,
+    -0.158914227089988,
+    -0.160567534258478,
+    -0.162114423737847,
+    -0.163552822501716,
+    -0.164880603329722,
+    -0.166095583024929,
+    -0.167195520560421,
+    -0.168178115151759,
+    -0.16904100425183,
+    -0.169781761464408,
+    -0.170397894372565,
+    -0.170886842277844,
+    -0.171245973845889,
+    -0.171472584653987,
+    -0.171563894635714,
+    -0.171517045417622,
+    -0.171329097542602,
+    -0.170997027574262,
+    -0.170517725076322,
+    -0.169887989460691,
+    -0.169104526697523,
+    -0.168163945880134,
+    -0.167062755637272,
+    -0.165797360384752,
+    -0.164364056408016,
+    -0.16275902776664,
+    -0.160978342011284,
+    -0.159017945702987,
+    -0.156873659724077,
+    -0.154541174369303,
+    -0.152016044205085,
+    -0.149293682683988,
+    -0.146369356500727,
+    -0.143238179675102,
+    -0.139895107346344,
+    -0.136334929262283,
+    -0.132552262945729,
+    -0.128541546519197,
+    -0.124297031167915,
+    -0.119812773219638,
+    -0.115082625818359,
+    -0.110100230167412,
+    -0.10485900631575,
+    -0.0993521434593723,
+    -0.0935725897278511,
+    -0.0875130414237941,
+    -0.0811659316807456,
+    -0.0745234185025249,
+    -0.0675773721442846,
+    -0.0603193617926322,
+    -0.0527406414989667,
+    -0.0448321353167249,
+    -0.0365844215894746,
+    -0.027987716332713,
+    -0.0190318556477895,
+    -0.00970627710154501,
 ]
 
 solution_x_spmsqrt = [
@@ -3789,320 +5921,206 @@ solution_x_qr3dbd = [
 ]
 
 
-solution_x_eigenb = [
-    2.1880343004416827,
-    2.433369037415534,
-    2.4128467655642227,
-    2.4143168471412966,
-    2.4142066676219205,
-    2.414206682597956,
-    2.4143168514760567,
-    2.4128467763690584,
-    2.433369040912926,
-    2.1880343004587717,
-    0.963618832502572,
-    -0.19358332415060756,
-    -0.020571030789440843,
-    -0.0042978748491313435,
-    -0.0011189543814576976,
-    -0.0003256602342870186,
-    -0.00010143977363046447,
-    -3.309302901033653e-05,
-    -1.1092507161708885e-05,
-    -4.10236648587512e-06,
-    -9.758954956834986e-05,
-    0.9208420627147608,
-    -0.19113674746578155,
-    -0.019750356974082468,
-    -0.004087291838641473,
-    -0.0010576174015411869,
-    -0.00030654777315460436,
-    -9.524470464093356e-05,
-    -3.082138926676854e-05,
-    -1.1092450516891782e-05,
-    -2.1507171255294457e-05,
-    3.236210199985498e-05,
-    0.9240994322190695,
-    -0.19135572211934757,
-    -0.019818514674832036,
-    -0.004104765871306482,
-    -0.0010626629889412406,
-    -0.0003082323428087962,
-    -9.524506106163913e-05,
-    -3.30929923080829e-05,
-    -5.86920342958478e-06,
-    8.343154992559033e-06,
-    -1.7090950629164782e-06,
-    0.9238630466026214,
-    -0.19134060715511186,
-    -0.019813760575551793,
-    -0.004103453696629484,
-    -0.0010626616637818649,
-    -0.0003065476688168684,
-    -0.0001014390007803748,
-    -1.7629336348662287e-06,
-    2.414698832828228e-06,
-    -4.1012794468935585e-07,
-    1.7073395190219743e-07,
-    0.9238806428059877,
-    -0.19134186729883576,
-    -0.019813762593004474,
-    -0.004104766449316578,
-    -0.001057618179089577,
-    -0.00032566103285368623,
-    -5.617848676115081e-07,
-    7.498487330424776e-07,
-    -1.1366246620226694e-07,
-    4.233248357697225e-08,
-    -1.8184553525805125e-08,
-    0.9238806405230912,
-    -0.19134060742073378,
-    -0.019818514337183922,
-    -0.004087292358165013,
-    -0.001118954298914211,
-    -1.8565094044360727e-07,
-    2.461558460853512e-07,
-    -2.9698560165568933e-08,
-    2.5691549193155624e-08,
-    4.188439547971367e-08,
-    1.7091126942261566e-07,
-    0.9238630462038411,
-    -0.19135572096178424,
-    -0.019750357283584624,
-    -0.004297874115889032,
-    -6.452367583021426e-08,
-    7.874956290802419e-08,
-    -2.175478191008932e-08,
-    -2.9611984365300305e-08,
-    -1.125976562800656e-07,
-    -4.101727958716196e-07,
-    -1.7068431405865914e-06,
-    0.9240994307748498,
-    -0.19113674668992328,
-    -0.020571030343105964,
-    -1.2720088883591045e-08,
-    5.7045828447717434e-08,
-    7.924431455583827e-08,
-    2.4584027025267894e-07,
-    7.494896735776724e-07,
-    2.41326518080458e-06,
-    8.34418638100877e-06,
-    3.236121345356557e-05,
-    0.9208420621116469,
-    -0.19358332383274754,
-    -9.410619198170363e-09,
-    -1.324699653531768e-08,
-    -6.476508265084364e-08,
-    -1.8558263456164044e-07,
-    -5.618026820278632e-07,
-    -1.7630007182357942e-06,
-    -5.868582984643352e-06,
-    -2.1506490807524302e-05,
-    -9.758904294524118e-05,
-    0.9636188326077207,
-]
-
-
 solution_x_luksan12 = [
-    -2.6260067987163516,
-    6.896065319147662,
-    1.527892692614362,
-    1.5497440503992346,
-    2.2933547979396463,
-    1.6306208450523716,
-    1.5819176730889628,
-    2.32812470715209,
-    1.6291935486837537,
-    1.5831335363873629,
-    2.3316182375355337,
-    1.6290901468343557,
-    1.5831778731783577,
-    2.331746894500055,
-    1.6290866339965575,
-    1.5831791924745884,
-    2.3317508225088055,
-    1.6290863289641941,
-    1.5831794312419505,
-    2.3317513366797806,
-    1.6290862573533014,
-    1.5831793883878833,
-    2.3317513422592953,
-    1.629086261632123,
-    1.5831793726762426,
-    2.3317512664646154,
-    1.6290862864991247,
-    1.5831794068996972,
-    2.331751192772075,
-    1.629086292750654,
-    1.5831793960520542,
-    2.331751254872966,
-    1.6290863143562366,
-    1.5831794727104964,
-    2.331751220286205,
-    1.6290863278083665,
-    1.5831794601591884,
-    2.3317513895695736,
-    1.6290862215089341,
-    1.583179580563746,
-    2.3317517718530487,
-    1.629086273471926,
-    1.5831794517394973,
-    2.3317514742466026,
-    1.629086326246853,
-    1.5831793647918584,
-    2.3317510961040324,
-    1.6290862893642488,
-    1.583179357650647,
-    2.3317509213902934,
-    1.629086379389047,
-    1.5831793466774813,
-    2.331751016773598,
-    1.6290862487394557,
-    1.5831795060981861,
-    2.331751350596469,
-    1.629086344775534,
-    1.583179237092884,
-    2.331750704884059,
-    1.6290861760511046,
-    1.583180031048655,
-    2.3317524781223806,
-    1.6290862227638085,
-    1.583179320520067,
-    2.3317511883963484,
-    1.62908615550431,
-    1.5831794393651841,
-    2.33175167156419,
-    1.6290861496589093,
-    1.583179491480598,
-    2.3317514438297446,
-    1.6290867286777644,
-    1.5831787218028068,
-    2.331749775035503,
-    1.629086341296889,
-    1.5831793785655173,
-    2.331751379257171,
-    1.6290862955034657,
-    1.5831794896813611,
-    2.331751501905547,
-    1.6290857775369425,
-    1.583179220493569,
-    2.331751008922027,
-    1.6290872482674832,
-    1.5831776309272405,
-    2.331747114910226,
-    1.6291104318632341,
-    1.5831327312118264,
-    2.3316489547138564,
-    1.629748307506696,
-    1.5818970811223332,
-    2.3289347056739356,
-    1.6468612471308757,
-    1.5492871064990756,
-    2.2555720960782186,
-    -1.2840500262457888,
-    2.551876632332705,
-    0.9810837136085581,
+    -2.62600588030018,
+    6.89606094238629,
+    1.52789231561081,
+    1.54974411355406,
+    2.29335517877171,
+    1.63062088754005,
+    1.58191762855584,
+    2.32812447309556,
+    1.62919356225225,
+    1.58313350580239,
+    2.33161810535617,
+    1.62909020903071,
+    1.58317776222877,
+    2.33174650852734,
+    1.62908641951488,
+    1.58317937082997,
+    2.33175117738131,
+    1.62908628173727,
+    1.58317942929526,
+    2.3317513470751,
+    1.62908627672963,
+    1.58317943142021,
+    2.33175135324269,
+    1.62908627654763,
+    1.58317943149744,
+    2.33175135346685,
+    1.62908627654101,
+    1.58317943150024,
+    2.331751353475,
+    1.62908627654077,
+    1.58317943150035,
+    2.33175135347529,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654076,
+    1.58317943150035,
+    2.3317513534753,
+    1.62908627654077,
+    1.58317943150035,
+    2.33175135347529,
+    1.62908627654082,
+    1.58317943150024,
+    2.33175135347507,
+    1.62908627654227,
+    1.58317943149743,
+    2.33175135346889,
+    1.62908627658224,
+    1.58317943141996,
+    2.33175135329891,
+    1.62908627768192,
+    1.58317942928863,
+    2.33175134862206,
+    1.62908630793828,
+    1.5831793706476,
+    2.33175121994399,
+    1.62908714040563,
+    1.58317775721128,
+    2.33174767951981,
+    1.62911004393137,
+    1.58313336799947,
+    2.33165027109933,
+    1.62973956686407,
+    1.58191402858827,
+    2.32897189280367,
+    1.64659520353852,
+    1.54978654721492,
+    2.25645456970739,
+    1.29110001054887,
+    2.52659479410458,
+    0.955798639971199,
 ]
 
 solution_x_luksan13 = [
-    1.3086052241942845,
-    1.6216137111993358,
-    2.2886144747619968,
-    1.34232518154836,
-    1.6619515759503343,
-    2.3751337553163605,
-    1.343855296385397,
-    1.6630483896975998,
-    2.377485954810846,
-    1.3438990216611229,
-    1.6630791019372382,
-    2.3775518416632186,
-    1.3439002468996393,
-    1.6630799506592178,
-    2.3775536420160925,
-    1.3439002707105718,
-    1.6630799637087308,
-    2.377553663793456,
-    1.343900274442869,
-    1.6630799703922405,
-    2.377553677510941,
-    1.343900273735809,
-    1.663079968764641,
-    2.3775536820493994,
-    1.3439002754790357,
-    1.6630799760584611,
-    2.3775537070702106,
-    1.3439002833097773,
-    1.6630799799354958,
-    2.377553710130499,
-    1.343900279016161,
-    1.6630799791188497,
-    2.377553709151317,
-    1.3439002771699002,
-    1.6630799775994893,
-    2.3775537046342916,
-    1.3439002881835356,
-    1.6630799956367304,
-    2.377553757775651,
-    1.3439002886986675,
-    1.663079991183404,
-    2.377553741510781,
-    1.3439002855650906,
-    1.6630799931177906,
-    2.3775537587908215,
-    1.3439002747672082,
-    1.6630799713724573,
-    2.377553681610918,
-    1.3439002854677142,
-    1.6630799870142512,
-    2.377553735404843,
-    1.3439002800895123,
-    1.6630799851565248,
-    2.3775537353686165,
-    1.3439002784725658,
-    1.663079982758718,
-    2.377553724300102,
-    1.3439002839408525,
-    1.663079984436528,
-    2.377553726731763,
-    1.3439002742018746,
-    1.6630799686940994,
-    2.377553673295027,
-    1.343900285055898,
-    1.663079986851812,
-    2.3775537287002404,
-    1.3439002797888209,
-    1.6630799728327539,
-    2.377553682977633,
-    1.3439002761687657,
-    1.6630799673959926,
-    2.3775536708099745,
-    1.3439002798986437,
-    1.6630799763732456,
-    2.3775537001976423,
-    1.3439002780805065,
-    1.6630799801142993,
-    2.3775537125819097,
-    1.3439002916123894,
-    1.6630800028052062,
-    2.3775537813761924,
-    1.3439003043419797,
-    1.6630800585945529,
-    2.3775539515552806,
-    1.3439012394354732,
-    1.6630827445655045,
-    2.3775621184439015,
-    1.3439344570959444,
-    1.6631783889211809,
-    2.37785290158486,
-    1.3451213454947373,
-    1.666597519847485,
-    2.38828410134482,
-    1.3886122940189465,
-    1.7939836213544151,
-    2.885811280705054,
-    4.723092522164855,
-    5.389923139518635,
+    1.31968506952352,
+    1.60244842191859,
+    2.24803309455039,
+    1.35118471931914,
+    1.64070016332401,
+    2.32999069360185,
+    1.35253158499729,
+    1.64175331166881,
+    2.33224825074161,
+    1.35257268920744,
+    1.64178953748319,
+    2.33232594136238,
+    1.35257408172471,
+    1.64179071499387,
+    2.3323284663288,
+    1.35257412724014,
+    1.64179075401732,
+    2.33232855001172,
+    1.35257412874574,
+    1.64179075530219,
+    2.33232855276698,
+    1.35257412879535,
+    1.64179075534458,
+    2.3323285528579,
+    1.35257412879698,
+    1.64179075534598,
+    2.33232855286089,
+    1.35257412879704,
+    1.64179075534603,
+    2.33232855286099,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.332328552861,
+    1.35257412879704,
+    1.64179075534603,
+    2.33232855286101,
+    1.35257412879713,
+    1.64179075534619,
+    2.33232855286152,
+    1.35257412879973,
+    1.64179075535086,
+    2.33232855287691,
+    1.35257412887861,
+    1.64179075549276,
+    2.33232855334411,
+    1.35257413127316,
+    1.64179075978585,
+    2.33232856747184,
+    1.35257420361678,
+    1.6417908908239,
+    2.33232899932712,
+    1.35257642102133,
+    1.64179478622869,
+    2.33234178043493,
+    1.35264151080048,
+    1.64191993892496,
+    2.33275766452761,
+    1.35481107564916,
+    1.64508328119494,
+    2.34283668302078,
+    1.40415688474412,
+    1.80553016408824,
+    2.9288784385369,
+    4.85524399713319,
+    5.91486598986847,
 ]
 
 solution_x_luksan14 = [
@@ -4310,109 +6328,6 @@ solution_x_luksan15 = [
     -0.4666353059476335,
 ]
 
-solution_x_luksan16 = [
-    10.23347504140921,
-    20.59876890029168,
-    -35.3558957906405,
-    14.159724748767388,
-    -6.192790944245422,
-    6.904260897808911,
-    -12.426375656338006,
-    7.916405145745939,
-    9.883332945956017,
-    -7.763552251913891,
-    9.829215962712826,
-    -5.460412966230336,
-    -2.0247375676154316,
-    2.292011784517189,
-    -8.854644657757955,
-    6.501718109308879,
-    -10.00818055426963,
-    6.969493641831156,
-    5.794385035460475,
-    -4.827934342605883,
-    -0.3589290720778674,
-    1.7351238328795198,
-    -20.46786870905146,
-    15.073627999686598,
-    -22.38633414526394,
-    14.87045990266218,
-    -9.108444080860473,
-    5.493242761973028,
-    -4.436790715837233,
-    3.35863879246109,
-    -12.778497913669044,
-    9.51430783434134,
-    17.974890839174535,
-    -14.543141451864756,
-    -0.878903552061843,
-    3.937581796604095,
-    -37.95441551229194,
-    27.217302740157244,
-    1.9384003997032608,
-    -5.0732916754344854,
-    -9.834240436833431,
-    9.928282181783743,
-    24.901369369122225,
-    -20.6810518922668,
-    5.609710258509786,
-    0.40845702633880704,
-    7.517485147363342,
-    -6.744213821972444,
-    6.283831933809041,
-    -2.719582209866709,
-    1.1727545558714283,
-    -0.5901766790421645,
-    -10.83801088444533,
-    8.63096398021895,
-    4.262706411344401,
-    -4.302452961158821,
-    -1.1028476495022923,
-    2.413241731236865,
-    -4.9611988982883455,
-    3.2905463368286787,
-    -11.011449594878954,
-    8.354169868673353,
-    17.534906240840428,
-    -14.074846099952074,
-    1.5433478836011245,
-    1.9967416934301132,
-    -5.0398763810168425,
-    2.8962555845029465,
-    -2.503087792307807,
-    2.18971326359533,
-    -5.425121985743007,
-    4.100312921945939,
-    -7.90674647105912,
-    5.736740005101778,
-    -10.955014606035165,
-    7.825133686094932,
-    13.983943593069979,
-    -11.161214770039159,
-    4.399884927901469,
-    -0.7147360927864606,
-    16.135713247282684,
-    -12.343832004737795,
-    -6.450092935863761,
-    7.476113508806722,
-    -22.97438911325564,
-    15.605814430808019,
-    24.62552916846743,
-    -20.02790069712666,
-    32.528132112236335,
-    -20.037974911481278,
-    -1.5215783873530375,
-    3.528694334566693,
-    7.356145013974544,
-    -6.400505214585759,
-    -0.5849689371220534,
-    2.3004991729965987,
-    -7.749666453881994,
-    5.308798604551641,
-    -12.801456405933285,
-    9.38466573197068,
-]
-
 solution_x_luksan17 = [
     -0.8437781517444214,
     5.211601301412691,
@@ -4517,345 +6432,551 @@ solution_x_luksan17 = [
 ]
 
 solution_x_luksan21 = [
-    -6.072657993990953,
-    -11.151678306331249,
-    -15.281680185264895,
-    -18.553572785910436,
-    -21.08878192552139,
-    -23.018420220928494,
-    -24.46705052798465,
-    -25.543512880064885,
-    -26.337637149910563,
-    -26.920674289315414,
-    -27.347575624380077,
-    -27.65988732407303,
-    -27.88857759276986,
-    -28.05649817926434,
-    -28.18038720009252,
-    -28.272439283160423,
-    -28.341505869674798,
-    -28.39399571405599,
-    -28.434542523545463,
-    -28.466491445203996,
-    -28.492253969229775,
-    -28.51356599746666,
-    -28.53167622506297,
-    -28.54748213206502,
-    -28.561629796383773,
-    -28.574583635599762,
-    -28.58667947877867,
-    -28.59815838663125,
-    -28.609194634285124,
-    -28.61991238997938,
-    -28.630402327046635,
-    -28.640728722950577,
-    -28.650938105649047,
-    -28.661061977374047,
-    -28.671123050731868,
-    -28.68113826085573,
-    -28.69112022311497,
-    -28.701078262087883,
-    -28.71101815506324,
-    -28.72094477397387,
-    -28.730862903992644,
-    -28.740776507637953,
-    -28.75068864243215,
-    -28.760599670061964,
-    -28.77051000987731,
-    -28.780418360465934,
-    -28.790323772732222,
-    -28.80022409430249,
-    -28.810119012418326,
-    -28.82001016509087,
-    -28.829900708980315,
-    -28.839793590776342,
-    -28.849689118959287,
-    -28.859586440413942,
-    -28.86948336412596,
-    -28.879378174667828,
-    -28.88926990461213,
-    -28.8991581591508,
-    -28.909043599093003,
-    -28.918925344790882,
-    -28.92880159055073,
-    -28.938669244304233,
-    -28.94852535832674,
-    -28.95836634260835,
-    -28.96818485329044,
-    -28.97796943084888,
-    -28.98770372929353,
-    -28.997369201223027,
-    -29.006941800115108,
-    -29.016389375603524,
-    -29.025665682937056,
-    -29.03470507627482,
-    -29.04341491397447,
-    -29.051663075623473,
-    -29.059265584091445,
-    -29.065967527124695,
-    -29.07141754001239,
-    -29.07512741421742,
-    -29.07641564980266,
-    -29.074334399240477,
-    -29.067568644255143,
-    -29.054295689963208,
-    -29.0319862391214,
-    -28.997130480357225,
-    -28.944864342494807,
-    -28.86845848063996,
-    -28.758620076438536,
-    -28.602552441434927,
-    -28.38270523359173,
-    -28.075144666563702,
-    -27.647479062397462,
-    -27.056331868057303,
-    -26.24447489795629,
-    -25.137976027248023,
-    -23.64410279764132,
-    -21.651318090974016,
-    -19.03331370504794,
-    -15.65922569153753,
-    -11.41085934966044,
-    -6.2035977373817195,
+    -6.07264927045648,
+    -11.151658967748,
+    -15.2816480286667,
+    -18.5535263990642,
+    -21.0887209355006,
+    -23.018345013939,
+    -24.4669618745188,
+    -25.5434118989629,
+    -26.3375248705411,
+    -26.9205518476526,
+    -27.3474453805929,
+    -27.6597520894878,
+    -27.8884399915235,
+    -28.0563586335036,
+    -28.1802450874537,
+    -28.2722952317012,
+    -28.341362636648,
+    -28.3938572492308,
+    -28.4344108748768,
+    -28.4663657907885,
+    -28.4921313515462,
+    -28.5134431468817,
+    -28.5315507715887,
+    -28.5473535785821,
+    -28.5614986735129,
+    -28.5744515748455,
+    -28.5865471236451,
+    -28.5980261426164,
+    -28.6090618226899,
+    -28.6197787100824,
+    -28.6302663659766,
+    -28.6405891920813,
+    -28.6507934974918,
+    -28.6609125810026,
+    -28.6709703859692,
+    -28.6809841285264,
+    -28.6909661874795,
+    -28.7009254632346,
+    -28.7108683549034,
+    -28.7207994628254,
+    -28.7307220936208,
+    -28.7406386232152,
+    -28.750550757687,
+    -28.7604597205766,
+    -28.7703663872167,
+    -28.7802713808352,
+    -28.7901751409791,
+    -28.8000779717719,
+    -28.8099800753037,
+    -28.8198815738185,
+    -28.8297825231354,
+    -28.8396829187769,
+    -28.8495826954774,
+    -28.8594817200177,
+    -28.8693797765987,
+    -28.8792765431492,
+    -28.8891715559651,
+    -28.8990641588003,
+    -28.9089534308168,
+    -28.9188380854871,
+    -28.9287163293475,
+    -28.9385856650961,
+    -28.9484426174193,
+    -28.9582823514476,
+    -28.9680981419553,
+    -28.9778806350388,
+    -28.9876168212292,
+    -28.9972886073362,
+    -29.0068708302935,
+    -29.0163284950829,
+    -29.0256129337506,
+    -29.0346564643211,
+    -29.0433649641943,
+    -29.0516075445573,
+    -29.0592021958414,
+    -29.065895835345,
+    -29.071336580196,
+    -29.0750352280678,
+    -29.0763117679713,
+    -29.0742211477521,
+    -29.0674503399078,
+    -29.0541757743559,
+    -29.0318661987265,
+    -28.997010695439,
+    -28.9447446348158,
+    -28.8683375619645,
+    -28.7584964746692,
+    -28.6024264247551,
+    -28.3825801459364,
+    -28.0750247115053,
+    -27.6473666667854,
+    -27.056227233138,
+    -26.2443786795287,
+    -25.1378889399711,
+    -23.6440249685037,
+    -21.6512471899928,
+    -19.0332487825259,
+    -15.6591693241037,
+    -11.4108173635088,
+    -6.2035754432572,
 ]
 
 
 solution_x_luksan22 = [
-    0.960000892597201,
-    0.9188402401000288,
-    0.8346999741225976,
-    0.6824138623323005,
-    0.44429684165068956,
-    0.16679643843737746,
-    -0.023004295169824662,
-    0.015327433907712216,
-    -0.009931088912543472,
-    0.006684223516831371,
-    -0.004411575260245885,
-    0.0029571424982889867,
-    -0.001966221180203038,
-    0.001316579307305194,
-    -0.0008787716047566526,
-    0.0005864520202429219,
-    -0.00039319743428295955,
-    0.000262756179445633,
-    -0.0001760817809970661,
-    0.00011752859355313591,
-    -7.938290213698181e-05,
-    5.4582276287576205e-05,
-    -3.676956244840184e-05,
-    2.2892784894905886e-05,
-    -1.4844959572369287e-05,
-    8.978467841981641e-06,
-    -7.419590428825042e-06,
-    5.0134136153247085e-06,
-    -4.8296331309899045e-06,
-    4.4148810133672814e-06,
-    -5.451937781671956e-06,
-    5.28902886393822e-06,
-    -5.486579973708986e-06,
-    4.589797533333856e-06,
-    -3.686156736885388e-06,
-    1.3813327052080713e-06,
-    -2.875286216624316e-07,
-    -1.966618190117126e-07,
-    -5.984127105225435e-08,
-    -7.936593253722943e-07,
-    2.1703743349261694e-07,
-    -8.894851154156264e-07,
-    3.573122556113253e-07,
-    8.966129390508038e-08,
-    -1.3677877479650928e-06,
-    6.43379960693636e-07,
-    -6.357331910140075e-07,
-    -1.7198971213860295e-07,
-    7.720236116499906e-07,
-    -1.5538185090359862e-06,
-    8.378707374504217e-07,
-    -2.73224811890867e-07,
-    1.0658698182255397e-07,
-    -7.054426255706567e-07,
-    5.652296338005435e-08,
-    2.3167064968509738e-07,
-    -7.1526763080569e-07,
-    1.1597873712533682e-08,
-    -2.863395818025362e-07,
-    -8.633020826805924e-07,
-    4.2697411766659695e-07,
-    -1.1541837705801389e-06,
-    4.7551953352402166e-07,
-    3.5199581610952056e-07,
-    -2.5742042022428385e-06,
-    2.499335480925905e-06,
-    -4.079663388392796e-06,
-    3.723178696281719e-06,
-    -2.919751243874922e-06,
-    1.4829783071179273e-06,
-    -1.1191190311723908e-06,
-    5.588506976522976e-07,
-    -4.825768343696162e-07,
-    9.863313432267673e-07,
-    -1.3577296762331155e-06,
-    1.0976659429101464e-06,
-    -1.3266509165639996e-06,
-    8.804177825565544e-07,
-    -1.59655791383051e-06,
-    2.2532672723180185e-07,
-    -1.5600238860251166e-06,
-    1.7351280778268136e-06,
-    -1.618517725020847e-06,
-    1.287719767348254e-06,
-    -1.2077855625401572e-06,
-    -1.226034002734674e-06,
-    1.2900045894163097e-06,
-    -1.883605391514802e-06,
-    -1.279989121101194e-06,
-    1.7054561610327153e-06,
-    -4.501630088393006e-06,
-    3.38756209930697e-06,
-    -5.221884694101911e-06,
-    6.8241273128299335e-06,
-    -7.215782067624106e-06,
-    4.201540035034105e-06,
-    -3.7683204911021953e-06,
-    2.681881990832518e-07,
-    7.907138005741486e-07,
-    3.0687261099791043,
+    -0.97154387675137,
+    0.953024165946196,
+    0.908229797626223,
+    0.817114422644314,
+    0.653812838412584,
+    0.405982846069766,
+    0.133821755632306,
+    -0.0337511141278598,
+    0.0225997564167346,
+    -0.0143512698185003,
+    0.00968711857228796,
+    -0.00635565546794477,
+    0.00426693547342202,
+    -0.00282700991691245,
+    0.00189116468099439,
+    -0.00125750581638141,
+    0.000839674690355434,
+    -0.00055915467882348,
+    0.000373038942861695,
+    -0.000248570010189547,
+    0.000165766947383764,
+    -0.000110487209756852,
+    7.36687677799925e-05,
+    -4.91077652184875e-05,
+    3.27406129106647e-05,
+    -2.18261386826822e-05,
+    1.45511747831737e-05,
+    -9.70059827225496e-06,
+    6.4671476471731e-06,
+    -4.31139524588254e-06,
+    2.87427972324324e-06,
+    -1.91617926923906e-06,
+    1.2774560514963e-06,
+    -8.51635942949578e-07,
+    5.67757928470575e-07,
+    -3.78505004227248e-07,
+    2.52336794557197e-07,
+    -1.68224474116173e-07,
+    1.12149674116577e-07,
+    -7.47664384306263e-08,
+    4.98442971672555e-08,
+    -3.32295292758692e-08,
+    2.21530204812326e-08,
+    -1.47686798923846e-08,
+    9.84578678534068e-09,
+    -6.56385777226454e-09,
+    4.37590521912325e-09,
+    -2.91727012936541e-09,
+    1.94484676034019e-09,
+    -1.29656450359144e-09,
+    8.64376337195305e-10,
+    -5.76250890811312e-10,
+    3.84167260830803e-10,
+    -2.56111507091711e-10,
+    1.70741004785085e-10,
+    -1.13827336497948e-10,
+    7.58848910099494e-11,
+    -5.05899273349429e-11,
+    3.37266182255322e-11,
+    -2.24844121493634e-11,
+    1.49896081000179e-11,
+    -9.99307206648295e-12,
+    6.66204804440923e-12,
+    -4.44136536290043e-12,
+    2.96091024195008e-12,
+    -1.97394016129106e-12,
+    1.31596010752865e-12,
+    -8.77306738347639e-13,
+    5.84871158894119e-13,
+    -3.89914105921607e-13,
+    2.59942737269918e-13,
+    -1.73295158162941e-13,
+    1.15530105416556e-13,
+    -7.70200702395398e-14,
+    5.13467134357973e-14,
+    -3.42311422046743e-14,
+    2.28207613409993e-14,
+    -1.52138407008207e-14,
+    1.01425601774453e-14,
+    -6.76170635030985e-15,
+    4.50780358155907e-15,
+    -3.00520140973443e-15,
+    2.00346613953204e-15,
+    -1.33564189258483e-15,
+    8.90424627735021e-16,
+    -5.93611467507651e-16,
+    3.95733551864851e-16,
+    -2.638112281995e-16,
+    1.75857442567382e-16,
+    -1.17213230696482e-16,
+    7.81045572749886e-17,
+    -5.2013310065988e-17,
+    3.4590947867982e-17,
+    -2.29337436479707e-17,
+    1.5098830035953e-17,
+    -9.78038809659312e-18,
+    6.09201083999813e-18,
+    -3.41896872340242e-18,
+    1.31575472737356e-18,
+    -1.79421099187306e-19,
 ]
 
 
 solution_x_hydcar20 = [
-    2.6759127057952494e-07,
-    0.0020075973345538593,
-    0.9979921350741772,
-    1.1074382518158015e-06,
-    0.003926319294260064,
-    0.9960725732674882,
-    4.473878508666662e-06,
-    0.007432799593801248,
-    0.9925627265276902,
-    1.791855353550396e-05,
-    0.013805819144958344,
-    0.9861762623015062,
-    7.125759668355649e-05,
-    0.025273323829558065,
-    0.9746554185737586,
-    0.0002803534439901862,
-    0.04553620774789967,
-    0.9541834388081104,
-    0.001082782951168712,
-    0.08018717893154169,
-    0.9187300381172898,
-    0.0040498954829321235,
-    0.13606692468745604,
-    0.859883179829612,
-    0.014346338806928278,
-    0.21713770052872539,
-    0.7685159606643465,
-    0.04646668013286012,
-    0.31340489138177297,
-    0.640128428485367,
-    0.05166573387892863,
-    0.42190983200015447,
-    0.526424434120917,
-    0.05782376960889372,
-    0.5508311256800345,
-    0.39134510471107226,
-    0.0640697514942442,
-    0.6757845188863061,
-    0.26014572961945,
-    0.07002653957502589,
-    0.7737845233677303,
-    0.15618893705724401,
-    0.07687228280882921,
-    0.836427017007432,
-    0.08670070018373897,
-    0.08838584185008973,
-    0.8661393596329539,
-    0.04547479851695662,
-    0.11319983773418042,
-    0.8640793740698467,
-    0.022720788195972993,
-    0.16949917403437423,
-    0.8198575022045703,
-    0.010643323761055593,
-    0.2889793132934084,
-    0.7066247193552677,
-    0.004395967351324038,
-    0.4999998216058201,
-    0.4986616017769641,
-    0.0013385766172157153,
-    138.21584043438,
-    138.13772749931923,
-    137.99511335767673,
-    137.73620245773773,
-    137.27057972483576,
-    136.44580451915726,
-    135.01759125081972,
-    132.61817941469988,
-    128.72481163454674,
-    122.65561152670969,
-    119.34453517365907,
-    115.7706674624033,
-    112.60284049804272,
-    110.23710719573587,
-    108.6126130079421,
-    107.35503374607997,
-    105.88999629459819,
-    103.3849389558914,
-    98.83590533616024,
-    92.07928040428027,
-    290.69252437645963,
-    290.65561780338373,
-    290.59025193849226,
-    290.4776378323827,
-    290.2922675253222,
-    290.0081841660331,
-    289.615549643397,
-    289.14599494303985,
-    288.7724567817456,
-    277.8716922412405,
-    280.6638306878377,
-    284.24018735028017,
-    287.7729960147694,
-    290.52761603695006,
-    292.2929262974615,
-    293.2381872872007,
-    293.71591921265576,
-    294.59496871170194,
-    298.03881543410006,
+    2.52926401662351e-07,
+    0.00194815770672846,
+    0.998051589366869,
+    1.04680162538054e-06,
+    0.00381028548919729,
+    0.996188667709177,
+    4.22935490089801e-06,
+    0.00721394296679494,
+    0.992781827678304,
+    1.69425394082134e-05,
+    0.0134021776863456,
+    0.986580879774246,
+    6.74007647452423e-05,
+    0.0245442056318194,
+    0.975388393603435,
+    0.00026535375554484,
+    0.0442546784386988,
+    0.955479967805756,
+    0.00102604135110804,
+    0.0780309465818651,
+    0.920943012067027,
+    0.00384529607440168,
+    0.132701094172054,
+    0.863453609753544,
+    0.0136661368101423,
+    0.212538943057044,
+    0.773794920132813,
+    0.0444912703502764,
+    0.30852814742411,
+    0.646980582225614,
+    0.0495711333907382,
+    0.418732625866344,
+    0.531696240742917,
+    0.055606211118913,
+    0.549979616567725,
+    0.394414172313362,
+    0.0617423573078617,
+    0.677091334714969,
+    0.261166307977169,
+    0.0676299003113212,
+    0.776391640116387,
+    0.155978459572292,
+    0.0744920433909648,
+    0.839435632097658,
+    0.0860723245113772,
+    0.0861773378606726,
+    0.868949476882192,
+    0.0448731852571353,
+    0.111426606563037,
+    0.866285680464867,
+    0.0222877129720966,
+    0.168533883258451,
+    0.821085255316623,
+    0.0103808614249255,
+    0.288999088189684,
+    0.706734753700359,
+    0.00426615810995705,
+    0.499999831382399,
+    0.498701228195514,
+    0.00129894042208719,
+    138.218261123987,
+    138.142448455264,
+    138.004004756574,
+    137.752569082519,
+    137.30008896966,
+    136.497706867856,
+    135.105869756338,
+    132.761818484263,
+    128.946300378709,
+    122.974537906055,
+    119.603931603337,
+    115.962772323551,
+    112.74209986058,
+    110.347188045033,
+    108.70954501319,
+    107.441697569723,
+    105.957831611123,
+    103.419117063284,
+    98.8334280645033,
+    92.0788402026633,
+    290.693679849678,
+    290.657819519347,
+    290.594232438907,
+    290.484456126492,
+    290.303104987629,
+    290.023470685651,
+    289.63303431905,
+    289.157768338486,
+    288.756433344086,
+    288.483154872712,
+    291.408466086457,
+    295.179074523904,
+    298.905296864918,
+    301.799152666621,
+    303.639887827129,
+    304.612731102186,
+    305.095052123396,
+    306.009780640969,
+    309.615497293676,
 ]
 
 solution_x_hydcar6 = [
-    0.005639001019299217,
-    0.13023671278902904,
-    0.8641242861916716,
-    0.020668138451243257,
-    0.22352172363375894,
-    0.7558101379149978,
-    0.06627260583120169,
-    0.3309386117749258,
-    0.6027887823938726,
-    0.11820814762835632,
-    0.4418686949212894,
-    0.43992315745035443,
-    0.24917284487890107,
-    0.500513105207918,
-    0.2503140499131811,
-    0.49624066598713407,
-    0.4131755248073142,
-    0.09058380920555179,
-    132.63808144202352,
-    127.84951651511513,
-    120.39649297520073,
-    113.59593052273564,
-    104.00971299398577,
-    93.2001658166645,
-    288.8739911256674,
-    288.5263717741471,
-    275.6104698527219,
-    280.00166220797604,
-    289.1545657231987,
+    0.00547224855247539,
+    0.129537223328971,
+    0.864990528118553,
+    0.0200767183669765,
+    0.222555601643247,
+    0.757367679989776,
+    0.0645143011929696,
+    0.330253432947576,
+    0.605232265859455,
+    0.11720095026151,
+    0.442832683163582,
+    0.439966366574908,
+    0.249447001505967,
+    0.501567512749221,
+    0.248985485744812,
+    0.49635183429835,
+    0.41364185111402,
+    0.0900063145876308,
+    132.682545958191,
+    127.942279488574,
+    120.569346006351,
+    113.649736051609,
+    103.977001731533,
+    93.190167360106,
+    288.901721907574,
+    288.557797979748,
+    288.669020253238,
+    293.338510559527,
+    303.020843068825,
+]
+
+solution_x_chandheq = [
+    1.03193763982731,
+    1.05959255334421,
+    1.08526594952621,
+    1.10970100935346,
+    1.13325846509222,
+    1.1561488520675,
+    1.17850891776157,
+    1.20043395037072,
+    1.22199374286983,
+    1.24324135545807,
+    1.26421831174173,
+    1.28495786789176,
+    1.30548716797879,
+    1.32582872000509,
+    1.34600143906308,
+    1.36602140438713,
+    1.38590242136331,
+    1.40565644700147,
+    1.42529391759945,
+    1.444824004916,
+    1.46425481914852,
+    1.48359357169703,
+    1.50284670709285,
+    1.52202001097839,
+    1.54111869927001,
+    1.56014749237892,
+    1.57911067745231,
+    1.5980121609242,
+    1.6168555131638,
+    1.63564400663052,
+    1.65438064865624,
+    1.67306820975295,
+    1.6917092481714,
+    1.71030613130062,
+    1.72886105439144,
+    1.74737605700204,
+    1.76585303749503,
+    1.78429376586088,
+    1.80269989509754,
+    1.82107297133978,
+    1.83941444290175,
+    1.8577256683716,
+    1.87600792387643,
+    1.89426240961895,
+    1.91249025577257,
+    1.93069252781019,
+    1.94887023133117,
+    1.96702431644297,
+    1.98515568174637,
+    2.00326517796676,
+    2.02135361126925,
+    2.03942174629013,
+    2.05747030891362,
+    2.07549998881954,
+    2.09351144182413,
+    2.11150529203427,
+    2.12948213383265,
+    2.14744253370965,
+    2.16538703195621,
+    2.18331614422997,
+    2.20123036300614,
+    2.21913015892323,
+    2.23701598203249,
+    2.25488826295945,
+    2.27274741398485,
+    2.2905938300516,
+    2.30842788970374,
+    2.32624995596294,
+    2.34406037714746,
+    2.36185948763803,
+    2.37964760859467,
+    2.39742504862837,
+    2.41519210443085,
+    2.43294906136546,
+    2.4506961940223,
+    2.46843376673989,
+    2.4861620340959,
+    2.50388124136907,
+    2.5215916249744,
+    2.53929341287334,
+    2.55698682496081,
+    2.5746720734304,
+    2.59234936311949,
+    2.61001889183534,
+    2.62768085066354,
+    2.64533542425988,
+    2.66298279112679,
+    2.68062312387517,
+    2.69825658947265,
+    2.71588334947907,
+    2.73350356026996,
+    2.75111737324872,
+    2.76872493504819,
+    2.78632638772231,
+    2.8039218689283,
+    2.82151151210005,
+    2.83909544661315,
+    2.85667379794206,
+    2.87424668780986,
+    2.89181423433096,
+]
+
+solution_x_drcavty1 = [
+    -0.00213032215682564,
+    -0.00632160985219625,
+    -0.0105012245122517,
+    -0.0130336191058597,
+    -0.0132900914400903,
+    -0.0114792332679269,
+    -0.00839144224158116,
+    -0.0051035242863943,
+    -0.00247950009566121,
+    -0.000809803857375086,
+    -0.00648082333692072,
+    -0.0165939249892455,
+    -0.0256022249630023,
+    -0.0309647177000335,
+    -0.0319502379980782,
+    -0.0288416260504077,
+    -0.0226535603464244,
+    -0.0151205132591194,
+    -0.00822521191451112,
+    -0.00315693957774516,
+    -0.013943274719417,
+    -0.0309322486086521,
+    -0.0439915899865283,
+    -0.0511196933149416,
+    -0.0522682735036741,
+    -0.0479415945437664,
+    -0.0390952061165977,
+    -0.0275753143316577,
+    -0.0160888343974606,
+    -0.00671104728404122,
+    -0.0238692672664986,
+    -0.0459811685454422,
+    -0.0606963348435154,
+    -0.0681899614364762,
+    -0.069245027176538,
+    -0.0642643377146763,
+    -0.0537886074108685,
+    -0.0392209005716418,
+    -0.0236068520361314,
+    -0.010151272546492,
+    -0.0341845113104038,
+    -0.0577410136205669,
+    -0.0720308594708384,
+    -0.0791724289400301,
+    -0.0802090740122963,
+    -0.0751617996441493,
+    -0.0642894613736943,
+    -0.0485716722871528,
+    -0.0305572535104929,
+    -0.0135769476006721,
+    -0.0432821995805627,
+    -0.0648483720916718,
+    -0.0780319031329218,
+    -0.0845698172436877,
+    -0.0854857808039839,
+    -0.0802394989010772,
+    -0.0687196435937994,
+    -0.0519419634937786,
+    -0.0325864160482548,
+    -0.0142770170052294,
+    -0.050624031514312,
+    -0.0676496934329722,
+    -0.0796350982279252,
+    -0.0850409891630742,
+    -0.0857554671733092,
+    -0.081017599095544,
+    -0.0705052946842552,
+    -0.0546875754310494,
+    -0.0354801994881535,
+    -0.015848766222106,
+    -0.0560193908040228,
+    -0.0666234054686394,
+    -0.0770851991823725,
+    -0.0802259108413924,
+    -0.0796396589250139,
+    -0.073680414881395,
+    -0.0628471172277767,
+    -0.0476440179910058,
+    -0.0298667483820774,
+    -0.0124984383624467,
+    -0.0588545900814349,
+    -0.0620617289038392,
+    -0.0702247969504254,
+    -0.0710576997080618,
+    -0.0711744295075785,
+    -0.0666450030684635,
+    -0.058921213310757,
+    -0.047596207121411,
+    -0.0333614632811867,
+    -0.0169820689488235,
+    -0.0566451462933706,
+    -0.0539278421894556,
+    -0.0569531054132673,
+    -0.0527462831268673,
+    -0.0502646332273749,
+    -0.0442541626387378,
+    -0.0376039589209412,
+    -0.0289005490071553,
+    -0.0192796575190375,
+    -0.00940428117787546,
 ]
 
 solution_x_methane = [
@@ -4893,490 +7014,445 @@ solution_x_methane = [
 ]
 
 
-CARTIS_ROBERTS_PROBLEMS = {
-    "arglale": {
-        # arglale is the same as linear_full_rank with specific settings
-        "fun": partial(linear_full_rank, dim_out=400),
-        "start_x": [1] * 100,
-        "solution_x": [-0.99999952] * 100,
-        "start_criterion": 700,
-        "solution_criterion": 300,
-    },
-    "arglble": {
-        # arglble is the same as linear_rank_one with specific settings
-        "fun": partial(linear_rank_one, dim_out=400),
-        "start_x": [1] * 100,
-        "solution_x": solution_x_arglble,
-        "start_criterion": 5.460944e14,
-        "solution_criterion": 99.62547,
-    },
-    "argtrig": {
-        "fun": argtrig,
-        "start_x": [1 / 100] * 100,
-        "solution_x": [0] * 100,
-        "start_criterion": 32.99641,
-        "solution_criterion": 0,
-    },
-    "artif": {
-        "fun": artif,
-        "start_x": [1] * 100,
-        "solution_x": None,
-        "start_criterion": 36.59115,
-        "solution_criterion": 0,
-    },
-    "arwhdne": {
-        "fun": arwhdne,
-        "start_x": [1] * 100,
-        "solution_x": [0.706011] * 99 + [0],
-        "start_criterion": 495,
-        "solution_criterion": 27.66203,
-    },
-    "bdvalues": {
-        "fun": bdvalues,
-        "start_x": get_start_points_bdvalues(100, 1000),
-        "solution_x": solution_x_bdvalues,
-        "start_criterion": 1.943417e7,
-        "solution_criterion": 0,
-    },
-    "bratu_2d": {
-        "fun": partial(bratu_2d, alpha=4),
-        "start_x": [0] * 64,
-        "solution_x": solution_x_bratu_2d,
-        "start_criterion": 0.1560738,
-        "solution_criterion": 0,
-    },
-    "bratu_2d_t": {
-        "fun": partial(bratu_2d, alpha=6.80812),
-        "start_x": [0] * 64,
-        "solution_x": solution_x_bratu_2d_t,
-        "start_criterion": 0.4521311,
-        "solution_criterion": 1.8534736e-05,
-    },
-    "bratu_3d": {
-        "fun": partial(bratu_3d, alpha=6.80812),
-        "start_x": [0] * 27,
-        "solution_x": solution_x_bratu_3d,
-        "start_criterion": 4.888529,
-        "solution_criterion": 0,
-    },
-    "brownale": {
-        "fun": brown_almost_linear,
-        "start_x": [0.5] * 100,
-        "solution_x": [1] * 100,
-        "start_criterion": 2.524757e5,
-        "solution_criterion": 0,
-    },
-    "broydn_3d": {
-        "fun": broydn_3d,
-        "start_x": [-1] * 100,
-        "solution_x": solution_x_broydn_3d,
-        "start_criterion": 111,
-        "solution_criterion": 0,
-    },
-    "cbratu_2d": {
-        "fun": cbratu_2d,
-        "start_x": [0] * (2 * 5 * 5),
-        "solution_x": solution_x_cbratu_2d,
-        "start_criterion": 0.4822531,
-        "solution_criterion": 0,
-    },
-    "broydn_bd": {
-        "fun": broydn_bd,
-        "start_x": [1] * 100,
-        "solution_x": solution_x_broydn_bd,
-        "start_criterion": 2404,
-        "solution_criterion": 0,
-    },
-    "chandheq": {
-        "fun": chandheq,
-        "start_x": (np.arange(1, 101) / 100).tolist(),
-        "solution_x": None,
-        "start_criterion": 6.923365,
-        "solution_criterion": 0,
-    },
-    "chemrcta": {
-        "fun": chemrcta,
-        "start_x": [1] * 100,
-        "solution_x": None,
-        "start_criterion": 3.0935,
-        "solution_criterion": 0,
-        "bounds": Bounds(lower=np.concatenate([np.zeros(50), 1e-6 * np.ones(50)])),
-    },
-    "chemrctb": {
-        "fun": chemrctb,
-        "start_x": [1] * 100,
-        "solution_x": solution_x_chemrctb,
-        "start_criterion": 1.446513,
-        "solution_criterion": 1.404424e-3,
-        "bounds": Bounds(lower=1e-6 * np.ones(100)),
-    },
-    "chnrsbne": {
-        "fun": chnrsbne,
-        "start_x": [-1] * 50,
-        "solution_x": [1] * 50,
-        "start_criterion": 7635.84,
-        "solution_criterion": 0,
-    },
-    "drcavty1": {
-        "fun": partial(drcavty, r=500),
-        "start_x": [0] * 100,
-        "solution_x": None,
-        "start_criterion": 0.4513889,
-        "solution_criterion": 0,
-    },
-    "drcavty2": {
-        "fun": partial(drcavty, r=1000),
-        "start_x": [0] * 100,
-        "solution_x": solution_x_drcavty2,
-        "start_criterion": 0.4513889,
-        "solution_criterion": 3.988378e-4,
-    },
-    "drcavty3": {
-        "fun": partial(drcavty, r=4500),
-        "start_x": [0] * 100,
-        "solution_x": solution_x_drcavty3,
-        "start_criterion": 0.4513889,
-        "solution_criterion": 0,
-    },
-    "eigena": {
-        "fun": partial(eigen, param=np.diag(np.arange(1, 11))),
-        "start_x": [1] * 10 + np.eye(10).flatten().tolist(),
-        "solution_x": [*np.arange(1, 11).tolist(), 1] + ([0] * 10 + [1]) * 9,
-        "start_criterion": 285,
-        "solution_criterion": 0,
-        "bounds": Bounds(lower=np.zeros(110)),
-    },
-    "eigenb": {
-        "fun": partial(
-            eigen, param=np.diag(2 * np.ones(10)) + np.diag(-np.ones(9), k=1)
-        ),
-        "start_x": [1] * 10 + np.eye(10).flatten().tolist(),
-        "solution_x": solution_x_eigenb,
-        "start_criterion": 19,
-        "solution_criterion": 1.55654284,
-        # we suspect a typo in Cartis and Roberts (2019);
-        # according to table 3 in their paper, the minimum is at 0.
-    },
-    "flosp2hh": {
-        "fun": partial(
-            flosp2,
-            a=np.array([1, 0, -1], dtype=np.int64),
-            b=np.array([1, 0, -1], dtype=np.int64),
-            ra=1e7,
-        ),
-        "start_x": [0] * 59,
-        "solution_x": None,  # multiple argmins
-        "start_criterion": 519,
-        "solution_criterion": 1 / 3,
-    },
-    "flosp2hl": {
-        "fun": partial(
-            flosp2,
-            a=np.array([1, 0, -1], dtype=np.float64),
-            b=np.array([1, 0, -1], dtype=np.float64),
-            ra=1e3,
-        ),
-        "start_x": [0] * 59,
-        "solution_x": None,  # multiple argmins
-        "start_criterion": 519,
-        "solution_criterion": 1 / 3,
-    },
-    "flosp2hm": {
-        "fun": partial(
-            flosp2,
-            a=np.array([1, 0, -1], dtype=np.float64),
-            b=np.array([1, 0, -1], dtype=np.float64),
-            ra=1e5,
-        ),
-        "start_x": [0] * 59,
-        "solution_x": None,  # multiple argmins
-        "start_criterion": 519,
-        "solution_criterion": 1 / 3,
-    },
-    "flosp2th": {
-        "fun": partial(
-            flosp2,
-            a=np.array([0, 1, 0], dtype=np.float64),
-            b=np.array([0, 1, 1], dtype=np.float64),
-            ra=1e7,
-        ),
-        "start_x": [0] * 59,
-        "solution_x": None,  # multiple argmins
-        "start_criterion": 516,
-        "solution_criterion": 0,
-    },
-    "flosp2tl": {
-        "fun": partial(
-            flosp2,
-            a=np.array([0, 1, 0], dtype=np.float64),
-            b=np.array([0, 1, 1], dtype=np.float64),
-            ra=1e3,
-        ),
-        "start_x": [0] * 59,
-        "solution_x": None,  # multiple argmins
-        "start_criterion": 516,
-        "solution_criterion": 0,
-    },
-    "flosp2tm": {
-        "fun": partial(
-            flosp2,
-            a=np.array([0, 1, 0], dtype=np.float64),
-            b=np.array([0, 1, 1], dtype=np.float64),
-            ra=1e5,
-        ),
-        "start_x": [0] * 59,
-        "solution_x": None,  # multiple argmins
-        "start_criterion": 516,
-        "solution_criterion": 0,
-    },
-    "freurone": {
-        "fun": freurone,
-        "start_x": [0.5, -2] + [0] * 98,
-        "solution_x": solution_x_freurone,
-        "start_criterion": 9.95565e4,
-        "solution_criterion": 1.196458e4,
-    },
-    "hatfldg": {
-        "fun": hatfldg,
-        "start_x": [1] * 25,
-        "solution_x": [0] * 11 + [-1, 1] + [0] * 12,
-        "start_criterion": 27,
-        "solution_criterion": 0,
-    },
-    "hydcar20": {
-        "fun": partial(hydcar, n=20, m=3, k=9),
-        "start_x": get_start_points_hydcar20(),
-        "solution_x": solution_x_hydcar20,
-        "start_criterion": 1341.663,
-        "solution_criterion": 0,
-    },
-    "hydcar6": {
-        "fun": partial(hydcar, n=6, m=3, k=2),
-        "start_x": get_start_points_hydcar6(),
-        "solution_x": solution_x_hydcar6,
-        "start_criterion": 704.1073,
-        "solution_criterion": 0,
-    },
-    "integreq": {
-        "fun": integreq,
-        "start_x": (np.arange(1, 101) / 101 * (np.arange(1, 101) / 101 - 1)).tolist(),
-        "solution_x": solution_x_integreq,
-        "start_criterion": 0.5730503,
-        "solution_criterion": 0,
-    },
-    "luksan11": {
-        "fun": luksan11,
-        "start_x": [-0.8] * 100,
-        "solution_x": [1] * 100,
-        "start_criterion": 626.0640,
-        "solution_criterion": 0,
-    },
-    "luksan12": {
-        "fun": luksan12,
-        "start_x": [-1] * 98,
-        "solution_x": None,
-        "start_criterion": 3.2160e4,
-        "solution_criterion": None,
-        # we found a lower minimum than Cartis and Roberts (2019) at 1651.837;
-        # according to table 3 in their paper, the minimum is at 4292.197.
-        # We suspect, however, that the true optimum is even lower.
-        # That is why we disable this test function for the time being.
-    },
-    "luksan13": {
-        "fun": luksan13,
-        "start_x": [-1] * 98,
-        "solution_x": solution_x_luksan13,
-        "start_criterion": 6.4352e4,
-        "solution_criterion": 24949.67040503685711883,
-        # we found a lower minimum than Cartis and Roberts (2019);
-        # according to table 3 in their paper, the minimum is at 25188.86
-    },
-    "luksan14": {
-        "fun": luksan14,
-        "start_x": [-1] * 98,
-        "solution_x": solution_x_luksan14,
-        "start_criterion": 2.6880e4,
-        "solution_criterion": 123.9235,
-    },
-    "luksan15": {
-        "fun": luksan15,
-        "start_x": [-0.8, 1.2, -1.2, 0.8] * 25,
-        "solution_x": solution_x_luksan15,
-        "start_criterion": 2.701585e4,
-        "solution_criterion": 3.569697,
-    },
-    "luksan16": {
-        "fun": luksan16,
-        "start_x": [-0.8, 1.2, -1.2, 0.8] * 25,
-        "solution_x": solution_x_luksan16,
-        "start_criterion": 1.306848e4,
-        "solution_criterion": 3.569697,
-    },
-    "luksan17": {
-        "fun": luksan17,
-        "start_x": [-0.8, 1.2, -1.2, 0.8] * 25,
-        "solution_x": None,  # multiple argmins
-        "start_criterion": 1.687370e6,
-        "solution_criterion": 0.4931613,
-    },
-    "luksan21": {
-        "fun": luksan21,
-        "start_x": [ih * (ih - 1) for ih in np.arange(1, 101) * (1 / 101)],
-        "solution_x": solution_x_luksan21,
-        "start_criterion": 99.98751,
-        "solution_criterion": 0,
-    },
-    "luksan22": {
-        "fun": luksan22,
-        "start_x": [-1.2 if i % 2 == 0 else 1 for i in range(100)],
-        "solution_x": solution_x_luksan22,
-        "start_criterion": 2.487686e4,
-        "solution_criterion": 872.9230,
-    },
-    "methanb8": {
-        "fun": methane,
-        "start_x": get_start_points_methanb8(),
-        "solution_x": solution_x_methane,
-        "start_criterion": 1.043105,
-        "solution_criterion": 0,
-    },
-    "methanl8": {
-        "fun": methane,
-        "start_x": get_start_points_methanl8(),
-        "solution_x": solution_x_methane,
-        "start_criterion": 4345.100,
-        "solution_criterion": 0,
-    },
-    "morebvne": {
-        "fun": morebvne,
-        "start_x": [t * (t - 1) for t in np.arange(1, 101) * (1 / 101)],
-        "solution_x": solution_x_morebvne,
-        "start_criterion": 3.633100e-4,
-        "solution_criterion": 0,
-    },
-    "msqrta": {
-        "fun": msqrta,
-        "start_x": get_start_points_msqrta(10),
-        "solution_x": solution_x_msqrta,
-        "start_criterion": 212.7162,
-        "solution_criterion": 0,
-    },
-    "msqrtb": {
-        "fun": msqrta,
-        "start_x": get_start_points_msqrta(10, flag=2),
-        "solution_x": solution_x_msqrtb,
-        "start_criterion": 205.0753,
-        "solution_criterion": 0,
-    },
-    "oscigrne": {
-        "fun": oscigrne,
-        "start_x": [-2] + [1] * 99,
-        "solution_x": solution_x_oscigrne,
-        "start_criterion": 6.120720e8,
-        "solution_criterion": 0,
-    },
-    "penalty_1": {
-        "fun": penalty_1,
-        "start_x": list(range(1, 101)),
-        "solution_x": None,
-        "start_criterion": 1.144806e11,
-        "solution_criterion": 9.025000e-9,
-    },
-    "penalty_2": {
-        "fun": penalty_2,
-        "start_x": [0.5] * 100,
-        "solution_x": solution_x_penalty2,
-        "start_criterion": 1.591383e6,
-        "solution_criterion": 0.9809377,
-    },
-    "powellse": {
-        "fun": powell_singular,
-        "start_x": [3.0, -1.0, 0.0, 1] * 25,
-        "solution_x": [0] * 100,
-        "start_criterion": 41875,
-        "solution_criterion": 0,
-    },
-    "qr3d": {
-        "fun": partial(qr3d, m=5),
-        "start_x": get_start_points_qr3d(5),
-        "solution_x": solution_x_qr3d,
-        "start_criterion": 1.2,
-        "solution_criterion": 0,
-        "bounds": Bounds(
-            lower=[-np.inf] * 25
-            + [0 if i == j else -np.inf for i in range(5) for j in range(5)]
-        ),
-    },
-    "qr3dbd": {
-        "fun": partial(qr3dbd, m=5),
-        "start_x": get_start_points_qr3dbd(5),
-        "solution_x": solution_x_qr3dbd,
-        "start_criterion": 1.2,
-        "solution_criterion": 0,
-        "bounds": Bounds(
-            lower=[-np.inf] * 25
-            + [0 if i == j else -np.inf for i in range(5) for j in range(5)]
-        ),
-    },
-    "spmsqrt": {
-        "fun": spmsqrt,
-        "start_x": get_start_points_spmsqrt(34),
-        "solution_x": solution_x_spmsqrt,
-        "start_criterion": 74.33542,
-        "solution_criterion": 0,
-    },
-    "semicn2u": {
-        "fun": semicon2,
-        "start_x": [0] * 100,
-        "solution_x": solution_x_semicon2,
-        "start_criterion": 2.025037e4,
-        "solution_criterion": 0,
-    },
-    "semicon2": {
-        "fun": semicon2,
-        "start_x": [0] * 100,
-        "solution_x": solution_x_semicon2,
-        "start_criterion": 2.025037e4,
-        "solution_criterion": 0,
-        "bounds": Bounds(lower=-5 * np.ones(100), upper=0.2 * 700 * np.ones(100)),
-    },
-    "vardimne": {
-        "fun": vardimne,
-        "start_x": [1 - i / 100 for i in range(1, 101)],
-        "solution_x": [1] * 100,
-        "start_criterion": 1.310584e14,
-        "solution_criterion": 0,
-    },
-    "watsonne": {
-        "fun": watson,
-        "start_x": [0] * 31,
-        "solution_x": solution_x_watson,
-        "start_criterion": 30,
-        "solution_criterion": 0,
-    },
-    "yatpsq_1": {
-        "fun": partial(yatpsq_1, dim_in=10),
-        "start_x": [6] * 100 + [0] * 20,
-        "solution_x": solution_x_yatpsq_1,
-        "start_criterion": 2.073643e6,
-        "solution_criterion": 0,
-    },
-    "yatpsq_2": {
-        "fun": partial(yatpsq_2, dim_in=10),
-        "start_x": [10] * 100 + [0] * 20,
-        "solution_x": solution_x_yatpsq_2,
-        "start_criterion": 1.831687e5,
-        "solution_criterion": 0,
-    },
-}
+def _problem(
+    function: BenchmarkFunction,
+    start_x: list[float],
+    solution_x: list[float] | None,
+    solution_fun: float,
+    bounds: Bounds | None = None,
+) -> BenchmarkProblem:
+    """Create a benchmark problem from the information in the problem table.
 
-
-def get_raw_problems_cartis_roberts() -> dict[str, dict[str, Any]]:
-    """Get the specifications of the Cartis-Roberts benchmark problems.
+    Args:
+        function: The least-squares benchmark function.
+        start_x: The start parameters.
+        solution_x: The parameters at the solution or None if they are not unique.
+        solution_fun: The sum of squared residuals at the solution.
+        bounds: The bounds of the original problem. They are stored in the info of the
+            problem but, as in all previous versions, not passed to the optimizers.
 
     Returns:
-        A dictionary that maps the name of each problem to its specification, which
-        contains the criterion function, the start values and the solution.
+        The benchmark problem. The solution is marked as exact if solution_fun is zero
+        because a sum of squares cannot be smaller. All other solutions are the best
+        known values.
 
     """
-    return CARTIS_ROBERTS_PROBLEMS
+    solution_params = None
+    if solution_x is not None:
+        solution_params = np.array(solution_x, dtype=np.float64)
+
+    return BenchmarkProblem(
+        function=function,
+        start_params=np.array(start_x, dtype=np.float64),
+        solution=BenchmarkSolution(
+            fun=float(solution_fun), params=solution_params, exact=solution_fun == 0
+        ),
+        info={} if bounds is None else {"bounds": bounds},
+    )
+
+
+CARTIS_ROBERTS_PROBLEMS: dict[str, BenchmarkProblem] = {
+    "arglale": _problem(
+        # arglale is the same as linear_full_rank with specific settings
+        function=LinearFullRank(dim_out=400),
+        start_x=[1] * 100,
+        solution_x=[-0.99999952] * 100,
+        solution_fun=300,
+    ),
+    "arglble": _problem(
+        # arglble is the same as linear_rank_one with specific settings
+        function=LinearRankOne(dim_out=400),
+        start_x=[1] * 100,
+        solution_x=None,  # multiple argmins
+        solution_fun=99.62547,
+    ),
+    "argtrig": _problem(
+        function=Argtrig(),
+        start_x=[1 / 100] * 100,
+        solution_x=[0] * 100,
+        solution_fun=0,
+    ),
+    "artif": _problem(
+        function=Artif(),
+        start_x=[1] * 100,
+        solution_x=None,
+        solution_fun=0,
+    ),
+    "arwhdne": _problem(
+        function=Arwhdne(),
+        start_x=[1] * 100,
+        solution_x=[0.706011] * 99 + [0],
+        solution_fun=27.66203,
+    ),
+    "bdvalues": _problem(
+        function=Bdvalues(),
+        start_x=get_start_points_bdvalues(100, 1000),
+        solution_x=solution_x_bdvalues,
+        solution_fun=0,
+    ),
+    "bratu_2d": _problem(
+        function=Bratu2d(alpha=4),
+        start_x=[0] * 64,
+        solution_x=solution_x_bratu_2d,
+        solution_fun=0,
+    ),
+    "bratu_2d_t": _problem(
+        function=Bratu2d(alpha=6.80812),
+        start_x=[0] * 64,
+        solution_x=solution_x_bratu_2d_t,
+        solution_fun=1.8534736e-05,
+    ),
+    "bratu_3d": _problem(
+        function=Bratu3d(alpha=6.80812),
+        start_x=[0] * 27,
+        solution_x=solution_x_bratu_3d,
+        solution_fun=0,
+    ),
+    "brownale": _problem(
+        function=BrownAlmostLinear(),
+        start_x=[0.5] * 100,
+        solution_x=[1] * 100,
+        solution_fun=0,
+    ),
+    "broydn_3d": _problem(
+        function=Broydn3d(),
+        start_x=[-1] * 100,
+        solution_x=solution_x_broydn_3d,
+        solution_fun=0,
+    ),
+    "cbratu_2d": _problem(
+        function=Cbratu2d(),
+        start_x=[0] * (2 * 5 * 5),
+        solution_x=None,  # multiple argmins
+        solution_fun=0,
+    ),
+    "broydn_bd": _problem(
+        function=BroydnBd(),
+        start_x=[1] * 100,
+        solution_x=solution_x_broydn_bd,
+        solution_fun=0,
+    ),
+    "chandheq": _problem(
+        function=Chandheq(),
+        start_x=[1] * 100,
+        solution_x=solution_x_chandheq,
+        solution_fun=0,
+        bounds=Bounds(lower=np.zeros(100)),
+    ),
+    "chemrcta": _problem(
+        function=Chemrcta(),
+        start_x=[1] * 100,
+        solution_x=None,
+        solution_fun=0,
+        bounds=Bounds(lower=np.concatenate([np.zeros(50), 1e-7 * np.ones(50)])),
+    ),
+    "chemrctb": _problem(
+        function=Chemrctb(),
+        start_x=[1] * 100,
+        # With equal parameters, all residuals except the first are zero up to a term of
+        # about 1e-215. The first one is zero if the parameters are 5 / 104.
+        solution_x=[5 / 104] * 100,
+        # According to table 3 in Cartis and Roberts (2019), the minimum is at
+        # 1.404424e-3. This is a local minimum.
+        solution_fun=0,
+        bounds=Bounds(lower=1e-7 * np.ones(100)),
+    ),
+    "chnrsbne": _problem(
+        function=Chnrsbne(),
+        start_x=[-1] * 50,
+        solution_x=[1] * 50,
+        solution_fun=0,
+    ),
+    "drcavty1": _problem(
+        function=Drcavty(r=500),
+        start_x=[0] * 100,
+        solution_x=solution_x_drcavty1,
+        solution_fun=0,
+    ),
+    "drcavty2": _problem(
+        function=Drcavty(r=1000),
+        start_x=[0] * 100,
+        solution_x=None,  # multiple argmins
+        # According to table 3 in Cartis and Roberts (2019), the minimum is at
+        # 5.449602e-3. This is a local minimum.
+        solution_fun=0,
+    ),
+    "drcavty3": _problem(
+        function=Drcavty(r=4500),
+        start_x=[0] * 100,
+        solution_x=None,  # multiple argmins
+        solution_fun=0,
+    ),
+    "eigena": _problem(
+        function=Eigen(matrix=np.diag(np.arange(1.0, 11.0))),
+        start_x=[1] * 10 + np.eye(10).flatten().tolist(),
+        solution_x=[*np.arange(1, 11).tolist(), 1] + ([0] * 10 + [1]) * 9,
+        solution_fun=0,
+        bounds=Bounds(lower=np.zeros(110)),
+    ),
+    "eigenb": _problem(
+        function=Eigen(matrix=_create_tridiagonal_matrix(-1, 2, -1, dim=10)),
+        start_x=[1] * 10 + np.eye(10).flatten().tolist(),
+        solution_x=None,  # multiple argmins
+        solution_fun=0,
+    ),
+    "flosp2hh": _problem(
+        function=Flosp2(a=(1, 0, -1), b=(1, 0, -1), ra=1e7),
+        start_x=[0] * 59,
+        solution_x=None,  # multiple argmins
+        solution_fun=1 / 3,
+    ),
+    "flosp2hl": _problem(
+        function=Flosp2(a=(1, 0, -1), b=(1, 0, -1), ra=1e3),
+        start_x=[0] * 59,
+        solution_x=None,  # multiple argmins
+        solution_fun=1 / 3,
+    ),
+    "flosp2hm": _problem(
+        function=Flosp2(a=(1, 0, -1), b=(1, 0, -1), ra=1e5),
+        start_x=[0] * 59,
+        solution_x=None,  # multiple argmins
+        solution_fun=1 / 3,
+    ),
+    "flosp2th": _problem(
+        function=Flosp2(a=(0, 1, 0), b=(0, 1, 1), ra=1e7),
+        start_x=[0] * 59,
+        solution_x=None,  # multiple argmins
+        solution_fun=0,
+    ),
+    "flosp2tl": _problem(
+        function=Flosp2(a=(0, 1, 0), b=(0, 1, 1), ra=1e3),
+        start_x=[0] * 59,
+        solution_x=None,  # multiple argmins
+        solution_fun=0,
+    ),
+    "flosp2tm": _problem(
+        function=Flosp2(a=(0, 1, 0), b=(0, 1, 1), ra=1e5),
+        start_x=[0] * 59,
+        solution_x=None,  # multiple argmins
+        solution_fun=0,
+    ),
+    "freurone": _problem(
+        function=Freurone(),
+        start_x=[0.5, -2] + [0] * 98,
+        solution_x=solution_x_freurone,
+        # According to table 3 in Cartis and Roberts (2019), the minimum is at
+        # 1.196458e4. This is a local minimum.
+        solution_fun=137.6462431446852,
+    ),
+    "hatfldg": _problem(
+        function=Hatfldg(),
+        start_x=[1] * 25,
+        solution_x=[0] * 11 + [-1, 1] + [0] * 12,
+        solution_fun=0,
+    ),
+    "hydcar20": _problem(
+        function=Hydcar(n=20, m=3, k=9),
+        start_x=get_start_points_hydcar20(),
+        solution_x=solution_x_hydcar20,
+        solution_fun=0,
+    ),
+    "hydcar6": _problem(
+        function=Hydcar(n=6, m=3, k=2),
+        start_x=get_start_points_hydcar6(),
+        solution_x=solution_x_hydcar6,
+        solution_fun=0,
+    ),
+    "integreq": _problem(
+        function=Integreq(),
+        start_x=(np.arange(1, 101) / 101 * (np.arange(1, 101) / 101 - 1)).tolist(),
+        solution_x=solution_x_integreq,
+        solution_fun=0,
+    ),
+    "luksan11": _problem(
+        function=Luksan11(),
+        start_x=[-0.8] * 100,
+        solution_x=[1] * 100,
+        solution_fun=0,
+    ),
+    "luksan12": _problem(
+        function=Luksan12(),
+        start_x=[-1] * 98,
+        solution_x=solution_x_luksan12,
+        # According to table 3 in Cartis and Roberts (2019), the minimum is at 4292.197.
+        # This is a local minimum.
+        solution_fun=1646.6864929207388,
+    ),
+    "luksan13": _problem(
+        function=Luksan13(),
+        start_x=[-1] * 98,
+        solution_x=solution_x_luksan13,
+        solution_fun=25188.859589645166,
+    ),
+    "luksan14": _problem(
+        function=Luksan14(),
+        start_x=[-1] * 98,
+        solution_x=solution_x_luksan14,
+        solution_fun=123.9235,
+    ),
+    "luksan15": _problem(
+        function=Luksan15(),
+        start_x=[-0.8, 1.2, -1.2, 0.8] * 25,
+        solution_x=solution_x_luksan15,
+        solution_fun=3.569697,
+    ),
+    "luksan16": _problem(
+        function=Luksan16(),
+        start_x=[-0.8, 1.2, -1.2, 0.8] * 25,
+        solution_x=None,  # multiple argmins
+        solution_fun=3.569697,
+    ),
+    "luksan17": _problem(
+        function=Luksan17(),
+        start_x=[-0.8, 1.2, -1.2, 0.8] * 25,
+        solution_x=None,  # multiple argmins
+        solution_fun=0.4931613,
+    ),
+    "luksan21": _problem(
+        function=Luksan21(),
+        start_x=[ih * (ih - 1) for ih in np.arange(1, 101) * (1 / 101)],
+        solution_x=solution_x_luksan21,
+        solution_fun=0,
+    ),
+    "luksan22": _problem(
+        function=Luksan22(),
+        start_x=[-1.2 if i % 2 == 0 else 1 for i in range(100)],
+        solution_x=solution_x_luksan22,
+        # The function has lower values if the last parameters are very large and each
+        # of them is the square of the previous one, but no minimum was found there. In
+        # Cartis and Roberts (2019), the minimum is at 872.9230 because the last
+        # parameter is missing in the last residual.
+        solution_fun=873.9145987353877,
+    ),
+    "methanb8": _problem(
+        function=Methane(),
+        start_x=get_start_points_methanb8(),
+        solution_x=solution_x_methane,
+        solution_fun=0,
+    ),
+    "methanl8": _problem(
+        function=Methane(),
+        start_x=get_start_points_methanl8(),
+        solution_x=solution_x_methane,
+        solution_fun=0,
+    ),
+    "morebvne": _problem(
+        function=Morebvne(),
+        start_x=[t * (t - 1) for t in np.arange(1, 101) * (1 / 101)],
+        solution_x=solution_x_morebvne,
+        solution_fun=0,
+    ),
+    "msqrta": _problem(
+        function=Msqrta(
+            matrix=np.linalg.matrix_power(get_solution_msqrta(10), 2),
+        ),
+        start_x=get_start_points_msqrta(10),
+        solution_x=None,  # multiple argmins
+        solution_fun=0,
+    ),
+    "msqrtb": _problem(
+        function=Msqrta(
+            matrix=np.linalg.matrix_power(get_solution_msqrta(10, flag=2), 2),
+        ),
+        start_x=get_start_points_msqrta(10, flag=2),
+        solution_x=None,  # multiple argmins
+        solution_fun=0,
+    ),
+    "oscigrne": _problem(
+        function=Oscigrne(),
+        start_x=[-2] + [1] * 99,
+        solution_x=[1] * 100,
+        solution_fun=0,
+    ),
+    "penalty_1": _problem(
+        function=Penalty1(),
+        start_x=list(range(1, 101)),
+        solution_x=[0.050009497198953055] * 100,
+        # In Cartis and Roberts (2019), the minimum is at 9.025e-9 because the CUTEst
+        # problem PENLT1NE uses a factor of 1e-5 instead of its square root.
+        solution_fun=0.0009024909768042963,
+    ),
+    "penalty_2": _problem(
+        function=Penalty2(),
+        start_x=[0.5] * 100,
+        solution_x=solution_x_penalty2,
+        solution_fun=0.9809377,
+    ),
+    "powellse": _problem(
+        function=ExtendedPowellSingular(),
+        start_x=[3.0, -1.0, 0.0, 1] * 25,
+        solution_x=[0] * 100,
+        solution_fun=0,
+    ),
+    "qr3d": _problem(
+        function=Qr3d(m=5),
+        start_x=get_start_points_qr3d(5),
+        solution_x=solution_x_qr3d,
+        solution_fun=0,
+        bounds=Bounds(
+            lower=np.concatenate(
+                [
+                    np.full(25, -np.inf),
+                    np.where(np.equal(*np.triu_indices(5)), 0, -np.inf),
+                ]
+            )
+        ),
+    ),
+    "qr3dbd": _problem(
+        function=Qr3dbd(),
+        start_x=get_start_points_qr3dbd(5),
+        solution_x=solution_x_qr3dbd,
+        solution_fun=0,
+        bounds=Bounds(
+            lower=np.concatenate(
+                [
+                    np.full(25, -np.inf),
+                    np.where(np.equal(*_get_qr3dbd_positions()), 0, -np.inf),
+                ]
+            )
+        ),
+    ),
+    "spmsqrt": _problem(
+        function=Spmsqrt(),
+        start_x=get_start_points_spmsqrt(34),
+        solution_x=solution_x_spmsqrt,
+        solution_fun=0,
+    ),
+    "semicn2u": _problem(
+        function=Semicon2(),
+        start_x=[0] * 100,
+        solution_x=solution_x_semicon2,
+        solution_fun=0,
+    ),
+    "semicon2": _problem(
+        function=Semicon2(),
+        start_x=[0] * 100,
+        solution_x=solution_x_semicon2,
+        solution_fun=0,
+        bounds=Bounds(lower=-5 * np.ones(100), upper=(0.2 * 700 + 5) * np.ones(100)),
+    ),
+    "vardimne": _problem(
+        function=Vardimne(),
+        start_x=[1 - i / 100 for i in range(1, 101)],
+        solution_x=[1] * 100,
+        solution_fun=0,
+    ),
+    "watsonne": _problem(
+        function=Watson(),
+        start_x=[0] * 31,
+        solution_x=solution_x_watson,
+        solution_fun=0,
+    ),
+    "yatpsq_1": _problem(
+        function=Yatpsq1(dim_in=10),
+        start_x=[6] * 100 + [0] * 20,
+        solution_x=None,  # multiple argmins
+        solution_fun=0,
+    ),
+    "yatpsq_2": _problem(
+        function=Yatpsq2(dim_in=10),
+        start_x=[10] * 100 + [0] * 20,
+        solution_x=None,  # multiple argmins
+        solution_fun=0,
+    ),
+}

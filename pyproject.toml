@@ -175,6 +175,7 @@ extend-ignore = [
 "docs/source/*" = ["B018"]
 "src/optimagic/algorithms.py" = ["E501"]
 "docs/*" = ["ANN"]
+".tools/benchmark_references/*" = ["ANN"]
 "tests/*" = ["ANN"]
 "src/optimagic/benchmarking/benchmark_reports.py" = ["ANN"]
 "src/optimagic/benchmarking/cartis_roberts.py" = ["ANN"]

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from optimagic import constraints, mark, sandbox, timing, utilities
+from optimagic import benchmarking, constraints, mark, sandbox, timing, utilities
 from optimagic.algorithms import algos
 from optimagic.benchmarking.benchmark_reports import (
     convergence_report,
@@ -42,6 +42,7 @@ from optimagic.optimization.fun_value import (
 from optimagic.optimization.history import History
 from optimagic.optimization.multistart_options import MultistartOptions
 from optimagic.optimization.optimize import maximize, minimize
+from optimagic.optimization.optimize_options import OptimizeOptions
 from optimagic.optimization.optimize_result import OptimizeResult
 from optimagic.optimizers import pygad
 from optimagic.parameters.bounds import Bounds
@@ -68,6 +69,8 @@ __all__ = [
     "second_derivative",
     "run_benchmark",
     "get_benchmark_problems",
+    "benchmarking",
+    "OptimizeOptions",
     "profile_plot",
     "convergence_plot",
     "convergence_report",

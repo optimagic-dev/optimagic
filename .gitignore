@@ -139,3 +139,6 @@ src/estimagic/_version.py
 src/optimagic/_version.py
 
 *.~lock.*
+
+# CUTEst files that are downloaded to create reference values for tests
+.tools/benchmark_references/sif_files/

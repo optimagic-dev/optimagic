@@ -10,6 +10,30 @@ releases are available on [Anaconda.org](https://anaconda.org/optimagic-dev/opti
 This release adds experimental support for **SciPy-style callbacks**, replaces pybaum by
 **optree** for pytree handling and uses **pydantic** to validate algorithm options.
 
+- {gh}`751` Adds typed benchmark problems as proposed in EP-02. A `BenchmarkFunction`
+  holds the objective function, its closed form derivatives and properties like
+  convexity; a `BenchmarkProblem` combines it with start parameters, an optional known
+  solution, noise and scaling. `run_benchmark` returns `BenchmarkResult` objects and
+  accepts `OptimizeOptions`. The new benchmark classes are in the namespace
+  `om.benchmarking`. All shipped benchmark functions have closed form derivatives, which
+  `run_benchmark` uses by default for problems without noise. This changes the results of
+  derivative based optimizers; set `use_closed_form_jac=False` in `OptimizeOptions` to
+  use numerical derivatives. Lists of algorithms and dictionaries of `minimize`
+  arguments in `run_benchmark`, as well as the noise and scaling options of
+  `get_benchmark_problems`, are deprecated and will be removed in version 0.7.0
+  ({ghuser}`janosg`).
+- {gh}`751` Fixes errors in the benchmark problems, which were found by comparing all
+  problems with their original definitions. Benchmark results for these problems are not
+  comparable with previous versions. In the Cartis-Roberts set, the functions of
+  `bratu_3d`, `cbratu_2d`, `chandheq`, `drcavty1` to `drcavty3`, `eigena`, `eigenb`, the
+  six `flosp2` problems, `hydcar6`, `hydcar20`, `integreq`, `luksan13`, `luksan22`,
+  `morebvne`, `msqrta`, `msqrtb`, `oscigrne` and `penalty_1` were wrong. `spmsqrt`
+  contained residuals that are always zero. The best known values of `chemrctb`,
+  `freurone` and `luksan12` are lower than before. The solution parameters of `arglble`,
+  `luksan16`, `yatpsq_1` and `yatpsq_2` were removed because they are not unique. In the
+  More-Wild set, the start parameters of the `mancino` problems were rounded too much,
+  the solution parameters of `watson_12` were imprecise and the solution of the
+  `freudenstein_roth` problems was a local minimum ({ghuser}`janosg`).
 - {gh}`749` Supports pandas 3 and Python 3.15 and drops Python 3.12. Following
   [SPEC 0](https://scientific-python.org/specs/spec-0000/), the minimum supported
   versions are now Python 3.13, numpy 2.2, scipy 1.15, pandas 2.3 and plotly 6.0. Fixes
