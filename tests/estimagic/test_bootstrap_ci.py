@@ -43,7 +43,7 @@ def expected():
         ]
     )
     out["basic_ci"] = np.array([[1.775, 3.0], [6.0, 8.225]])
-    out["bc_ci"] = np.array([[2, 3.2342835077057543], [5.877526959881923, 8]])
+    out["bc_ci"] = np.array([[2, 3.2431809763393855], [5.823074432445328, 8]])
     out["t_ci"] = np.array([[1.775, 3], [6.0, 8.225]])
 
     return out
@@ -78,6 +78,17 @@ def test_ci(outcome, method, setup, expected):
 
     aaae(lower, expected[method + "_ci"][:, 0])
     aaae(upper, expected[method + "_ci"][:, 1])
+
+
+@pytest.mark.parametrize("ci_level", [0.5, 0.9, 0.95, 0.99])
+def test_bc_ci_equals_percentile_ci_without_bias(ci_level):
+    # Half of the estimates are below the base outcome, so there is no bias to correct.
+    estimates = np.linspace(-1, 1, 1_000).reshape(-1, 1)
+
+    got = calculate_ci([0.0], estimates, ci_method="bc", ci_level=ci_level)
+    expected = calculate_ci([0.0], estimates, ci_method="percentile", ci_level=ci_level)
+
+    aaae(got, expected)
 
 
 def test_check_inputs_data():
