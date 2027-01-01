@@ -201,6 +201,27 @@ def test_minimize_ignores_invalid_least_squares_jac_of_fixed_params(invalid_valu
 
 
 @pytest.mark.parametrize("invalid_value", [np.nan, np.inf, -np.inf])
+def test_minimize_ignores_invalid_constraint_jac_of_fixed_params(invalid_value):
+    res = minimize(
+        fun=lambda x: x @ x,
+        params=np.array([1.0, 2.0, 3.0]),
+        algorithm="scipy_slsqp",
+        jac=lambda x: 2 * x,
+        constraints=[
+            om.FixedConstraint(selector=lambda x: x[0]),
+            om.NonlinearConstraint(
+                selector=lambda x: x,
+                func=lambda x: x.sum(),
+                derivative=lambda x: np.array([invalid_value, 1.0, 1.0]),
+                lower_bound=4.0,
+            ),
+        ],
+    )
+
+    aaae(res.params, np.array([1.0, 1.5, 1.5]))
+
+
+@pytest.mark.parametrize("invalid_value", [np.nan, np.inf, -np.inf])
 def test_minimize_with_invalid_jac_of_free_params_and_fixed_params(
     invalid_value, params
 ):
