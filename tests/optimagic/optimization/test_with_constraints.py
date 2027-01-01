@@ -456,3 +456,69 @@ def test_covariance_constraint_in_2_by_2_case():
 
     expected = np.array([-13.0213351, 2.82611417, 0.09515704, 2.37867869])
     aaae(result.params, expected, decimal=4)
+
+
+# The first parameter of a covariance constraint is a variance, the first parameter of a
+# sdcorr constraint is a standard deviation. Both can be fixed or have bounds.
+# name: (constraint, start params, optimum without a fix or bounds, lower and upper
+# bound of the first parameter)
+FIRST_PARAMETER_CASES = {
+    "covariance": (
+        om.FlatCovConstraint(),
+        np.array([5.0, 0.1, 2.0, 0.2, 0.3, 3.0]),
+        np.array([1.0, 0.3, 2.5, 0.2, 0.4, 3.5]),
+        (4.0, 9.0),
+    ),
+    "sdcorr": (
+        om.FlatSDCorrConstraint(),
+        np.array([2.5, 2.0, 3.0, 0.1, 0.2, 0.3]),
+        np.array([1.0, 1.5, 2.5, 0.2, 0.1, 0.3]),
+        (2.0, 3.0),
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    "constraint, start, target, first_bounds",
+    list(FIRST_PARAMETER_CASES.values()),
+    ids=list(FIRST_PARAMETER_CASES),
+)
+def test_fixed_first_parameter_of_covariance_and_sdcorr_constraints(
+    constraint, start, target, first_bounds
+):
+    res = minimize(
+        fun=lambda x: np.sum((x - target) ** 2),
+        params=start,
+        algorithm="scipy_lbfgsb",
+        constraints=[constraint, om.FixedConstraint(lambda x: x[0])],
+        algo_options={"convergence.ftol_rel": 1e-12},
+    )
+
+    aaae(res.params, [start[0], *target[1:]], decimal=4)
+
+
+@pytest.mark.parametrize("binding", ["lower", "upper"])
+@pytest.mark.parametrize(
+    "constraint, start, target, first_bounds",
+    list(FIRST_PARAMETER_CASES.values()),
+    ids=list(FIRST_PARAMETER_CASES),
+)
+def test_bounds_on_first_parameter_of_covariance_and_sdcorr_constraints(
+    constraint, start, target, first_bounds, binding
+):
+    lower, upper = np.full(6, -np.inf), np.full(6, np.inf)
+    lower[0], upper[0] = first_bounds
+    # the first parameter wants to go below the lower or above the upper bound
+    target = np.array([1.0 if binding == "lower" else 20.0, *target[1:]])
+    expected_first = first_bounds[0] if binding == "lower" else first_bounds[1]
+
+    res = minimize(
+        fun=lambda x: np.sum((x - target) ** 2),
+        params=start,
+        algorithm="scipy_lbfgsb",
+        constraints=constraint,
+        bounds=Bounds(lower=lower, upper=upper),
+        algo_options={"convergence.ftol_rel": 1e-12},
+    )
+
+    aaae(res.params, [expected_first, *target[1:]], decimal=4)

@@ -241,6 +241,16 @@ def _create_internal_bounds(lower, upper, constraints):
             dim = number_of_triangular_elements_to_dimension(len(constr["index"]))
             diag_positions = [0, *np.cumsum(range(2, dim + 1)).tolist()]
             diag_indices = np.array(constr["index"])[diag_positions].tolist()
+            if constr["type"] == "covariance":
+                # Only the first parameter can have bounds. For a covariance constraint
+                # it is a variance, whereas the internal parameter is its square root.
+                # Bounds that are not positive stay as they are: such a lower bound is
+                # replaced by the lower bound of the diagonal below and a negative upper
+                # bound cannot be satisfied on either scale.
+                first = constr["index"][0]
+                for bound in int_lower, int_upper:
+                    if bound[first] > 0:
+                        bound[first] = np.sqrt(bound[first])
             bd = constr.get("regularization", 0)
             bd = np.sqrt(bd) if constr["type"] == "covariance" else bd
             int_lower[diag_indices] = np.maximum(int_lower[diag_indices], bd)
@@ -320,7 +330,11 @@ def _create_internal_fixed_value(fixed_values, constraints):
     for constr in constraints:
         if constr["type"] == "probability":
             int_fix[constr["index"][-1]] = 1
-        elif constr["type"] in ["covariance", "sdcorr"]:
+        elif constr["type"] == "covariance":
+            # The first internal parameter is the first element of the Cholesky factor
+            # of the covariance matrix, i.e. the square root of the first variance. For
+            # a sdcorr constraint this is the first standard deviation, so its fixed
+            # value needs no transformation.
             int_fix[constr["index"][0]] = np.sqrt(int_fix[constr["index"][0]])
         elif constr["type"] == "linear":
             int_fix[constr["index"]] = np.nan

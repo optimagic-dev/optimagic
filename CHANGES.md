@@ -11,6 +11,14 @@ This release **removes all functionality that was deprecated in version `0.5.0`*
 experimental support for **SciPy-style callbacks**, replaces pybaum by **optree** for
 pytree handling and uses **pydantic** to validate algorithm options.
 
+- {gh}`775` Fixes how a fixed value and bounds of the first parameter of a
+  `FlatSDCorrConstraint` or `FlatCovConstraint` are handled. A fixed first standard
+  deviation of a `FlatSDCorrConstraint` was replaced by its square root, e.g. by 1.41
+  if it was fixed at 2. Bounds on the first variance of a `FlatCovConstraint` were
+  applied to the standard deviation, e.g. bounds of 4 and 9 restricted the variance to
+  values between 16 and 81. Constraints that optimagic enforces with bounds alone were
+  not affected, i.e. those where all correlations or covariances are fixed at zero and
+  a `FlatSDCorrConstraint` for two variables ({ghuser}`janosg`).
 - {gh}`749` Supports pandas 3 and Python 3.15 and drops Python 3.12. Following
   [SPEC 0](https://scientific-python.org/specs/spec-0000/), the minimum supported
   versions are now Python 3.13, numpy 2.2, scipy 1.15, pandas 2.3 and plotly 6.0. Fixes
