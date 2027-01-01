@@ -1,8 +1,10 @@
 # 25. Documentation on comparing optimizers
 
 **Needs:** [14](pr-14-extend-profile-plot.md) to
-[20](pr-20-benchmark-summary-and-comparison-plot.md). Benchmark sets are added when they
-are finished.
+[20](pr-20-benchmark-summary-and-comparison-plot.md). Benchmark sets, `stopping_report`
+([number 37](pr-37-stopping-report.md)) and `improvement_report`
+([number 28](pr-28-improvement-report.md)) are added to the guide when they are
+finished.
 
 ## Changes
 
@@ -58,8 +60,12 @@ Most of these points follow the recommendations of
   `run_benchmark` unless you only use one cost model with higher prices. If a plot uses
   lower prices than the run, lines become dashed early. The guide shows this with one
   example, see the section on [budgets](#ep04-budgets).
-- **Strict tolerances need a strict target.** Runs end when nine digits are correct. Set
-  `target_precision` if you judge with a stricter tolerance.
+- **Strict tolerances need a strict target.** Runs end when seven digits of the function
+  value are correct. Set `target_y_precision` if you judge with a stricter tolerance.
+- **If accurate parameters matter, use a stricter tolerance.** Results are only judged
+  by function values. On problems with a unique solution whose function value clearly
+  reacts to all parameters, two more digits in the function value give about one more
+  digit in the parameters.
 - **Use several repetitions for random algorithms.**
 - **Save the results**, and merge them with later runs instead of running everything
   again.

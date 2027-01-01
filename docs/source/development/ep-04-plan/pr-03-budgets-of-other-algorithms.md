@@ -1,6 +1,8 @@
 # 3. Fix other algorithms that don't respect budgets
 
-**Needs:** nothing.
+**Needs:** nothing. It uses the test from
+[number 2](pr-02-budgets-of-pygmo-algorithms.md). Whichever of the two is merged first
+adds the test.
 
 ## Changes
 

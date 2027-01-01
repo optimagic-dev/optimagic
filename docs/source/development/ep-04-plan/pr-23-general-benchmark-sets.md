@@ -37,9 +37,12 @@ If a set has more than 40 new functions, it is divided into several pull request
    The global sets don't get them.
 1. **Test them against the original** in optimagic-rust, with stored reference values
    for function values, first and second derivatives.
-1. **Calculate and check the solutions**, see [below](#ep04-plan-solutions), and run the
-   script for [well identified problems](pr-12-judging-results-and-cost-models.md). Both
-   tables are part of the pull request.
+1. **Calculate and check the solutions**, see [below](#ep04-plan-solutions). The table
+   with the results is part of the pull request.
+
+The pull requests for the global sets add the copyright notices of COCO and SciPy to the
+file from [number 21](pr-21-information-in-benchmark-function.md), see the section on
+[licenses](#ep04-licenses).
 
 Use all functions that meet the criteria, also if there are more than the 160 that the
 EP aims for. The time per evaluation is not a criterion.
@@ -57,9 +60,9 @@ names only differ in a number or in the endings `LS` and `NE` count as one funct
 except for the collections of Hock and Schittkowski, Lukšan, and Moré, Garbow and
 Hillstrom. This is only an estimate.
 
-**S2MPJ differs from the original CUTEst definition for ten problems.** They are listed
-in the section on [existing projects](#ep04-existing-projects). Use the original files
-for them. Some CUTEst files contradict the source they cite.
+**S2MPJ differs from the original CUTEst definition for ten problems.** The section on
+[rewriting problems](#ep04-rewriting) links to the list. Use the original files for
+them. Some CUTEst files contradict the source they cite.
 [Number 33](pr-33-correct-benchmark-functions.md) lists examples in `cartis_roberts.py`
 and follows the source.
 

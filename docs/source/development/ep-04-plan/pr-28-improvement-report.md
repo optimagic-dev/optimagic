@@ -54,8 +54,9 @@ The report has one row for each group that occurs in the results and the columns
   ones. The intervals from the t distribution reached 95 and 90 percent. With 40
   families, both were between 93 and 94 percent.
 - **A group with fewer than three families** gets no interval.
-- **Repetitions:** Use the median cost over the repetitions of an optimizer on a problem
-  first.
+- **Repetitions:** Average the logarithm of the cost over the repetitions of an
+  optimizer on a problem first, as `cost_score` does. See the rules in
+  [number 17](pr-17-repetitions.md).
 
 ## Done when
 

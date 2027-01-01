@@ -1,6 +1,7 @@
 # 19. Add `accuracy_plot`
 
-**Needs:** [12](pr-12-judging-results-and-cost-models.md).
+**Needs:** [12](pr-12-judging-results-and-cost-models.md), and [13](pr-13-budgets.md)
+for `target_y_precision`.
 
 ## Changes
 
@@ -19,7 +20,7 @@ The example in the EP was drawn with a prototype:
   `get_solution_costs`.
 - **Lines:** The share is calculated on a grid of digits, and the points are connected,
   like the sloped lines in `profile_plot`.
-- **Axis:** The x-axis ends at the `target_precision` of the results, which is nine
+- **Axis:** The x-axis ends at the `target_y_precision` of the results, which is seven
   digits by default. `run_benchmark` ends runs there, see [number 13](pr-13-budgets.md),
   so more digits are not informative. Without a target, the axis ends at ten digits.
   Problems that were solved exactly are counted at every number of digits.

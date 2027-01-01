@@ -1,7 +1,8 @@
 # 36. Multistart in benchmarks
 
 **Needs:** [7](pr-07-complete-histories.md), [8](pr-08-create-optimize-result.md),
-[11](pr-11-benchmark-results.md) and [13](pr-13-budgets.md).
+[10](pr-10-cost-models-in-history-plots.md), [11](pr-11-benchmark-results.md) and
+[13](pr-13-budgets.md).
 
 ## Changes
 
@@ -46,6 +47,9 @@ themselves.
   during a local optimization, the evaluations of all local optimizations so far are
   kept.
 - **`OptimizeResult.history` does not change.**
+- **Stable file format:** The format of [number 16](pr-16-save-and-load-results.md) has
+  to store the combined history, because it is the one that is judged. Whichever of the
+  two pull requests is merged later adds it.
 - **History plots:** For results in memory, `_get_stacked_local_histories` and
   `_prepend_exploration` in `visualization/history_plots.py` are replaced by the new
   history. Optimizations that are read from a log file keep using them until

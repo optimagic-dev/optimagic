@@ -71,8 +71,7 @@ identical and the average difference was at most 6 percent. A change that really
   example the mean of the outcome times a regressor. The weighting matrix is diagonal.
 - **Known solution:** The moments in the data are simulated with the true parameters and
   the same random numbers. The minimum is zero at the true parameters. It is not unique
-  if the function is flat around it, so results are not judged by parameters
-  (`identified=False`).
+  if the function is flat around it.
 - **Three types of problems:** discrete outcomes lead to jumps, outcomes that are cut
   off lead to kinks, and continuous outcomes to smooth functions. The set mainly
   contains the first two. The documentation states the type of each problem.

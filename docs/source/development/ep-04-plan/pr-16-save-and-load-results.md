@@ -85,7 +85,6 @@ class StoredArrays(TypedDict):
     overhead: NDArray[np.float64]
     constraint_time: NDArray[np.float64]
 
-    params_distance: NotRequired[NDArray[np.float64]]
     constraint_violation: NotRequired[NDArray[np.float64]]
 
     params: NotRequired[NDArray[np.float64]]
@@ -111,8 +110,9 @@ class StoredArrays(TypedDict):
   optimagic knows raises an error that names both versions.
 - **Later pull requests** add their fields to the format, for example
   [number 12](pr-12-judging-results-and-cost-models.md), [number 13](pr-13-budgets.md),
-  [number 17](pr-17-repetitions.md) and [number 37](pr-37-stopping-report.md). If one of
-  them is merged first, its fields are part of this pull request.
+  [number 17](pr-17-repetitions.md), [number 36](pr-36-multistart-in-benchmarks.md) and
+  [number 37](pr-37-stopping-report.md). If one of them is merged first, its fields are
+  part of this pull request.
 
 ## Be careful
 

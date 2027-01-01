@@ -28,11 +28,15 @@ the EP does not decide:
   `None`, it is `"problem"` for at most 60 problems and `"family"` for more. Names are
   only drawn for at most 60 columns. Backends that can show text when the mouse is over
   a cell always show the name there.
+- **Until families exist** ([number 27](pr-27-training-validation-test.md)), each
+  function is its own family.
 - **A column for a family** shows the geometric mean of the costs of all its problems
   that the optimizer solved. If it did not solve all of them, the cell also gets a dot.
   If it solved none, the cell looks like an unsolved problem.
 - **Repetitions:** A cell shows the median cost of the repetitions that solved the
-  problem. If fewer than half of them did, the problem counts as unsolved.
+  problem. If fewer than half of them did, the problem counts as unsolved. This is only
+  how a cell is drawn. Scores and reports follow the rules in
+  [number 17](pr-17-repetitions.md).
 - **`return_data=True`** returns one row per optimizer and problem, also if the plot
   shows families.
 

@@ -40,8 +40,10 @@ def stopping_report(
   point reaches the tolerance, otherwise infinite. If this cost is above `max_cost`, the
   problem is unsolved.
 - **Runs that were ended at the budget** have no returned point. They count as unsolved,
-  also if an evaluated point reached the tolerance. An optimizer that never stops is
-  useless for a user who waits for the result.
+  also if an evaluated point reached the tolerance. The same applies if the optimizer
+  returned because its own limit for evaluations or iterations was reached. Such a run
+  also has `end="budget"`, see [number 13](pr-13-budgets.md). An optimizer that never
+  stops is useless for a user who waits for the result.
 - **Runs with an error** count as unsolved.
 - **Wrong kind of run:** `judged_point="returned"` raises an error if a result has
   `disable_convergence=True`. A plot or report that contains results with both values of
@@ -59,4 +61,5 @@ def stopping_report(
 - With `judged_point="returned"`, the cost of a solved problem is never lower than with
   `"best_evaluated"`.
 - The guide on [developing algorithms](pr-29-guide-on-developing-algorithms.md) gets a
-  section on tuning convergence criteria.
+  section on tuning convergence criteria. If the guide does not exist yet, number 29
+  adds the section.

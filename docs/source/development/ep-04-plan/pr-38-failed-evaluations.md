@@ -134,7 +134,8 @@ It forces both ways for every algorithm, independent of the field.
   seed, and balls that contain the start parameters or the solution are drawn again.
   Random algorithms run with three seeds, and each run counts as a case.
 - **Budget:** `2000 * sqrt(n + 1)` evaluations, counted with the cost model
-  `"autodiff"`.
+  `"autodiff"`. The script counts the costs itself, because this pull request does not
+  need the cost models of [number 9](pr-09-cost-models.md).
 - **Solved** means that the function value at the returned parameters differs from the
   one at the solution by at most `1e-6` times the difference between start and solution.
   For global algorithms, it is `1e-2`.

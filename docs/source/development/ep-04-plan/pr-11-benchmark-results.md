@@ -9,7 +9,9 @@ Add `BenchmarkResults`, `BenchmarkKey`, `BenchmarkProblemInfo` and `BenchmarkRun
 with the methods `merge`, `subset` and `rename_optimizers`. Add `BenchmarkResult`, which
 replaces the dictionary for a single result. `run_benchmark` returns the new class. All
 plots and reports only need `results`. The argument `problems` is deprecated. Unfinished
-results are kept. `OptimizeOptions` gets `error_handling`.
+results are kept. The argument `error_handling` of `run_benchmark` is deprecated: the
+benchmark always goes on after an error. Until it is removed, `"raise"` still stops the
+benchmark and both values show a `FutureWarning`.
 
 ## Files
 
@@ -19,9 +21,9 @@ results are kept. `OptimizeOptions` gets `error_handling`.
 ## Be careful
 
 - `BenchmarkProblemInfo` also describes difficulties and attributes that are added later
-  (`family`, `split`, `function_version`, `start_violation`, `jumps`,
+  (`family`, `split`, `function_version`, `shift`, `start_violation`, `jumps`,
   `undefined_regions`). Each pull request that adds one of them extends the class.
-- **`BenchmarkRunInfo`** gets `max_cost`, `cost_model` and `target_precision` in
+- **`BenchmarkRunInfo`** gets `max_cost`, `cost_model` and `target_y_precision` in
   [number 13](pr-13-budgets.md). Until then, it contains `max_evaluations`.
 - **`end`** only has the values `"stopped"` and `"error"` in this pull request.
   [Number 13](pr-13-budgets.md) adds `"target"` and `"budget"` and defines when each

@@ -10,7 +10,9 @@ further return their best point instead.
 
 ## Files
 
-`benchmarking/run_benchmark.py`, `optimizers/nlopt_optimizers.py`.
+`benchmarking/run_benchmark.py`, `optimizers/nlopt_optimizers.py`, and the modules of
+the other algorithms that the [list of algorithms to fix](algorithms-to-fix.md) assigns
+to this number.
 
 ## Background
 

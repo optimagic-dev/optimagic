@@ -9,10 +9,12 @@ optimagic-rust is released for the first time.
 
 See the section on [Rust](#ep04-rust).
 
-**In optimagic-rust:** Extend the scope in the README. Implement the calculations of
-about ten functions with their derivatives, including the slowest ones (`luksan15`,
-`luksan16`, `luksan17` and `broydn_bd`) and all functions that use numba. Each
-calculation is one Python function that takes and returns numbers and arrays, for
+**In optimagic-rust:** Extend the scope in the README. Add the file with the copyright
+notices from [number 21](pr-21-information-in-benchmark-function.md) to the repository
+and the package, see the section on [licenses](#ep04-licenses). Implement the
+calculations of about ten functions with their derivatives, including the slowest ones
+(`luksan15`, `luksan16`, `luksan17` and `broydn_bd`) and all functions that use numba.
+Each calculation is one Python function that takes and returns numbers and arrays, for
 example `optimagic_rust.rosenbrock(x)`. Add the version of each calculation. Move
 `.tools/benchmark_references` and the reference values from optimagic to this
 repository.

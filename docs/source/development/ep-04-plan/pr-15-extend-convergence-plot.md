@@ -1,6 +1,7 @@
 # 15. Extend `convergence_plot`
 
-**Needs:** [12](pr-12-judging-results-and-cost-models.md).
+**Needs:** [12](pr-12-judging-results-and-cost-models.md), and [13](pr-13-budgets.md)
+for the values of `BenchmarkResult.end`.
 
 ## Changes
 

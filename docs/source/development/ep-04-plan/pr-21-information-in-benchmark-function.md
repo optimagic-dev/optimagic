@@ -14,7 +14,9 @@ As described in the EP, in the sections on [classes](#ep04-benchmark-function) a
 
 `family` and `split` follow in [number 27](pr-27-training-validation-test.md). Add a
 file with the copyright notices of CUTEst and BenDFO, see the section on
-[licenses](#ep04-existing-projects).
+[licenses](#ep04-licenses). [Number 23](pr-23-general-benchmark-sets.md) adds the
+notices of COCO and SciPy, and [number 30](pr-30-first-functions-in-rust.md) adds the
+same file to optimagic-rust.
 
 Start parameters and recommended numbers of parameters are not part of
 `BenchmarkFunction`, because there is no single correct value for a function.

@@ -1,6 +1,7 @@
 # 32. Add scalar metrics
 
-**Needs:** [12](pr-12-judging-results-and-cost-models.md).
+**Needs:** [12](pr-12-judging-results-and-cost-models.md), and [13](pr-13-budgets.md)
+for the budget of each run.
 
 ## Changes
 
@@ -26,7 +27,8 @@ One new file in `benchmarking/`.
   `profile_plot` has to use the same rule, because the score is the area under this
   plot.
 - **Repetitions in general:** Average over the repetitions of a problem first.
-  Otherwise, problems have different weights if only some optimizers are repeated.
+  Otherwise, problems have different weights if only some optimizers are repeated. The
+  rules for all plots and reports are in [number 17](pr-17-repetitions.md).
 - **`max_cost` depends on the price of an evaluation.** The default is the
   [budget](pr-13-budgets.md) of each run times `cost_model.fun`. With `fun=0.01`, it is
   measured in seconds.
