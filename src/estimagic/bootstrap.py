@@ -116,7 +116,8 @@ def bootstrap(
     result = BootstrapResult(
         _base_outcome=base_outcome,
         _internal_outcomes=internal_outcomes,
-        _internal_cov=np.cov(internal_outcomes, rowvar=False),
+        # np.cov returns a 0d array if there is only one outcome
+        _internal_cov=np.atleast_2d(np.cov(internal_outcomes, rowvar=False)),
     )
 
     return result
@@ -287,11 +288,13 @@ class BootstrapResult:
 
 def _calulcate_summary_data_bootstrap(bootstrap_result, ci_method, ci_level):
     lower, upper = bootstrap_result.ci(ci_method=ci_method, ci_level=ci_level)
+    n_outcomes = bootstrap_result._internal_outcomes.shape[1]
+
     summary_data = {
         "value": bootstrap_result.base_outcome,
         "standard_error": bootstrap_result.se(),
         "ci_lower": lower,
         "ci_upper": upper,
-        "p_value": np.full(len(lower), np.nan),  # p-values are not implemented yet
+        "p_value": np.full(n_outcomes, np.nan),  # p-values are not implemented yet
     }
     return summary_data
