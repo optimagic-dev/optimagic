@@ -26,17 +26,14 @@ def _get_test_case_no_constraint():
     return constraints, fp, fp
 
 
-def _get_test_case_fixed(with_value):
+def _get_test_case_fixed():
     fp = InternalParams(
         values=np.arange(5),
         lower_bounds=np.full(5, -np.inf),
         upper_bounds=np.full(5, np.inf),
         names=list("abcde"),
     )
-    if with_value:
-        constraints = [{"index": [0, 2, 4], "type": "fixed", "value": [0, 2, 4]}]
-    else:
-        constraints = [{"index": [0, 2, 4], "type": "fixed"}]
+    constraints = [{"index": [0, 2, 4], "type": "fixed"}]
 
     internal = InternalParams(
         values=np.array([1, 3]),
@@ -163,7 +160,7 @@ def _get_test_case_uncorrelated_covariance():
 
     constraints = [
         {"type": "covariance", "index": [0, 1, 2, 3, 4, 5]},
-        {"type": "fixed", "index": [1, 3, 4], "value": 0},
+        {"type": "fixed", "index": [1, 3, 4]},
     ]
 
     return constraints, fp, internal
@@ -222,7 +219,7 @@ def _get_test_case_normalized_covariance():
 
     constraints = [
         {"type": "covariance", "index": np.arange(6)},
-        {"type": "fixed", "index": [0], "value": 4},
+        {"type": "fixed", "index": [0]},
     ]
 
     return constraints, fp, internal
@@ -250,8 +247,7 @@ def _get_test_case_sdcorr():
 
 TEST_CASES = {
     "no_constraints": _get_test_case_no_constraint(),
-    "fixed_at_start": _get_test_case_fixed(with_value=False),
-    "fixed_at_value": _get_test_case_fixed(with_value=True),
+    "fixed": _get_test_case_fixed(),
     "one_increasing": _get_test_case_increasing(as_one=True),
     "overlapping_increasing": _get_test_case_increasing(as_one=False),
     "one_decreasing": _get_test_case_decreasing(as_one=True),
