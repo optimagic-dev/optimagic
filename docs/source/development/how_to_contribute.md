@@ -251,9 +251,9 @@ Add each deprecation to the section "Deprecations" of the release in the
 **Testing deprecated code.**
 
 - Tests of deprecated behavior are in `tests/optimagic/test_deprecations.py`, under the
-  same version headings as the code. Tests of deprecated algorithm options are next to
-  the other tests of the algorithm in `tests/optimagic/optimizers/`, because they need
-  the marker of the library.
+  same version headings as the code. Tests of deprecated algorithm options are in the
+  wrapper tests of the library, `tests/optimagic/optimizers/test_<library>_wrappers.py`,
+  because they need the marker of the library.
 - Each test checks the warning with `pytest.warns(FutureWarning, match=...)` and checks
   that the old way gives the same result as the new way.
 - All other tests and the documentation use only the new interface. Do not hide
