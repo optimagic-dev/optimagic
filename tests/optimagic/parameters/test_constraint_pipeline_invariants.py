@@ -312,6 +312,60 @@ CASES = {
             ("fixed", {"positions": [3, 4, 5]}),
         ],
     ),
+    # The first parameter of a covariance or sdcorr constraint is the only one that can
+    # be fixed or have bounds while the constraint is enforced by a reparametrization.
+    # The first internal parameter is the first standard deviation for both types. A
+    # fixed value or bounds of a variance therefore have to be converted, whereas those
+    # of a standard deviation stay as they are. Other values than 1 are needed to see
+    # the difference.
+    "covariance_with_fixed": Case(
+        params=np.array([4.0, 0.1, 2.0, 0.2, 0.3, 3.0]),
+        constraints=[
+            om.FlatCovConstraint(selector=lambda x: x[:6]),
+            om.FixedConstraint(selector=lambda x: x[0]),
+        ],
+        bounds=None,
+        checks=[
+            ("covariance", {"positions": list(range(6))}),
+            ("fixed", {"positions": [0]}),
+        ],
+    ),
+    "sdcorr_with_fixed": Case(
+        params=np.array([2.0, 1.5, 3.0, 0.2, 0.15, 0.33]),
+        constraints=[
+            om.FlatSDCorrConstraint(selector=lambda x: x[:6]),
+            om.FixedConstraint(selector=lambda x: x[0]),
+        ],
+        bounds=None,
+        checks=[
+            ("sdcorr", {"positions": list(range(6))}),
+            ("fixed", {"positions": [0]}),
+        ],
+    ),
+    "covariance_with_bounds": Case(
+        params=np.array([5.0, 0.1, 2.0, 0.2, 0.3, 3.0]),
+        constraints=[om.FlatCovConstraint(selector=lambda x: x[:6])],
+        bounds=om.Bounds(
+            lower=np.array([4.0, -inf, -inf, -inf, -inf, -inf]),
+            upper=np.array([9.0, inf, inf, inf, inf, inf]),
+        ),
+        checks=[
+            ("covariance", {"positions": list(range(6))}),
+            ("bounds", {"lower": [4.0] + [-inf] * 5, "upper": [9.0] + [inf] * 5}),
+        ],
+    ),
+    "sdcorr_with_bounds": Case(
+        params=np.array([2.5, 1.5, 3.0, 0.2, 0.15, 0.33]),
+        constraints=[om.FlatSDCorrConstraint(selector=lambda x: x[:6])],
+        bounds=om.Bounds(
+            lower=np.array([2.0, -inf, -inf, -inf, -inf, -inf]),
+            upper=np.array([3.0, inf, inf, inf, inf, inf]),
+        ),
+        checks=[
+            ("sdcorr", {"positions": list(range(6))}),
+            ("bounds", {"lower": [2.0] + [-inf] * 5, "upper": [3.0] + [inf] * 5}),
+        ],
+    ),
     "fixed_and_increasing": Case(
         params=np.array([1.0, 2.0, 3.0, 4.0, 1.0]),
         constraints=[
@@ -580,6 +634,61 @@ _EXPECTED = {
         lower_bounds=[0.0, 0.0, 0.0, -inf],
         upper_bounds=[inf, inf, inf, inf],
         free_mask=[True, True, True, False, False, False, True],
+    ),
+    # The next four entries were not generated from the pre-refactoring implementation,
+    # which was wrong for sdcorr_with_fixed and covariance_with_bounds. The values are
+    # the Cholesky factors of the start matrices, calculated with numpy. The bounds of
+    # the first internal parameter are 2 and 3, the standard deviations that belong to
+    # the bounds 4 and 9 of the variance.
+    "covariance_with_fixed": ExpectedInternal(
+        values=[
+            0.05,
+            1.413329402510257,
+            0.1,
+            0.2087269956147814,
+            1.716517707832234,
+        ],
+        lower_bounds=[-inf, 0.0, -inf, -inf, 0.0],
+        upper_bounds=[inf] * 5,
+        free_mask=[False, True, True, True, True, True],
+    ),
+    "sdcorr_with_fixed": ExpectedInternal(
+        values=[
+            0.30000000000000004,
+            1.469693845669907,
+            0.44999999999999996,
+            0.9185586535436917,
+            2.820239351544475,
+        ],
+        lower_bounds=[-inf, 0.0, -inf, -inf, 0.0],
+        upper_bounds=[inf] * 5,
+        free_mask=[False, True, True, True, True, True],
+    ),
+    "covariance_with_bounds": ExpectedInternal(
+        values=[
+            2.23606797749979,
+            0.044721359549995794,
+            1.4135062787267696,
+            0.08944271909999159,
+            0.20940833758915103,
+            1.717017224185054,
+        ],
+        lower_bounds=[2.0, -inf, 0.0, -inf, -inf, 0.0],
+        upper_bounds=[3.0, inf, inf, inf, inf, inf],
+        free_mask=[True] * 6,
+    ),
+    "sdcorr_with_bounds": ExpectedInternal(
+        values=[
+            2.5,
+            0.30000000000000004,
+            1.469693845669907,
+            0.45,
+            0.9185586535436917,
+            2.820239351544475,
+        ],
+        lower_bounds=[2.0, -inf, 0.0, -inf, -inf, 0.0],
+        upper_bounds=[3.0, inf, inf, inf, inf, inf],
+        free_mask=[True] * 6,
     ),
     "fixed_and_increasing": ExpectedInternal(
         values=[-1.0, 2.0, 4.0, 1.0],
