@@ -1,10 +1,12 @@
 import warnings
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Type
 
 from optimagic import deprecations
 from optimagic.algorithms import ALL_ALGORITHMS
+from optimagic.constraints import Constraint
 from optimagic.deprecations import (
     handle_log_options_throw_deprecated_warning,
     replace_and_warn_about_deprecated_algo_options,
@@ -34,6 +36,7 @@ from optimagic.optimization.multistart_options import (
     pre_process_multistart,
 )
 from optimagic.optimization.scipy_aliases import (
+    get_entry_of_fun_and_jac_output,
     map_method_to_algorithm,
     split_fun_and_jac,
 )
@@ -78,8 +81,7 @@ class OptimizationProblem:
     params: PyTree
     algorithm: Algorithm
     bounds: Bounds | None
-    # TODO: Only allow list[Constraint] or Constraint
-    constraints: list[dict[str, Any]]
+    constraints: list[Constraint]
     jac: Callable[[PyTree], PyTree] | None
     fun_and_jac: Callable[[PyTree], tuple[SpecificFunctionValue, PyTree]] | None
     numdiff_options: NumdiffOptions
@@ -95,6 +97,14 @@ class OptimizationProblem:
     skip_checks: bool
     direction: Direction
     fun_eval: SpecificFunctionValue
+    fun_and_jac_eval: PyTree | None
+    """Derivative at the start params, as returned by ``fun_and_jac``.
+
+    Only available if ``fun`` was derived from ``fun_and_jac``, such that the derivative
+    is a byproduct of the first evaluation of ``fun``. None otherwise.
+
+    """
+    callback: Callable[[PyTree], None] | None
 
 
 def create_optimization_problem(
@@ -173,11 +183,14 @@ def create_optimization_problem(
         raise MissingInputError(msg)
 
     if fun_and_jac is not None and fun is None and criterion is None:
-        if isinstance(fun_and_jac, list):
+        if isinstance(fun_and_jac, Sequence):
             raise NotImplementedError(
-                "If `fun_and_jac` is a list of callables, `fun` is not optional. "
+                "If `fun_and_jac` is a sequence of callables, `fun` is not optional. "
             )
         fun = split_fun_and_jac(fun_and_jac, target="fun")
+        split_fun_and_jac_candidate = fun_and_jac
+    else:
+        split_fun_and_jac_candidate = None
 
     # ==================================================================================
     # deprecations
@@ -292,6 +305,15 @@ def create_optimization_problem(
         if fun_and_jac is None:
             fun_and_jac = fun
             fun = split_fun_and_jac(fun_and_jac, target="fun")
+            split_fun_and_jac_candidate = fun_and_jac
+
+    # If fun is derived from fun_and_jac, both are the same user function and need the
+    # same keyword arguments. Users only have to provide them once.
+    if split_fun_and_jac_candidate is not None:
+        if fun_kwargs is None:
+            fun_kwargs = fun_and_jac_kwargs
+        elif fun_and_jac_kwargs is None:
+            fun_and_jac_kwargs = fun_kwargs
 
     # ==================================================================================
     # Handle scipy arguments that are not yet implemented
@@ -310,14 +332,6 @@ def create_optimization_problem(
             "The hessp argument is not yet supported in optimagic. Creat an issue on "
             "https://github.com/optimagic-dev/optimagic/ if you have urgent need "
             "for this feature."
-        )
-        raise NotImplementedError(msg)
-
-    if callback is not None:
-        msg = (
-            "The callback argument is not yet supported in optimagic. Creat an issue "
-            "on https://github.com/optimagic-dev/optimagic/ if you have urgent "
-            "need for this feature."
         )
         raise NotImplementedError(msg)
 
@@ -384,7 +398,21 @@ def create_optimization_problem(
     # problem type until the decorator approach becomes mandatory.
     # TODO: Move this into `_optimize` as soon as we reach 0.6.0
     try:
-        fun_eval = fun(params)
+        if split_fun_and_jac_candidate is None:
+            fun_eval = fun(params)
+            fun_and_jac_eval = None
+        else:
+            # fun is the first output of fun_and_jac. Evaluate fun_and_jac instead of
+            # fun to keep the derivative. This saves an evaluation of fun_and_jac at
+            # the start params.
+            raw_eval = partial_func_of_params(
+                func=split_fun_and_jac_candidate,
+                kwargs=fun_kwargs,
+                name="criterion",
+                skip_checks=skip_checks,
+            )(params)
+            fun_eval = get_entry_of_fun_and_jac_output(raw_eval, 0)
+            fun_and_jac_eval = get_entry_of_fun_and_jac_output(raw_eval, 1)
     except (KeyboardInterrupt, SystemExit):
         raise
     except Exception as e:
@@ -484,6 +512,14 @@ def create_optimization_problem(
             fun_and_jac
         )
 
+    # The derivative from the first evaluation can only be used if fun_and_jac is used
+    # for the optimization and gets the same keyword arguments as fun.
+    same_kwargs = fun_kwargs is fun_and_jac_kwargs or (
+        not fun_kwargs and not fun_and_jac_kwargs
+    )
+    if fun_and_jac is None or not same_kwargs:
+        fun_and_jac_eval = None
+
     # ==================================================================================
     # Check types of arguments
     # ==================================================================================
@@ -507,9 +543,8 @@ def create_optimization_problem(
         if not isinstance(bounds, Bounds | None):
             raise ValueError("bounds must be a Bounds object or None")
 
-        if not all(isinstance(c, dict) for c in constraints):
-            # TODO: Only allow list[Constraint]
-            raise ValueError("constraints must be a list of dictionaries")
+        if not all(isinstance(c, Constraint) for c in constraints):
+            raise ValueError("constraints must be a list of Constraint objects")
 
         if not isinstance(jac, Callable | None):
             raise ValueError("jac must be a callable or None")
@@ -541,6 +576,21 @@ def create_optimization_problem(
             raise ValueError("collect_history must be a boolean")
 
     # ==================================================================================
+    # process and validate callback
+    # ==================================================================================
+
+    if callback is not None:
+        if not callable(callback):
+            raise InvalidFunctionError("callback must be a callable or None.")
+        # Same signature checks as for fun / jac: one free argument (the params / xk).
+        callback = partial_func_of_params(
+            func=callback,
+            kwargs={},
+            name="callback",
+            skip_checks=skip_checks,
+        )
+
+    # ==================================================================================
     # create the problem object
     # ==================================================================================
 
@@ -563,6 +613,8 @@ def create_optimization_problem(
         skip_checks=skip_checks,
         direction=direction,
         fun_eval=fun_eval,
+        fun_and_jac_eval=fun_and_jac_eval,
+        callback=callback,
     )
 
     return problem

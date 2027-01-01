@@ -4,10 +4,11 @@ import numpy as np
 import pytest
 from numpy.testing import assert_array_almost_equal as aaae
 
-from optimagic.config import IS_CYIPOPT_INSTALLED
 from optimagic.optimization.optimize import minimize
 from optimagic.optimizers.ipopt import Ipopt
 from optimagic.parameters.bounds import Bounds
+
+pytestmark = pytest.mark.ipopt
 
 test_cases = [
     {},
@@ -96,7 +97,7 @@ test_cases = [
     {"quality_function_centrality": "log"},
     {"quality_function_balancing_term": "cubic"},
     {"quality_function_max_section_steps": 10},
-    {"quality_function_max_section_steps": 5.5},
+    {"quality_function_max_section_steps": 5.0},
     {"quality_function_section_sigma_tol": 0.02},
     {"quality_function_section_qf_tol": 0.5},
     {"line_search_method": "penalty"},
@@ -185,6 +186,7 @@ test_cases = [
     # linear solver
     # using ma27, ma57, ma77, ma86 leads to remaining at the start values
     # using ma97 leads to segmentation fault
+    {"linear_solver_options": {"linear_scaling_on_demand": True}},
     {"linear_solver_options": {"mumps_pivtol": 1e-5}},
     {"linear_solver_options": {"linear_system_scaling": None}},
     {"linear_solver_options": {"ma86_scaling": None}},
@@ -206,7 +208,6 @@ def derivative(x):
     return 2 * x
 
 
-@pytest.mark.skipif(not IS_CYIPOPT_INSTALLED, reason="cyipopt not installed.")
 @pytest.mark.parametrize("algo_options", test_cases)
 def test_ipopt_algo_options(algo_options):
     algorithm = Ipopt(**algo_options)

@@ -4,13 +4,7 @@ import traceback
 import warnings
 from dataclasses import asdict, dataclass
 from functools import cached_property
-from typing import Any, Sequence, Type, cast
-
-import sqlalchemy as sql
-from sqlalchemy import Column, Integer, PickleType, String
-from sqlalchemy.engine.base import Engine
-from sqlalchemy.sql.base import Executable
-from sqlalchemy.sql.schema import MetaData
+from typing import TYPE_CHECKING, Any, Sequence, Type, cast
 
 from optimagic.logging.base import (
     InputType,
@@ -27,6 +21,15 @@ from optimagic.logging.types import (
     StepResult,
     StepResultWithId,
 )
+
+# sqlalchemy takes about 0.15 seconds to import. To keep `import optimagic` fast, it
+# is only imported inside the functions that use it.
+if TYPE_CHECKING:
+    import sqlalchemy as sql
+    from sqlalchemy import Column, Row
+    from sqlalchemy.engine.base import Engine
+    from sqlalchemy.sql.base import Executable
+    from sqlalchemy.sql.schema import MetaData
 
 
 class SQLAlchemyConfig:
@@ -54,10 +57,13 @@ class SQLAlchemyConfig:
             The SQLAlchemy MetaData object reflecting the database schema.
 
         """
+        from sqlalchemy.sql.schema import MetaData
+
         engine = self.create_engine()
         metadata = MetaData()
         self._configure_reflect()
         metadata.reflect(engine)
+        engine.dispose()
         return metadata
 
     def create_engine(self) -> Engine:
@@ -67,6 +73,8 @@ class SQLAlchemyConfig:
             An SQLAlchemy Engine object.
 
         """
+        import sqlalchemy as sql
+
         return sql.create_engine(self.url)
 
     @staticmethod
@@ -76,13 +84,15 @@ class SQLAlchemyConfig:
         Code ist taken from the documentation: https://tinyurl.com/y7q287jr
 
         """
+        import sqlalchemy as sql
+        import sqlalchemy.event
 
         @sql.event.listens_for(sql.Table, "column_reflect")
         def _setup_pickletype(
             inspector: Any, table: sql.Table, column_info: dict[str, Any]
         ) -> None:  # noqa: ARG001
             if isinstance(column_info["type"], sql.BLOB):
-                column_info["type"] = sql.PickleType(pickler=RobustPickler)  # type:ignore
+                column_info["type"] = sql.PickleType(pickler=RobustPickler)
 
 
 @dataclass
@@ -118,6 +128,8 @@ class TableConfig:
             The SQLAlchemy Table object representing the created or reflected table.
 
         """
+        import sqlalchemy as sql
+
         metadata.reflect(engine)
         table = sql.Table(
             self.table_name, metadata, *self.columns, extend_existing=True
@@ -143,6 +155,7 @@ class _SQLAlchemyStoreMixin:
         self._engine = db_config.create_engine()
         self._table_config = table_config
         self._table = table_config.create_table(db_config.metadata, self._engine)
+        self._engine.dispose()
 
     @property
     def column_names(self) -> list[str]:
@@ -160,17 +173,17 @@ class _SQLAlchemyStoreMixin:
     def engine(self) -> Engine:
         return self._engine
 
-    def _select_row_by_key(self, key: int) -> list[Any]:
+    def _select_row_by_key(self, key: int) -> Sequence[Row[Any]]:
         stmt = self._table.select().where(
             getattr(self._table.c, self._table_config.primary_key) == key
         )
         return self._execute_read_statement(stmt)
 
-    def _select_all_rows(self) -> list[Any]:
+    def _select_all_rows(self) -> Sequence[Row[Any]]:
         stmt = self._table.select()
         return self._execute_read_statement(stmt)
 
-    def _select_last_rows(self, n_rows: int) -> list[Any]:
+    def _select_last_rows(self, n_rows: int) -> Sequence[Row[Any]]:
         stmt = (
             self._table.select()
             .order_by(getattr(self._table.c, self._table_config.primary_key).desc())
@@ -183,9 +196,13 @@ class _SQLAlchemyStoreMixin:
         stmt = self._table.insert().values(**insert_values)
         self._execute_write_statement(stmt)
 
-    def _execute_read_statement(self, statement: Executable) -> list[Any]:
+    def _execute_read_statement(self, statement: Executable) -> Sequence[Row[Any]]:
         with self._engine.connect() as connection:
-            return connection.execute(statement).fetchall()
+            rows = connection.execute(statement).fetchall()
+        # Reads are rare; closing the pooled connections afterwards means a reader
+        # (e.g. `OptimizeResult.logger`) does not keep the database file open.
+        self._engine.dispose()
+        return rows
 
     def _execute_write_statement(self, statement: Executable) -> None:
         try:
@@ -227,10 +244,12 @@ class SQLAlchemySimpleStore(
         input_type: Type[InputType],
         output_type: Type[OutputType],
     ):
+        import sqlalchemy as sql
+
         super().__init__(input_type, output_type, primary_key)
         columns = [
             sql.Column(primary_key, sql.Integer, primary_key=True, autoincrement=True),
-            sql.Column(self._value_column, sql.PickleType(pickler=RobustPickler)),  # type:ignore
+            sql.Column(self._value_column, sql.PickleType(pickler=RobustPickler)),
         ]
         table_config = TableConfig(table_name, columns, self.primary_key)
 
@@ -280,7 +299,7 @@ class SQLAlchemySimpleStore(
         result = self._select_last_rows(n_rows)
         return self._post_process(result)
 
-    def _post_process(self, results: Sequence[sql.Row]) -> list[OutputType]:  # type:ignore
+    def _post_process(self, results: Sequence[sql.Row]) -> list[OutputType]:
         output_list = []
         for row in results:
             row_dict = {self.primary_key: row[0]}
@@ -370,7 +389,7 @@ class SQLAlchemyTableStore(
         result = self._select_last_rows(n_rows)
         return self._post_process(result)
 
-    def _post_process(self, results: Sequence[sql.Row]) -> list[OutputType]:  # type:ignore
+    def _post_process(self, results: Sequence[sql.Row]) -> list[OutputType]:
         return [
             self._output_type(**dict(zip(self.column_names, row, strict=False)))
             for row in results
@@ -416,6 +435,8 @@ class StepStore(SQLAlchemyTableStore[StepResult, StepResultWithId]):
         self,
         db_config: SQLAlchemyConfig,
     ):
+        from sqlalchemy import Column, Integer, String
+
         columns = [
             Column(self._PRIMARY_KEY, Integer, primary_key=True, autoincrement=True),
             Column("type", String),  # e.g. optimization
@@ -426,7 +447,7 @@ class StepStore(SQLAlchemyTableStore[StepResult, StepResultWithId]):
 
         table_config = TableConfig(
             self._TABLE_NAME,
-            cast(list[Column[Any]], columns),
+            cast("list[Column[Any]]", columns),
             self._PRIMARY_KEY,
         )
 
@@ -457,15 +478,17 @@ class ProblemStore(
         self,
         db_config: SQLAlchemyConfig,
     ):
+        from sqlalchemy import Column, Integer, PickleType, String
+
         columns = [
             Column(self._PRIMARY_KEY, Integer, primary_key=True, autoincrement=True),
             Column("direction", String),
-            Column("params", PickleType(pickler=RobustPickler)),  # type:ignore
+            Column("params", PickleType(pickler=RobustPickler)),
         ]
 
         table_config = TableConfig(
             self._TABLE_NAME,
-            cast(list[Column[Any]], columns),
+            cast("list[Column[Any]]", columns),
             self._PRIMARY_KEY,
         )
 

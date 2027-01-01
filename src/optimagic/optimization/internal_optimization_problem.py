@@ -61,6 +61,7 @@ class InternalOptimizationProblem:
         linear_constraints: list[dict[str, Any]] | None,
         nonlinear_constraints: list[dict[str, Any]] | None,
         logger: LogStore[Any, Any] | None,
+        callback: Callable[[PyTree], None] | None,
         # TODO: add hess and hessp
     ):
         self._fun = fun
@@ -78,6 +79,7 @@ class InternalOptimizationProblem:
         self._linear_constraints = linear_constraints
         self._nonlinear_constraints = nonlinear_constraints
         self._logger = logger
+        self._callback = callback
         self._step_id: int | None = None
 
     # ==================================================================================
@@ -97,6 +99,7 @@ class InternalOptimizationProblem:
         """
         fun_value, hist_entry = self._evaluate_fun(x)
         self._history.add_entry(hist_entry)
+        self._maybe_call_callback(hist_entry.params)
         return fun_value
 
     def jac(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -125,6 +128,7 @@ class InternalOptimizationProblem:
         """
         fun_and_jac_value, hist_entry = self._evaluate_fun_and_jac(x)
         self._history.add_entry(hist_entry)
+        self._maybe_call_callback(hist_entry.params)
         return fun_and_jac_value
 
     def batch_fun(
@@ -156,6 +160,8 @@ class InternalOptimizationProblem:
             error_handling="raise",
         )
         self._record_batch(batch_result, batch_size)
+        for result in batch_result:
+            self._maybe_call_callback(result[1].params)
         return [result[0] for result in batch_result]
 
     def batch_jac(
@@ -220,6 +226,8 @@ class InternalOptimizationProblem:
             error_handling="raise",
         )
         self._record_batch(batch_result, batch_size)
+        for result in batch_result:
+            self._maybe_call_callback(result[1].params)
         return [result[0] for result in batch_result]
 
     def exploration_fun(
@@ -274,6 +282,20 @@ class InternalOptimizationProblem:
         new = copy(self)
         new._step_id = step_id
         return new
+
+    def _maybe_call_callback(self, params: PyTree) -> None:
+        """Call the optional SciPy-style ``callback(xk)`` if one was provided.
+
+        Args:
+            params: Current external (user-facing) parameters as a PyTree.
+
+        Notes:
+            Raising ``StopIteration`` from the callback to abort optimization (as in
+            SciPy) is not handled yet.
+
+        """
+        if self._callback is not None:
+            self._callback(params)
 
     # ==================================================================================
     # Public attributes
@@ -551,7 +573,10 @@ class InternalOptimizationProblem:
                 _, jac_value = self._error_penalty_func(x)
 
         out_jac = _process_jac_value(
-            value=jac_value, direction=self._direction, converter=self._converter, x=x
+            value=jac_value,  # ty:ignore[invalid-argument-type]
+            direction=self._direction,
+            converter=self._converter,
+            x=x,
         )
         _assert_finite_jac(
             out_jac=out_jac, jac_value=jac_value, params=params, origin="jac"
@@ -636,7 +661,7 @@ class InternalOptimizationProblem:
         )
 
         algo_fun_value, hist_fun_value = _process_fun_value(
-            value=fun_value,  # type: ignore
+            value=fun_value,  # ty:ignore[invalid-argument-type]
             solver_type=self._solver_type,
             direction=self._direction,
         )
@@ -821,7 +846,7 @@ def _assert_finite_jac(
 
     """
     if not np.all(np.isfinite(out_jac)):
-        if origin == "jac" or "fun_and_jac":
+        if origin in {"jac", "fun_and_jac"}:
             msg = (
                 "The optimization failed because the derivative provided via "
                 f"{origin} contains infinite or NaN values."
@@ -970,6 +995,7 @@ class SphereExampleInternalOptimizationProblem(InternalOptimizationProblem):
             linear_constraints=linear_constraints,
             nonlinear_constraints=nonlinear_constraints,
             logger=logger,
+            callback=None,
         )
 
 
@@ -1108,4 +1134,5 @@ class SphereExampleInternalOptimizationProblemWithConverter(
             linear_constraints=linear_constraints,
             nonlinear_constraints=nonlinear_constraints,
             logger=logger,
+            callback=None,
         )
