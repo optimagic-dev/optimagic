@@ -5,10 +5,90 @@ chronological order. We follow [semantic versioning](https://semver.org/) and al
 releases are available on [Anaconda.org](https://anaconda.org/optimagic-dev/optimagic).
 
 
-## 0.6.0
+## Unreleased
 
+This release adds experimental support for **SciPy-style callbacks**, replaces pybaum by
+**optree** for pytree handling and uses **pydantic** to validate algorithm options.
+
+- {gh}`749` Supports pandas 3 and Python 3.15 and drops Python 3.12. Following
+  [SPEC 0](https://scientific-python.org/specs/spec-0000/), the minimum supported
+  versions are now Python 3.13, numpy 2.2, scipy 1.15, pandas 2.3 and plotly 6.0. Fixes
+  `traceback_report(return_type="dataframe")` and the LaTeX output of
+  `estimation_table` with confidence intervals under pandas 3. `pygad` no longer
+  ignores `stopping_maxiter`: it runs the smaller of `num_generations` and
+  `stopping_maxiter` generations. `nevergrad_bo` is now available if bayes-optim is
+  installed; before, optimagic did not detect bayes-optim. The nevergrad optimizers
+  return the best evaluated point if nevergrad's recommendation is worse. Before,
+  `nevergrad_cmaes` could return a much worse point than it had found, because nevergrad
+  restarts CMA-ES whenever one of its stopping criteria is met and only recommends the
+  best point of the last restart. `stopping_maxtime` of `nevergrad_cmaes` now ends the
+  optimization instead of restarting CMA-ES ({ghuser}`janosg`).
+- {gh}`747` Reduces the time it takes to import optimagic from about 2 seconds to about
+  0.6 seconds. Dependencies that are only needed for some features (scipy, numba,
+  sqlalchemy, plotly.express and joblib) are imported when they are used, the
+  validators of algorithm options are built when an algorithm is instantiated for the
+  first time and the classes behind `om.algos` are no longer dataclasses. The minimum
+  supported version of pydantic is now 2.10 ({ghuser}`janosg`).
+- {gh}`742` Ignores infinite or NaN entries of user provided derivatives if they belong
+  to fixed parameters. Before, they made the optimization fail. This also holds for
+  derivatives of nonlinear constraints and for the `jacobian` in `estimate_ml` and
+  `estimate_msm`, where they turned all standard errors into NaN ({ghuser}`janosg`).
+- {gh}`739` Fixes `tao_pounders` ignoring `convergence_gtol_abs`,
+  `convergence_gtol_rel` and `convergence_gtol_scaled`. Reaching `stopping_maxiter` is
+  now reported as unsuccessful with the message "maxits reached" instead of as
+  successful with "user defined" ({ghuser}`janosg`).
+- {gh}`727` Raises an `InvalidFunctionError` if the objective function or a user
+  provided derivative is not finite at the start params. The error message lists the
+  paths of the non-finite entries ({ghuser}`janosg`).
+- {gh}`727` Derivative-free algorithms no longer evaluate `jac` and `fun_and_jac` at the
+  start params. `fun_and_jac` is only evaluated once at the start params if `fun` is
+  derived from it ({ghuser}`janosg`).
+- {gh}`727` Fixes keyword arguments that were not passed to both the objective and the
+  derivative if `fun` is derived from `fun_and_jac`, i.e. if only `fun_and_jac` is
+  provided or `jac=True`. It is now enough to provide either `fun_kwargs` or
+  `fun_and_jac_kwargs` ({ghuser}`janosg`).
+- {gh}`697` Adds experimental support for SciPy-style `callback(xk)` in `minimize` and
+  `maximize`. The callback is called after each objective evaluation; its behavior might
+  change in upcoming releases ({ghuser}`Pragati5-DEBUG`).
+- {gh}`696` Uses pydantic to validate algorithm options, `AlgoInfo` and
+  `InternalOptimizeResult`. Options of algorithms defined in modules with
+  `from __future__ import annotations` and options of previously unvalidated types
+  (e.g. unions, Literals, optional types) are now validated. Fractional floats for
+  integer options raise instead of being silently truncated ({ghuser}`janosg`).
+- {gh}`693` Adds an explanation page on problem types (`AggregationLevel`)
+  ({ghuser}`Pragati5-DEBUG`).
 - {gh}`684` Adds a user-suppliable `batch_evaluator` argument to `minimize` and
   `maximize` ({ghuser}`hmgaudecker`).
+- {gh}`679` Replaces pybaum by optree for all pytree operations. `get_registry` is
+  removed; extended pytree handling is selected via a `namespace` argument instead
+  ({ghuser}`abelaba`).
+
+
+## 0.5.4
+
+This release allows **fixed entries in probability constraints**, adds support for
+**tranquilo 0.1.1**, and contains a major internal **refactoring of the constraints
+pipeline** towards typed constraint objects. The development environment was migrated
+from conda/micromamba to **pixi**.
+
+- {gh}`688` Refactors constraint resolution to work on typed constraint objects
+  ({ghuser}`janosg`).
+- {gh}`687` Converts constraint dictionaries to typed constraint objects during
+  processing ({ghuser}`janosg`).
+- {gh}`686` Adds characterization tests for the constraint pipeline
+  ({ghuser}`janosg`).
+- {gh}`683` Allows a `FixedConstraint` pinning selected elements to any value in
+  `[0, 1)` (with their sum strictly less than one) to coexist with a
+  `ProbabilityConstraint` on the same parameters. The fixed entries are held at their
+  values and the remaining free entries are optimised on a simplex summing to
+  `1 - sum(fixed values)` ({ghuser}`hmgaudecker`).
+- {gh}`678` Fixes grammar in the style guide ({ghuser}`abelaba`).
+- {gh}`676` Cleans up pre-commit hooks and switches from pre-commit to prek
+  ({ghuser}`timmens`).
+- {gh}`674` Migrates the development environment from conda/micromamba to pixi
+  ({ghuser}`timmens`).
+- {gh}`671` Updates the README ({ghuser}`timmens`).
+- {gh}`661` Adds support for tranquilo 0.1.1 ({ghuser}`timmens`).
 
 
 ## 0.5.3

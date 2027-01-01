@@ -3,12 +3,10 @@ from __future__ import annotations
 import os
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any, Generic, Type, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Generic, Type, TypeVar, cast
 
 import numpy as np
 import pandas as pd
-import sqlalchemy as sql
-from sqlalchemy.engine import Engine
 
 from optimagic.logging.base import (
     NonUpdatableKeyValueStore,
@@ -39,6 +37,11 @@ from optimagic.typing import (
     PyTree,
 )
 
+# sqlalchemy takes about 0.15 seconds to import. To keep `import optimagic` fast, it
+# is only imported inside the functions that use it.
+if TYPE_CHECKING:
+    from sqlalchemy.engine import Engine
+
 
 class LogOptions:
     """Base class for defining different log options.
@@ -51,7 +54,7 @@ class LogOptions:
 
     def __init_subclass__(
         cls: Type[LogOptions], abstract: bool = False, **kwargs: dict[Any, Any]
-    ):
+    ) -> None:
         if not abstract:
             LogOptions._subclass_registry.append(cls)
         super().__init_subclass__(**kwargs)
@@ -62,6 +65,15 @@ class LogOptions:
 
 
 _LogOptionsType = TypeVar("_LogOptionsType", bound=LogOptions)
+
+_EMPTY_HISTORY_MSG = (
+    "The log does not contain any function evaluations. This happens if the "
+    "optimization stopped before the first function evaluation was logged."
+)
+_EMPTY_PROBLEM_MSG = (
+    "The log does not contain any optimization problem. This happens if the log "
+    "was created but no optimization was run with it."
+)
 
 
 class LogReader(Generic[_LogOptionsType], ABC):
@@ -154,6 +166,9 @@ class LogReader(Generic[_LogOptionsType], ABC):
                 criterion_list.append(data.scalar_fun)
                 runtime_list.append(data.timestamp)
 
+        if not criterion_list:
+            raise ValueError(_EMPTY_HISTORY_MSG)
+
         times = np.array(runtime_list)
         times -= times[0]
 
@@ -184,6 +199,9 @@ class LogReader(Generic[_LogOptionsType], ABC):
                 history["fun"].append(data.scalar_fun)
                 history["time"].append(data.timestamp)
                 history["step"].append(data.step)
+
+        if not history["fun"]:
+            raise ValueError(_EMPTY_HISTORY_MSG)
 
         times = np.array(history["time"])
         times -= times[0]
@@ -298,7 +316,10 @@ class LogReader(Generic[_LogOptionsType], ABC):
             A pytree object representing the start parameter.
 
         """
-        return self._problem_store.select(1)[0].params
+        row_list = self._problem_store.select(1)
+        if len(row_list) == 0:
+            raise ValueError(_EMPTY_PROBLEM_MSG)
+        return row_list[0].params
 
 
 _LogReaderType = TypeVar("_LogReaderType", bound=LogReader[Any])
@@ -353,6 +374,9 @@ class LogStore(Generic[_LogOptionsType, _LogReaderType], ABC):
     ) -> LogStore[_LogOptionsType, _LogReaderType]:
         pass
 
+    def close(self) -> None:
+        """Release resources (e.g. database connections) held by the stores."""
+
 
 class SQLiteLogOptions(SQLAlchemyConfig, LogOptions):
     """Configuration class for setting up an SQLite database with SQLAlchemy.
@@ -395,6 +419,8 @@ class SQLiteLogOptions(SQLAlchemyConfig, LogOptions):
         return self._path
 
     def create_engine(self) -> Engine:
+        import sqlalchemy as sql
+
         engine = sql.create_engine(self.url)
         self._configure_engine(engine)
         return engine
@@ -413,6 +439,8 @@ class SQLiteLogOptions(SQLAlchemyConfig, LogOptions):
         it also uses unsafe optimizations.
 
         """
+        import sqlalchemy as sql
+        import sqlalchemy.event
 
         @sql.event.listens_for(engine, "connect")
         def do_connect(dbapi_connection: Any, connection_record: Any) -> None:  # noqa: ARG001
@@ -484,6 +512,10 @@ class _SQLiteLogStore(LogStore[SQLiteLogOptions, SQLiteLogReader]):
 
     """
 
+    iteration_store: IterationStore
+    step_store: StepStore
+    problem_store: ProblemStore
+
     @staticmethod
     def _handle_existing_database(
         path: str | Path,
@@ -520,6 +552,11 @@ class _SQLiteLogStore(LogStore[SQLiteLogOptions, SQLiteLogReader]):
         step_store = StepStore(log_options)
         problem_store = ProblemStore(log_options)
         return cls(iteration_store, step_store, problem_store)
+
+    def close(self) -> None:
+        """Close all connections, so SQLite checkpoints the WAL into the file."""
+        for store in (self.iteration_store, self.step_store, self.problem_store):
+            store.engine.dispose()
 
 
 _LOG_OPTION_LOGGER_REGISTRY: dict[Type[LogOptions], Type[LogStore[Any, Any]]] = {

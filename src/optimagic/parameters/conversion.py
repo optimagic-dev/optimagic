@@ -5,7 +5,8 @@ from typing import Callable
 
 import numpy as np
 
-from optimagic.parameters.process_selectors import process_selectors
+from optimagic.parameters.bounds import get_internal_bounds
+from optimagic.parameters.constraints import resolve_constraints, to_legacy_dicts
 from optimagic.parameters.scale_conversion import get_scale_converter
 from optimagic.parameters.space_conversion import InternalParams, get_space_converter
 from optimagic.parameters.tree_conversion import get_tree_converter
@@ -35,7 +36,8 @@ def get_converter(
 
     Args:
         params (pytree): The user provided parameters.
-        constraints (list): The user provided constraints.
+        constraints (list): The user provided constraints as list of Constraint
+            objects.
         bounds (Bounds): The user provided bounds.
         func_eval (float or pytree): An evaluation of ``func`` at ``params``.
             Used to flatten the derivative output.
@@ -55,6 +57,8 @@ def get_converter(
             upper_bounds.
 
     """
+    constraints = [] if constraints is None else constraints
+
     fast_path = _is_fast_path(
         params=params,
         constraints=constraints,
@@ -79,12 +83,16 @@ def get_converter(
         add_soft_bounds=add_soft_bounds,
     )
 
-    flat_constraints = process_selectors(
+    resolved_constraints = resolve_constraints(
         constraints=constraints,
         params=params,
         tree_converter=tree_converter,
         param_names=internal_params.names,
     )
+
+    # Temporary seam during the constraints refactoring: checking and consolidation
+    # still work on the deprecated dictionary representation of constraints.
+    flat_constraints = to_legacy_dicts(resolved_constraints)
 
     space_converter, internal_params = get_space_converter(
         internal_params=internal_params, internal_constraints=flat_constraints
@@ -178,15 +186,7 @@ def _get_fast_path_converter(params, bounds, solver_type):
         has_transforming_constraints=False,
     )
 
-    if bounds is None or bounds.lower is None:
-        lower_bounds = None
-    else:
-        lower_bounds = bounds.lower.astype(float)
-
-    if bounds is None or bounds.upper is None:
-        upper_bounds = None
-    else:
-        upper_bounds = bounds.upper.astype(float)
+    lower_bounds, upper_bounds = get_internal_bounds(params=params, bounds=bounds)
 
     internal_params = InternalParams(
         values=params.astype(float),

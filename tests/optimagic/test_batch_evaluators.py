@@ -1,9 +1,13 @@
 import itertools
+import sys
 import warnings
 
 import pytest
 
-from optimagic.batch_evaluators import process_batch_evaluator
+from optimagic.batch_evaluators import (
+    pathos_mp_batch_evaluator,
+    process_batch_evaluator,
+)
 
 batch_evaluators = ["joblib", "threading"]
 
@@ -99,15 +103,22 @@ def test_batch_evaluator_with_dict_unpacking(batch_evaluator, n_cores):
     assert calculated == expected
 
 
+def test_pathos_batch_evaluator_raises_if_pathos_is_not_installed(monkeypatch):
+    # A None entry in sys.modules makes the import fail, as if pathos was missing.
+    monkeypatch.setitem(sys.modules, "pathos.pools", None)
+    with pytest.raises(NotImplementedError, match="install pathos"):
+        pathos_mp_batch_evaluator(double, arguments=[1, 2], n_cores=1)
+
+
 def test_get_batch_evaluator_invalid_value():
     with pytest.raises(ValueError):
-        process_batch_evaluator("bla")
+        process_batch_evaluator("bla")  # ty:ignore[invalid-argument-type]
 
 
 def test_get_batch_evaluator_invalid_type():
     with pytest.raises(TypeError):
-        process_batch_evaluator(3)
+        process_batch_evaluator(3)  # ty:ignore[invalid-argument-type]
 
 
 def test_get_batch_evaluator_with_callable():
-    assert callable(process_batch_evaluator(lambda x: x))
+    assert callable(process_batch_evaluator(lambda x: x))  # ty:ignore[invalid-argument-type]

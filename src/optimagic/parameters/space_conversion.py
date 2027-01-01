@@ -108,6 +108,7 @@ def get_space_converter(
         fixed_values=constr_info["internal_fixed_values"],
         pre_replacements=constr_info["pre_replacements"],
         transformations=transformations,
+        is_fixed_to_value=constr_info["is_fixed_to_value"],
         pre_replace_jac=_pre_replace_jac,
         post_replace_jac=_post_replace_jac,
     )
@@ -239,6 +240,7 @@ def convert_external_derivative_to_internal(
     fixed_values,
     pre_replacements,
     transformations,
+    is_fixed_to_value,
     post_replacements=None,
     pre_replace_jac=None,
     post_replace_jac=None,
@@ -262,6 +264,9 @@ def convert_external_derivative_to_internal(
     second part denotes the derivative of the parameter transform from inner
     to external.
 
+    Entries of the external derivative that belong to fixed parameters are ignored. They
+    do not influence the result, even if they are infinite or NaN.
+
     Args:
         external_derivative (numpy.ndarray): The external derivative evaluated at
             external values mapped from ``internal_values``.
@@ -274,12 +279,14 @@ def convert_external_derivative_to_internal(
             be copied to the i_th position of the external parameter vector or -1 if no
             value has to be copied.
         transformations (list): Processed transforming constraints.
+        is_fixed_to_value (np.ndarray): 1d boolean array of length n_external. True for
+            fixed parameters and for parameters that are equal to a fixed parameter.
         post_replacements (numpy.ndarray): 1d numpy array of lenth n_external. The i_th
             element contains the position a parameter in the transformed parameter
             vector that has to be copied to duplicated and copied to the i_th position
             of the external parameter vector.
         pre_replace_jac (np.ndarray): 2d Array with the jacobian of pre_replace
-        post_replacment_jacobian (np.ndarray): 2d Array with the jacobian post_replace
+        post_replace_jac (np.ndarray): 2d Array with the jacobian post_replace
 
     Returns:
         deriv (numpy.ndarray): The gradient or Jacobian.
@@ -303,6 +310,13 @@ def convert_external_derivative_to_internal(
     transform_jac = transformation_jacobian(transformations, pre_replaced)
 
     external_derivative = np.atleast_2d(external_derivative)
+
+    # The derivative of a fixed parameter with respect to the internal parameters is
+    # zero. Multiplying it with infinite or NaN entries of the external derivative would
+    # spread NaNs to the whole result.
+    if is_fixed_to_value.any():
+        external_derivative = np.where(is_fixed_to_value, 0, external_derivative)
+
     tall_external = external_derivative.shape[0] > external_derivative.shape[1]
 
     mat_list = [

@@ -12,7 +12,11 @@ import pytest
 from numpy.testing import assert_array_almost_equal as aaae
 
 from optimagic import mark
-from optimagic.algorithms import AVAILABLE_ALGORITHMS, GLOBAL_ALGORITHMS
+from optimagic.algorithms import (
+    ALL_ALGORITHMS,
+    AVAILABLE_ALGORITHMS,
+    GLOBAL_ALGORITHMS,
+)
 from optimagic.optimization.optimize import minimize
 from optimagic.parameters.bounds import Bounds
 
@@ -33,6 +37,14 @@ PRECISION_LOOKUP = {
     "iminuit_migrad": 2,
 }
 
+OPTIONS_LOOKUP = {
+    # The default budget is too small to reach the required precision.
+    "nevergrad_de": {"stopping_maxfun": 20_000},
+    "nevergrad_meta": {"stopping_maxfun": 20_000},
+    # With a time limit, the result would depend on the speed of the machine.
+    "nevergrad_cmaes": {"stopping_maxtime": float("inf")},
+}
+
 
 @pytest.fixture
 def algo(algorithm):
@@ -48,6 +60,8 @@ def _get_options(algo):
     "Fix seed if algorithm is stochastic"
     if hasattr(algo, "seed"):
         options.update({"seed": 12345})
+
+    options.update(OPTIONS_LOOKUP.get(algo.name, {}))
     return options
 
 
@@ -173,3 +187,10 @@ def test_sum_of_squares_on_global_and_bounded_algorithms(algorithm, algo):
     )
     assert res.success in [True, None]
     aaae(res.params, expected, decimal)
+
+
+def test_all_algorithms_can_be_instantiated_with_defaults():
+    # Guards against defaults that violate their own type annotation and against
+    # field annotations that pydantic cannot resolve at runtime.
+    for cls in ALL_ALGORITHMS.values():
+        cls()
