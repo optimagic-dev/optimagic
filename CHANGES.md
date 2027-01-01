@@ -57,6 +57,8 @@ This release adds experimental support for **SciPy-style callbacks**, replaces p
   integer options raise instead of being silently truncated ({ghuser}`janosg`).
 - {gh}`693` Adds an explanation page on problem types (`AggregationLevel`)
   ({ghuser}`Pragati5-DEBUG`).
+- {gh}`684` Adds a user-suppliable `batch_evaluator` argument to `minimize` and
+  `maximize` ({ghuser}`hmgaudecker`).
 - {gh}`679` Replaces pybaum by optree for all pytree operations. `get_registry` is
   removed; extended pytree handling is selected via a `namespace` argument instead
   ({ghuser}`abelaba`).
