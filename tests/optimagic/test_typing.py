@@ -197,3 +197,14 @@ except ValueError:
         check=True,
     )
     assert out.stdout.decode().strip() == "validated"
+
+
+def test_minimize_and_maximize_type_hints_resolvable_at_runtime():
+    import typing
+
+    import optimagic as om
+
+    min_hints = typing.get_type_hints(om.minimize)
+    max_hints = typing.get_type_hints(om.maximize)
+    assert "bounds" in min_hints
+    assert "bounds" in max_hints

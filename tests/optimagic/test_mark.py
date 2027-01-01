@@ -78,3 +78,35 @@ def test_mark_minimizer():
     assert hasattr(DummyAlgorithm, "__algo_info__")
     assert isinstance(DummyAlgorithm.__algo_info__, AlgoInfo)
     assert DummyAlgorithm.__algo_info__.name == "test"
+
+
+def test_minimizer_without_explicit_dataclass():
+    from optimagic import mark
+    from optimagic.exceptions import InvalidAlgoOptionError
+    from optimagic.optimization.algorithm import Algorithm
+    from optimagic.typing import AggregationLevel, PositiveInt
+
+    @mark.minimizer(
+        name="my_non_dataclass_algo",
+        solver_type=AggregationLevel.SCALAR,
+        is_available=True,
+        is_global=False,
+        needs_jac=False,
+        needs_hess=False,
+        needs_bounds=False,
+        supports_parallelism=False,
+        supports_bounds=False,
+        supports_infinite_bounds=False,
+        supports_linear_constraints=False,
+        supports_nonlinear_constraints=False,
+    )
+    class MyAlgo(Algorithm):
+        x: PositiveInt = 1
+
+        def _solve_internal_problem(self, problem, x0): ...
+
+    algo = MyAlgo(x=4)
+    assert algo.x == 4
+
+    with pytest.raises(InvalidAlgoOptionError):
+        MyAlgo(x=-1)

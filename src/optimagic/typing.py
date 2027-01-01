@@ -209,6 +209,8 @@ def validated_dataclass(
     """
 
     def decorator(cls: type[DataclassT]) -> type[DataclassT]:
+        if "__dataclass_fields__" not in cls.__dict__:
+            cls = dataclass(frozen=True)(cls)
         # pydantic reads the config of a standard dataclass from this attribute.
         cls.__pydantic_config__ = config  # ty:ignore[unresolved-attribute]
         lazy_validator = _LazyValidator(cls)
