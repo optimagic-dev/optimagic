@@ -22,18 +22,26 @@ optimagic can save all evaluations of an optimization in a SQLite database. The 
 this is complicated, writing is slow, and a log contains less information than the
 history of an `OptimizeResult`. This proposal replaces it:
 
-- **One simple file format.** Evaluations are collected in memory and appended to a file
-  every 100 evaluations or every 10 seconds. There is no database and no dependency on
-  `sqlalchemy` anymore.
-- **Two small abstract base classes**, one for writing and one for reading logs. Each
-  has one abstract method and does not know anything about databases.
-- **Logs and histories contain the same entries.** They are created and collected in the
-  same place. Everything that works with a result also works with a log.
+- **Loggers store the history.** There is always a logger. By default, it keeps all
+  evaluations in memory, which is what we call history collection today. A log file
+  contains the same entries, so everything that works with a result also works with a
+  log.
+- **One simple file format.** Evaluations are appended to a file every 100 evaluations
+  or every 10 seconds. There is no database and no dependency on `sqlalchemy` anymore.
+- **Two small abstract base classes**, one for reading and one for writing. They don't
+  know anything about databases, and a custom logger needs two methods.
+- **Almost no time per evaluation.** Collecting a history takes 0.16 instead of 1.1
+  microseconds, and writing a log adds about one microsecond instead of 94.
 - **An `OptimizeResult` is available at any time**: from the log of a running or
   interrupted optimization, or from the exception if an optimization fails.
 
-There are two options for how closely logging and history collection are merged. Both
-are [worked out below](#ep05-options), but the decision is still open.
+Some preliminary work is shared with [EP-04](#eepbenchmarking). A
+[separate plan](ep-05-plan/plan.md) divides the work into twelve pull requests. All
+[breaking changes](#ep05-compatibility) are made before version `0.6.0`.
+
+The records and the connection of loggers and histories come first. Log files, custom
+loggers, reading logs and results after errors follow. The design in which histories and
+logs stay separate is described under the [alternatives](#ep05-separate-storage).
 
 ## Background
 
@@ -98,9 +106,12 @@ the evaluation. `SQLiteLogReader` reads the tables.
   [SQLite advises against them](https://www.sqlite.org/howtocorrupt.html), and the mode
   we use [does not work there at all](https://www.sqlite.org/wal.html).
 
-While preparing this proposal, we found two problems with histories that can be solved
+While preparing this proposal, we found three problems with histories that can be solved
 together with logging:
 
+- **Collecting a history became ten times slower.** In estimagic 0.4.0, it took 0.1
+  microseconds per evaluation. Now it takes 1.1. Half of this is an entry for the log
+  that is created even if there is no log.
 - **`collect_history=False` has no effect.** The history is always collected and
   returned.
 - **The complete history is sent to the worker processes with every parallel batch.**
@@ -112,8 +123,11 @@ together with logging:
 
 - **Simple code.** The logging code should be easy to read without knowledge about
   databases.
-- **Fast by default.** Logging should not be noticeable, even for functions that take
-  less than a millisecond.
+- **As little time per evaluation as possible.** The reference is estimagic 0.4.0. It
+  stored one small dictionary per evaluation, which took 0.1 microseconds. Collecting a
+  history should cost about the same, although an entry contains more now. Writing a log
+  should add about one microsecond. Then neither is noticeable, even for functions that
+  take only a few microseconds. The two numbers are proposals.
 - **Lose at most a few seconds of finished work** if Python crashes, no matter how slow
   the function is.
 - **One way to store and process evaluations.** Whatever works for a history works for a
@@ -128,15 +142,20 @@ together with logging:
 
 ## Preliminary work
 
-Two parts of [EP-04](#eepbenchmarking) are needed for both proposals. The proposal that
+Four parts of [EP-04](#eepbenchmarking) are needed for both proposals. The proposal that
 is implemented first includes them:
 
 - [**Complete histories**](#ep04-histories): Entries know their task, start and stop
   time, the overhead of the optimizer, and which evaluations were done at the same time.
 - [**One function that creates every `OptimizeResult`**](#ep04-create-result), also for
   unfinished optimizations.
+- [**Workers don't receive the history**](#ep04-parallel): Functions that are evaluated
+  in parallel only get what they need for the evaluation, but not the history and the
+  logger. The time per batch no longer depends on the length of the history.
+- **Histories for all algorithms**, see [below](#ep05-algorithms).
 
-There are three more changes that are useful on their own.
+One more change is only needed for this proposal:
+[results of parallel evaluations one by one](#ep05-batches).
 
 (ep05-algorithms)=
 
@@ -158,12 +177,6 @@ exactly the evaluations that are in the log. The other three have no history:
 Afterwards, the option `disable_history` of `mark.minimizer` is deprecated. The
 nevergrad algorithms were not installed for this test, but they already use
 `problem.batch_fun`.
-
-### Workers don't receive the history
-
-Functions that are evaluated in parallel only get what they need for the evaluation, but
-not the history and the logger. The time per batch no longer depends on the length of
-the history.
 
 (ep05-batches)=
 
@@ -192,9 +205,18 @@ done. optimagic uses it to log the evaluation. The function still returns a list
 - This is especially useful for multistart, where the whole exploration phase is one
   batch.
 
-## Entries of a log
+(ep05-records)=
 
-A log is a list of records. There are three types:
+## Records
+
+**Current situation:** optimagic creates two objects for each evaluation. A
+`HistoryEntry` for the history contains the parameters, the function value, the type of
+the evaluation and its start and stop time. An `IterationState` for the log contains the
+parameters, the function value, one time, the complete output of the user's function and
+error messages. Neither contains everything.
+
+**Proposal:** Everything that happens during an optimization is described by records.
+Histories and logs consist of the same records. There are three types:
 
 ```python
 @dataclass(frozen=True)
@@ -252,7 +274,7 @@ class EndRecord:
     step: int
 
     result: OptimizeResult | None
-    """The final result without the history, which is already in the log."""
+    """The final result without the history, which is already in the records."""
 
     error: str | None = None
 
@@ -269,21 +291,170 @@ LogRecord = StartRecord | EvaluationRecord | EndRecord
   together, only the evaluation with the lowest number has these times, the others have
   zero. They are known before the evaluations start, so evaluations can still be logged
   one by one.
+- **Additional information:** `info` and `error` are always stored, with or without a
+  log file. Users only return `info` if they want to use it.
+- **Contributions are not stored by default** because they can be large: with 10,000
+  residuals and 5,000 evaluations, they need 400 megabytes.
 - **Results that cannot be saved:** If a field of the final result cannot be saved, it
   is set to `None` and there is a warning.
 
-`EvaluationRecord` replaces the two classes `HistoryEntry` and `IterationState`.
+`EvaluationRecord` and the tuples [described below](#ep05-tuples) replace the two
+classes `HistoryEntry` and `IterationState`.
 
-**Additional information:** `info` and `error` are always part of the history, with or
-without a log. Users only return `info` if they want to use it. `contributions` are not
-stored by default because they can be large: with 10,000 residuals and 5,000
-evaluations, they need 400 megabytes.
+(ep05-loggers)=
 
-## Writing logs
+## Loggers store the history
+
+### Current situation
+
+A history and a log store the same evaluations, but they are two separate features:
+
+- **Two arguments** of `minimize`: `collect_history` and `logging`.
+- **Two places:** six lists in a `History` object and a table in a database.
+- **Two ways to use them:** `res.history` and a reader with methods of its own. History
+  plots have separate code for each.
+
+A new option, for example whether residuals are stored, would be needed in both.
+
+### Goals
+
+1. **One concept instead of two.** Users who understand the history also understand
+   logs.
+1. **Options are set in one place.**
+1. **A history can be larger than the memory.**
+
+### Proposal
+
+There is always a logger. It stores all records of an optimization, and where it stores
+them is its own business. A `History` has no data of its own. It gets the records of one
+step from the logger when they are needed.
+
+```python
+class LogReader(ABC):
+    @abstractmethod
+    def read_records(self) -> list[LogRecord]: ...
+
+    def read_optimize_result(self) -> OptimizeResult: ...
+
+
+class Logger(LogReader):
+    @abstractmethod
+    def write(self, records: Sequence[LogRecord]) -> None: ...
+
+
+@dataclass
+class MemoryLogger(Logger):
+    """Keeps all records in memory."""
+
+    store_params: bool = True
+    """Whether the parameters of each evaluation are stored."""
+
+    store_contributions: bool = False
+    """Whether residuals or likelihood contributions are stored."""
+
+
+class FileLogger(Logger):
+    """Writes all records to a file."""
+
+
+class NoLogger(Logger):
+    """Stores nothing."""
+
+
+class History:
+    def __init__(self, logger: LogReader, step: int = 0): ...
+
+    @property
+    def fun(self) -> list[float | None]: ...
+```
+
+- **`logging=None` means `MemoryLogger()`.** This is what we call history collection
+  now.
+- **`logging="my_log.db"` means `FileLogger("my_log.db")`**, see [below](#ep05-files).
+  It also keeps the records in memory by default. With `keep_in_memory=False`, they are
+  only in the file and are read when someone accesses the history. For the user, both
+  look the same. This is how a history that is larger than the memory can be used.
+- **`History` keeps all its attributes and methods**, such as `fun`, `fun_data` and
+  `params_data`. It is a view on the records of one step.
+- **All options have one place: the logger.** An example is
+  `logging=om.MemoryLogger(store_contributions=True)`. `run_benchmark` uses
+  `MemoryLogger(store_params=False)`, see [EP-04](#ep04-no-params).
+- **`collect_history` is deprecated.** It has no effect today. For the rare case that
+  nothing should be stored, there is `om.NoLogger()`. The result then has no history.
+- **Results can be saved and sent to other processes.** The records that are in memory
+  are saved with the result, for example by `to_pickle`.
+
+(ep05-tuples)=
+
+### Evaluations are tuples inside optimagic
+
+**Current situation:** For each evaluation, optimagic creates a `HistoryEntry` and an
+`IterationState`. Both are frozen dataclasses. Then it copies the fields of the first
+one to six lists of the history. This takes 1.1 microseconds.
+
+**Proposal:** The code that evaluates functions stores each evaluation as one plain
+tuple with the fields of an `EvaluationRecord` and appends it to a list. Nothing else is
+done per evaluation: the history and the logger are not called, and there is no lock.
+
+| **An evaluation is stored as**                          | **Microseconds** |
+| ------------------------------------------------------- | ---------------- |
+| dictionary with three entries (estimagic 0.4.0)         | 0.11             |
+| two frozen dataclasses and six lists (`main`)           | 1.14             |
+| `EvaluationRecord`, passed to a logger that uses a lock | 1.1 to 1.4       |
+| `NamedTuple`                                            | 0.41             |
+| plain tuple (proposal)                                  | 0.16             |
+
+- **The difference to estimagic 0.4.0** comes from two more readings of the clock, for
+  the stop time and the overhead. Each one takes 0.03 microseconds.
+- **Tuples cannot be changed** after they were created, like frozen dataclasses.
+- **`MemoryLogger` is not called for each evaluation.** It gets all tuples of a step
+  when the step ends or fails. Until then, they are in the list to which they were
+  appended.
+- **`EvaluationRecord` objects are created from the tuples** when someone needs them:
+  for custom loggers and in `read_records`.
+- **Lists such as `history.fun` are created from the tuples** when they are used for the
+  first time. This takes about one millisecond for 100,000 evaluations.
+- **Threads:** Appending a tuple to a list is safe if several threads do it at the same
+  time. A lock is only needed while a block is written to a file.
+
+**Costs**
+
+- Code that creates tuples is easier to get wrong than code with dataclasses, because
+  the meaning of a value only follows from its position. The order of the fields is
+  defined in one place, and tests compare complete histories.
+- An evaluation needs about 220 instead of 130 bytes of memory, not counting the
+  parameters.
+
+### Costs and limits
+
+- **Custom loggers also have to return their records**, not only write them. The
+  simplest way is to contain a `MemoryLogger`, as in the
+  [example below](#ep05-base-class).
+- **An error in a custom logger can also damage the history.**
+- **A result can depend on a file.** With `keep_in_memory=False`, the records are only
+  in the log. If the file was moved or deleted, accessing the history raises an error
+  with the path of the file. This only happens if users ask for it.
+- **`History` is rewritten** and is needed for every optimization, with or without a log
+  file. This is limited because EP-04 changes the same class anyway, and because it has
+  to store tuples instead of lists in any case.
+- **A `History` is no longer created from lists.** The old arguments still work
+  [until version `0.7.0`](#ep05-compatibility).
+
+We also worked out a design that avoids the first three points, in which
+[histories and logs are stored separately](#ep05-separate-storage). It keeps two
+concepts, two arguments and two places for options.
+
+(ep05-files)=
+
+## Log files
 
 ### Interface
 
-`logging` can be `None`, a path, or a `Logger`. A path is the same as
+**Current situation:** `logging` can be a path or
+`SQLiteLogOptions(path, fast_logging, if_database_exists)`. Each evaluation is written
+to the database immediately.
+
+**Proposal:** `logging` can be `None`, a path, or a `Logger`. A path is the same as
 `om.FileLogger(path)`:
 
 ```python
@@ -308,6 +479,9 @@ class FileLogger(Logger):
     write_after_seconds: float = 10
     """Write when the last time something was written is longer ago than this."""
 
+    keep_in_memory: bool = True
+    """Whether records are kept in memory after they were written."""
+
     store_contributions: bool = False
     """Whether residuals or likelihood contributions are stored."""
 ```
@@ -315,10 +489,12 @@ class FileLogger(Logger):
 The option `if_exists="extend"` is removed. A log contains one optimization, which can
 be a multistart optimization.
 
+(ep05-rules)=
+
 ### When records are written
 
-New evaluations are kept in memory. All of them are written when a new evaluation
-arrives and at least one of the following is true:
+New evaluations are kept in memory. All of them are passed to the logger and written
+when a new evaluation arrives and at least one of the following is true:
 
 - there are 100 unwritten evaluations (`write_every`),
 - the last time something was written is more than 10 seconds ago
@@ -334,11 +510,29 @@ done within ten seconds. There is no thread that writes in the background.
 
 `write_every=1` writes every evaluation immediately.
 
+**optimagic checks the two rules, not the logger.** `write_every` and
+`write_after_seconds` are attributes of [every logger](#ep05-base-class). Calling a
+logger after each evaluation would take 0.16 microseconds, as much as collecting the
+evaluation. Checking the rules takes 0.04.
+
 ### File format
 
 Each time, all new records are written as one block with `cloudpickle` and appended to
 the file. The first block contains the version of the file format, of optimagic and of
 Python.
+
+**Evaluations are stored as columns.** A block does not contain one object per
+evaluation. It contains one sequence per field: all function values, all start times,
+and so on.
+
+- Parameters that are one-dimensional arrays become one two-dimensional array.
+- A field with the same value in all evaluations of a block, such as `info=None`, is
+  stored once.
+- Compared to a block of `EvaluationRecord` objects, writing is six times faster (0.6
+  instead of 3.8 microseconds per evaluation), and the file is more than 40 percent
+  smaller.
+- For other parameters, for example dictionaries, writing takes about 2 microseconds.
+  Most of this is needed for the parameters themselves.
 
 The following table shows the time per evaluation for 1,000 evaluations with 10
 parameters on a laptop:
@@ -347,7 +541,7 @@ parameters on a laptop:
 | ---------------------------------------------------- | -------------------------- | ------------------------------- |
 | SQLite with `sqlalchemy` (now)                       | 94 microseconds            | not possible                    |
 | SQLite with `sqlite3` from Python's standard library | 33 microseconds            | 4 microseconds                  |
-| File with blocks (proposal)                          | 17 microseconds            | 4 microseconds                  |
+| File with blocks of columns (proposal)               | 16 microseconds            | 0.6 microseconds                |
 
 - **Crash of Python:** Everything that was written before stays readable. If the last
   block is incomplete, it is ignored. We tested this by cutting a small file at every
@@ -359,17 +553,18 @@ parameters on a laptop:
   file, and the records are kept in memory until the next attempt.
 - **Objects that cannot be saved:** If this happens for `info`, the evaluations are
   written without it and there is one warning.
-- **Security:** As with all pickle files, users should only open logs they trust. This
-  is also the case for the current logs.
-- **Size:** In a simplified test, 100,000 evaluations with 10 parameters needed 14
-  megabytes and could be read in 0.1 seconds.
+- **Size:** In a prototype, 100,000 evaluations with 10 parameters needed 11 megabytes
+  and could be read in 0.1 seconds.
 
 (ep05-parallel)=
 
 ### Parallel optimizations
 
-Only one process writes to a file. This makes locks unnecessary and also works on
-network drives. There are three situations:
+**Current situation:** Every process that evaluates the function writes to the database
+itself.
+
+**Proposal:** Only one process writes to a file. This makes locks unnecessary and also
+works on network drives. There are three situations:
 
 - **Parallel evaluations:** Workers return the evaluation, and the main process logs it.
 - **Exploration phase of multistart:** Same as above.
@@ -392,13 +587,41 @@ Additional files are only deleted after they were appended. Therefore, reading i
 correct while the optimization is running. `if_exists="raise"` and `"replace"` also
 consider left over files.
 
-**Threads:** `FileLogger` uses a lock, so evaluations can be added by several threads of
-the same process. The history uses the same lock.
+**Threads:** Several threads of the same process can add evaluations at the same time,
+[without a lock](#ep05-tuples). `FileLogger` only uses a lock while it writes a block.
 
-### The abstract base class
+### Costs and limits
+
+- **Up to ten seconds of evaluations can be lost if Python crashes.** Now, every
+  evaluation is written immediately. `write_every=1` does the same and takes 16
+  microseconds per evaluation.
+- **Logs cannot be opened with database tools anymore.** They are read with
+  `FileLogReader`.
+- **Logs are pickle files.** Users should only open logs they trust. This is also the
+  case for the current logs. Like all pickle files, logs are not made for long-term
+  storage: they should be read with similar versions of Python and optimagic. For
+  benchmark results, EP-04 has a [stable format](#ep04-results).
+- **Logs of earlier versions cannot be read.** The error message explains that they can
+  only be read with a version before `0.6.0`.
+
+(ep05-base-class)=
+
+## Custom loggers
+
+**Current situation:** A new logger needs a class for its options, a class for writing
+with three key-value stores, a class for reading, and entries in two registries.
+
+**Proposal:** A logger is a subclass of `Logger` that implements `write` and
+`read_records`:
 
 ```python
-class Logger(ABC):
+class Logger(LogReader):
+    write_every: int = 1
+    """Number of unwritten evaluations after which write is called."""
+
+    write_after_seconds: float = 10
+    """Seconds since the last call after which write is called."""
+
     @abstractmethod
     def write(self, records: Sequence[LogRecord]) -> None:
         """Store new records."""
@@ -413,36 +636,44 @@ class Logger(ABC):
         """Add the records of a local optimization after it is done."""
 ```
 
-Only `write` has to be implemented. By default, `get_step_logger` returns `None`. Then
-the records of a local optimization are kept in the worker, returned with its result,
-and written by the main process. `FileLogger` implements all four methods, because
-records of long local optimizations have to be saved earlier.
+- **optimagic calls `write` with all new records** when one of the
+  [two rules](#ep05-rules) applies. A logger does not have to count evaluations or
+  measure time.
+- **`get_step_logger` returns `None` by default.** Then the records of a local
+  optimization are kept in the worker, returned with its result, and written by the main
+  process. `FileLogger` implements all methods, because records of long local
+  optimizations have to be saved earlier.
+- **There are no registries.** `minimize` uses the logger it gets.
 
-Here is a custom logger that shows the progress:
+Here is a custom logger that shows the progress. It contains a `MemoryLogger` that
+stores the records. With the defaults of the base class, it gets every evaluation
+immediately:
 
 ```python
 class PrintLogger(om.Logger):
+    def __init__(self):
+        self._memory = om.MemoryLogger()
+
     def write(self, records):
+        self._memory.write(records)
         for rec in records:
             if isinstance(rec, om.EvaluationRecord):
                 print(f"{rec.step=}, {rec.number=}, {rec.fun=}")
-```
 
-There are no registries. `minimize` uses the logger it gets.
+    def read_records(self):
+        return self._memory.read_records()
+```
 
 ## Reading logs
 
 ### Interface
 
-```python
-class LogReader(ABC):
-    @abstractmethod
-    def read_records(self) -> list[LogRecord]: ...
+**Current situation:** `SQLiteLogReader` has one method for each thing that can be read:
+`read_history`, `read_multistart_history`, `read_start_params` and `read_iteration`.
+None of them returns an `OptimizeResult`.
 
-    def read_optimize_result(self) -> OptimizeResult: ...
-```
-
-`read_optimize_result` is implemented in the base class and works for all logs:
+**Proposal:** Every `LogReader` has the method `read_optimize_result`. It is implemented
+in the base class and works for all logs:
 
 ```python
 res = om.FileLogReader("my_log.db").read_optimize_result()
@@ -453,7 +684,8 @@ parameters, the history, and the local optimizations and exploration of a multis
 optimization. Therefore, no other methods are needed. History plots still accept the
 path to a log. They read the result and then use the same code as for all other results.
 
-`res.logger` still contains a reader if a log was written.
+`res.logger` still exists. It contains the logger of the optimization, which is also a
+reader.
 
 (ep05-unfinished)=
 
@@ -492,11 +724,15 @@ class ExplorationResult:
 
 The direction is part of the log and is no longer an argument for reading it.
 
-### Results after errors and interruptions
+(ep05-errors)=
 
-`minimize` and `maximize` still raise an error if an optimization fails or is stopped
-with `Ctrl+C`. In addition, the exception has the attribute `optimize_result`, with or
-without a log:
+## Results after errors and interruptions
+
+**Current situation:** If an optimization fails or is stopped with `Ctrl+C`, `minimize`
+raises an error. All evaluations that are not in a log file are lost.
+
+**Proposal:** `minimize` and `maximize` still raise the error. In addition, the
+exception has the attribute `optimize_result`, with or without a log file:
 
 ```python
 try:
@@ -511,133 +747,44 @@ cell. The error message mentions this and, if there is one, the path of the log.
 - We tested 15 algorithms from ten packages, many of them written in C or Fortran. In
   all cases, an interruption during a function evaluation reached the user.
 - The attribute is missing if the error occurred before the optimization started or if
-  no history is collected.
+  nothing is stored because of `om.NoLogger()`.
 - If local optimizations run in parallel, the ones that are still running are missing in
   the result, because their evaluations are in the workers. They are available if there
   is a log file.
 
-(ep05-options)=
-
-## Two options for logs and histories
-
-Everything described so far is the same for both options: the records, the file format,
-where records are created, reading, and results of unfinished optimizations. The options
-differ in who stores the evaluations that belong to a history.
-
-### Option A: Same entries, separate storage
-
-Each evaluation creates one record. It goes to the history, which keeps it in memory,
-and to the logger, which writes it to a file.
-
-```python
-# in InternalOptimizationProblem
-def _add_evaluations(self, records):
-    if self._history is not None:
-        self._history.add(records)
-    if self._logger is not None:
-        self._logger.write(records)
-```
-
-- `Logger` and `LogReader` are independent classes, as shown above.
-- `History` works as now and always has its own data. A history from a log is a normal
-  `History` that is created from the records.
-- `collect_history=False` is made to work. Then `res.history` is `None`. If there is a
-  log, the history can be read from there.
-- Options for the history need their own place, for example
-  `collect_history=om.HistoryOptions(store_contributions=True)`. `run_benchmark` uses
-  `HistoryOptions(store_params=False)`, see [EP-04](#ep04-no-params).
-
-### Option B: Loggers store the history
-
-There is always a logger. Where it stores the records is its own business. `History` has
-no data but gets it from the logger when needed.
-
-```python
-class Logger(LogReader):
-    @abstractmethod
-    def write(self, records: Sequence[LogRecord]) -> None: ...
-
-    # inherited from LogReader:
-    # read_records (abstract) and read_optimize_result
-
-
-class MemoryLogger(Logger): ...
-
-
-class FileLogger(Logger): ...
-
-
-class History:
-    def __init__(self, logger: LogReader, step: int = 0): ...
-
-    @property
-    def fun(self) -> list[float | None]: ...
-```
-
-- `logging=None` means `MemoryLogger()`. This is what we call history collection now.
-
-- `FileLogger` also keeps the records in memory by default. With `keep_in_memory=False`,
-  they are only in the file and are read when someone accesses the history. For the
-  user, both look the same.
-
-- `History` keeps all its methods, such as `fun_data` and `params_data`. It is a view on
-  the records of one step.
-
-- All options have one place: the logger. An example is
-  `logging=om.MemoryLogger(store_contributions=True)`. `run_benchmark` uses
-  `MemoryLogger(store_params=False)`, see [EP-04](#ep04-no-params).
-
-- `collect_history` is deprecated. It currently has no effect. For the rare case that
-  nothing should be stored, there is `om.NoLogger()`.
-
-- Custom loggers that only write, like the one above, contain a `MemoryLogger` that
-  stores the records:
-
-  ```python
-  class PrintLogger(om.Logger):
-      def __init__(self):
-          self._memory = om.MemoryLogger()
-
-      def write(self, records):
-          self._memory.write(records)
-          for rec in records:
-              if isinstance(rec, om.EvaluationRecord):
-                  print(f"{rec.step=}, {rec.number=}, {rec.fun=}")
-
-      def read_records(self):
-          return self._memory.read_records()
-  ```
-
-If a result is saved with `to_pickle` or sent to another process, the records are saved
-with it. If the records are only in a file that was moved or deleted, accessing the
-history raises an error with the path of the file.
-
-### Comparison
-
-|                                               | **Option A: separate storage**                                 | **Option B: loggers store the history**                                 |
-| --------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| **Concepts for users**                        | history and logging                                            | logging, in memory by default                                           |
-| **Arguments of `minimize`**                   | `collect_history` and `logging`                                | `logging`                                                               |
-| **Options such as `store_contributions`**     | needed for history and logger                                  | only in the logger                                                      |
-| **Histories that are larger than the memory** | `res.history` is `None`; users have to read the log themselves | `res.history` works, but loads the records when it is used              |
-| **Custom loggers**                            | only have to write                                             | must also be able to return the records, e.g. with a `MemoryLogger`     |
-| **Dependence on files**                       | a result never depends on a file                               | a result depends on the file with `keep_in_memory=False`                |
-| **Errors in a custom logger**                 | the history is not affected                                    | can also damage the history                                             |
-| **Changes in existing code**                  | small; `History` gets a new method                             | larger; `History` is rewritten and is always needed, even without a log |
-| **Code in the end**                           | two places that store records                                  | one place                                                               |
-
-**Recommendation:** Option B. It has fewer concepts, only one place for options, and
-solves the case of very large histories. Its main risk, a result that depends on a file,
-only exists if users ask for it. Its other disadvantage is the larger change in
-`History`. This is limited because EP-04 changes the same class anyway.
-
-Option A is better if we expect many custom loggers that send data somewhere else, or if
-we want to change as little as possible before version `0.6.0`.
-
-The choice does not affect most pull requests. It has to be made before
-[pull request 7](ep-05-plan/pr-07-connect-loggers-and-histories.md).
-
 ## Alternatives we considered
+
+(ep05-separate-storage)=
+
+### Histories and logs are stored separately
+
+We worked out this design in the same detail as the proposal. `History` keeps its own
+data, the list of tuples. A logger only exists if a log file is written. It gets the new
+tuples when one of its [rules](#ep05-rules) applies. With `collect_history=False`,
+`res.history` is `None` and tuples are only kept until they were written. Records, file
+format, reading and results of unfinished optimizations are the same as in the proposal.
+
+|                                               | **Loggers store the history (proposal)**                                | **Separate storage**                                           |
+| --------------------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------- |
+| **Concepts for users**                        | logging, in memory by default                                           | history and logging                                            |
+| **Arguments of `minimize`**                   | `logging`                                                               | `collect_history` and `logging`                                |
+| **Options such as `store_contributions`**     | only in the logger                                                      | needed for history and logger                                  |
+| **Histories that are larger than the memory** | `res.history` works, but loads the records when it is used              | `res.history` is `None`; users have to read the log themselves |
+| **Custom loggers**                            | must also be able to return the records, e.g. with a `MemoryLogger`     | only have to write                                             |
+| **Dependence on files**                       | a result depends on the file with `keep_in_memory=False`                | a result never depends on a file                               |
+| **Errors in a custom logger**                 | can also damage the history                                             | the history is not affected                                    |
+| **Changes in existing code**                  | larger; `History` is rewritten and is always needed, even without a log | smaller; `History` stores tuples instead of lists              |
+| **Code in the end**                           | one place that stores records                                           | two places                                                     |
+
+**Why we don't propose it:** It has more concepts, needs options in two places and does
+not solve the case of very large histories. What it avoids matters less. A result only
+depends on a file if users ask for it, and `History` changes in both designs.
+
+Separate storage would be the better choice if we expected many custom loggers that send
+data somewhere else, or if we wanted to change as little as possible before version
+`0.6.0`.
+
+### Other file formats and ways to write
 
 - **SQLite with Python's own `sqlite3` module:** This would also remove `sqlalchemy`,
   and SQLite allows several processes to write to one file. After the change described
@@ -665,7 +812,7 @@ The choice does not affect most pull requests. It has to be made before
 
 The how-to guide on logging is rewritten and covers
 
-- when a log is useful and when the history is enough,
+- when a log file is useful and when the history in memory is enough,
 
 - how to turn on logging and what is lost after a crash,
 
@@ -685,12 +832,28 @@ The how-to guide on logging is rewritten and covers
 
 - how to write a custom logger.
 
-## Breaking changes
+(ep05-compatibility)=
 
-All of these changes are made before version `0.6.0`. Removed names raise an error that
+## Breaking changes and deprecations
+
+The [rules for compatibility](#ep04-compatibility) of EP-04 apply.
+
+**Deprecations**
+
+The following still work in version `0.6.0`, but show a `FutureWarning`. They are
+removed in version `0.7.0`.
+
+| **Before**                                     | **After**                                          | **Until version `0.7.0`**          |
+| ---------------------------------------------- | -------------------------------------------------- | ---------------------------------- |
+| `collect_history` in `minimize` and `maximize` | `logging`; `om.NoLogger()` stores nothing          | accepted and ignored, as it is now |
+| `disable_history` in `mark.minimizer`          | removed, because all algorithms collect a history  | accepted and ignored               |
+| `History(direction, params, fun, ...)`         | histories are created from the records of a logger | the lists are converted to records |
+
+**Breaking changes**
+
+The old logger is removed before version `0.6.0`. Removed names raise an error that
 shows the new code. There is no deprecation period for them, because we would have to
-keep the old logger and the dependency on `sqlalchemy` until version `0.7.0`. This is
-one of the exceptions in the [rules for compatibility](#ep04-compatibility) in EP-04.
+keep the old logger and the dependency on `sqlalchemy` until version `0.7.0`.
 
 | **Before**                                             | **After**                                            |
 | ------------------------------------------------------ | ---------------------------------------------------- |
@@ -704,26 +867,12 @@ one of the exceptions in the [rules for compatibility](#ep04-compatibility) in E
 | `reader.read_start_params()`                           | `reader.read_optimize_result().start_params`         |
 | `reader.read_iteration(i)`                             | `reader.read_records()`, or entry `i` of the history |
 | `reader.problem_df`                                    | removed; the information is part of the result       |
-
-If someone opens a log from an earlier version, the error message explains that it can
-only be read with a version before `0.6.0`.
-
-## Deprecations
-
-The following arguments still work in version `0.6.0`, but show a `FutureWarning`. They
-are removed in version `0.7.0`.
-
-- **`disable_history` in `mark.minimizer`** is ignored, because all algorithms collect a
-  history.
-- **`collect_history` in `minimize` and `maximize`** is only deprecated with option B.
-  It is ignored, as it is now. With option A, it stays and `collect_history=False`
-  starts to work.
+| log files of earlier versions                          | can only be read with a version before `0.6.0`       |
 
 ## Open questions
 
-1. **Do we choose option A or B?** See [above](#ep05-options).
-1. **Are 100 evaluations and 10 seconds good defaults?** With 10 seconds, someone who
-   watches a running optimization sees slightly old data.
+1. **Are 100 evaluations and 10 seconds good defaults?** Both numbers are proposals.
+   With 10 seconds, someone who watches a running optimization sees slightly old data.
 1. **Should `run_benchmark` be able to write logs?** A long benchmark run could then be
    watched and would not be lost after a crash. It needs one file per run and a way to
    collect them.
@@ -734,10 +883,12 @@ are removed in version `0.7.0`.
 
 ## Implementation
 
-The work is divided into twelve pull requests. Four of them are shared with
-[EP-04](#eepbenchmarking) and only done once. They are described in a
-[separate plan](ep-05-plan/plan.md), with one document per pull request. The plan is
-written for agents and contains more examples, background information and tests.
+The work is divided into twelve pull requests. Each of them can be reviewed and merged
+on its own. Four are shared with [EP-04](#eepbenchmarking) and only done once. They are
+described in a [separate plan](ep-05-plan/plan.md), with one document per pull request.
+
+This proposal explains what we change and why. The plan is written for agents. It
+contains more examples, background information and tests.
 
 ## References
 

@@ -2532,8 +2532,8 @@ fields for the histories of parameters, times and batches are removed. They are 
 with 100 parameters and 100,000 evaluations needs about 80 megabytes with them and about
 6 without. No plot or report needs them.
 
-- **The history is collected without parameters**, with the option that
-  [EP-05](#eeplogging) adds for this.
+- **The history is collected without parameters**, with
+  [`MemoryLogger(store_params=False)`](#ep05-loggers) from EP-05.
 - **The values without noise and the violations of constraints are collected during the
   run.** The benchmark function returns them as additional information of each function
   value (`info`), which EP-05 makes a part of every history. Today, they are calculated
@@ -2595,8 +2595,7 @@ the summary numbers, most questions need no SQL. Parquet would need a new depend
   the stored seeds. This concerns the parameters of all evaluations and the output of
   the algorithm.
 - **The order of implementation is less free.** The benchmark results need the first
-  part of [EP-05](#eeplogging), including its open decision on how loggers and histories
-  are connected.
+  part of [EP-05](#eeplogging), in which [loggers store the history](#ep05-loggers).
 
 (ep04-compat-results)=
 

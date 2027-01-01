@@ -42,9 +42,9 @@ removed, `"raise"` still ends the benchmark and both values show a `FutureWarnin
 - **A result contains no `OptimizeResult`**, see the [EP](#ep04-results). Workers return
   the `BenchmarkResult` and not the `OptimizeResult`. `algorithm_output` contains
   objects of other libraries, and some of them cannot be sent to another process.
-- **No parameters of evaluations:** Run every optimization with the option
-  `store_params=False` from number 7 of EP-05. Do not collect parameters and remove them
-  afterwards.
+- **No parameters of evaluations:** Run every optimization with
+  `logging=om.MemoryLogger(store_params=False)` from number 7 of EP-05. Do not collect
+  parameters and remove them afterwards.
 - **`noise_free_fun` and `constraint_violation`** are read from the `info` of each
   evaluation in the history. The functions of a `BenchmarkProblem` return them, see
   [number 34](pr-34-classes-for-benchmark-problems.md). Do not evaluate the function a
