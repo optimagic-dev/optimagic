@@ -733,7 +733,8 @@ def _check_derivatives_are_finite_at_start(
     """Raise an error if a user provided derivative is not finite at the start params.
 
     The check is done on the derivative with respect to the internal parameters,
-    because this is what the optimizer sees.
+    because this is what the optimizer sees. Entries that belong to fixed parameters are
+    therefore ignored.
 
     Args:
         derivative_evals: Derivatives at the start params by the name of the argument

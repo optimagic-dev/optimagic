@@ -56,6 +56,8 @@ def process_constraints(
               derived from the original lower bounds and additional bounds implied by
               other constraints.
             - upper_bounds: As lower_bounds but for upper bounds.
+            - is_fixed_to_value: Boolean array that is True for external parameters that
+              are fixed or equal to a fixed parameter.
             - internal_free: Boolean column that is true for those parameters over
               which the optimizer will actually optimize.
             - pre_replacements: The j_th element indicates the position of the internal
@@ -91,7 +93,7 @@ def process_constraints(
     check_for_incompatible_overlaps(transformations, param_names)
     check_fixes_and_bounds(constr_info, transformations, param_names)
 
-    is_fixed_to_value = constr_info.pop("is_fixed_to_value")
+    is_fixed_to_value = constr_info["is_fixed_to_value"]
     is_fixed_to_other = constr_info.pop("is_fixed_to_other")
     int_lower, int_upper = _create_internal_bounds(
         constr_info["lower_bounds"], constr_info["upper_bounds"], transformations

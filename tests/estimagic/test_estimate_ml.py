@@ -432,6 +432,32 @@ def test_estimate_ml_general_pytree(normal_inputs):
     assert np.abs(true["sd"] - got.summary(method="jacobian")["sd"]["value"][0]) < 1e-1
 
 
+def test_estimate_ml_ignores_nan_in_jacobian_of_fixed_params(normal_inputs):
+    y = normal_inputs["y"]
+
+    def jacobian(params):
+        residuals = y - params["mean"]
+        return {
+            "mean": np.full(len(y), np.nan),
+            "sd": residuals**2 / params["sd"] ** 3 - 1 / params["sd"],
+        }
+
+    got = estimate_ml(
+        loglike=normal_loglike,
+        params=normal_inputs["true"],
+        loglike_kwargs={"y": y},
+        optimize_options=False,
+        jacobian=jacobian,
+        constraints=om.FixedConstraint(selector=lambda p: p["mean"]),
+    )
+
+    se = got.se(method="jacobian")
+
+    assert np.isnan(se["mean"])
+    # asymptotic standard error of the standard deviation of a normal distribution
+    aaae(se["sd"], 1 / np.sqrt(2 * len(y)))
+
+
 def test_to_pickle(normal_inputs, tmp_path):
     kwargs = {"y": normal_inputs["y"]}
 
