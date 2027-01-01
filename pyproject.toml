@@ -54,6 +54,9 @@ maintainers = [
     { name = "Tim Mensinger", email = "mensingertim@gmail.com" },
 ]
 
+[project.optional-dependencies]
+mpi = ["mpi4py>=3.1"]
+
 [project.readme]
 file = "README.md"
 content-type = "text/markdown"
@@ -299,6 +302,7 @@ markers = [
     "wip: Tests that are work-in-progress.",
     "slow: Tests that take a long time to run and are skipped in continuous integration.",
     "jax: Tests that require jax to be installed and are skipped on non-Linux systems.",
+    "mpi: Tests that launch an MPI program via mpiexec and require mpi4py + mpich.",
     # Optimizer libraries. tests/conftest.py adds the marker to all tests that are
     # parametrized with an algorithm of the library and skips the tests of libraries
     # that are not installed. Each library has a pixi environment tests-<marker> and a
@@ -381,6 +385,8 @@ replace-imports-with-any = [
     "joblib",
     "cloudpickle",
     "numba",
+    "mpi4py",
+    "mpi4py.futures",
     "optimagic._version",
     "annotated_types",
     "pdbp",
@@ -569,6 +575,19 @@ build-docs = { cmd = "make html", cwd = "docs", description = "Build the HTML do
 [tool.pixi.feature.old-pandas.dependencies]
 pandas = "<3"
 
+# --- Feature: mpi (MPI batch evaluator) ----------------------------------------------
+# mpich (not openmpi) avoids the run-as-root / oversubscription headaches in CI.
+# mpich has no Windows build, so the env is Linux-only (CI runs it on ubuntu-latest).
+[tool.pixi.feature.mpi]
+platforms = ["linux-64"]
+
+[tool.pixi.feature.mpi.dependencies]
+mpi4py = ">=3.1"
+mpich = "*"
+
+[tool.pixi.feature.mpi.tasks]
+tests-mpi = { cmd = "pytest -m mpi", description = "Run the MPI batch-evaluator integration tests" }
+
 # --- Environments --------------------------------------------------------------------
 [tool.pixi.environments]
 # Development, type checking and docs: Python 3.14 with all optimizer libraries that
@@ -611,3 +630,5 @@ tests-pygmo = { features = ["tests", "py314", "pygmo"] }
 tests-pyswarms = { features = ["tests", "py314", "pyswarms"] }
 tests-tao = { features = ["tests", "py314", "tao"] }
 tests-tranquilo = { features = ["tests", "py314", "tranquilo"] }
+# MPI batch evaluator (mpi4py + mpich, Linux-only)
+tests-mpi = { features = ["tests", "mpi", "py314"] }

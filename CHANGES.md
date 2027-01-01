@@ -64,6 +64,11 @@ pytree handling and uses **pydantic** to validate algorithm options.
   integer options raise instead of being silently truncated ({ghuser}`janosg`).
 - {gh}`693` Adds an explanation page on problem types (`AggregationLevel`)
   ({ghuser}`Pragati5-DEBUG`).
+- {gh}`685` Adds executor-backed and MPI batch evaluators, a `build_internal_fun`
+  helper that exposes the internal per-point evaluation callable for distributed
+  driver/worker setups, and moves per-point batch logging to the process that owns
+  the log database so every point — including those evaluated on a remote worker — is
+  recorded exactly once ({ghuser}`hmgaudecker`).
 - {gh}`684` Adds a user-suppliable `batch_evaluator` argument to `minimize` and
   `maximize` ({ghuser}`hmgaudecker`).
 - {gh}`679` Replaces pybaum by optree for all pytree operations. `get_registry` is
