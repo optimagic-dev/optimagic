@@ -280,18 +280,6 @@ class Tranquilo(Algorithm):
     """
 
     # single advanced options
-    batch_evaluator: Literal[
-        "joblib",
-        "pathos",
-    ] = "joblib"
-    """Batch evaluator that is used to parallelize evaluations of the objective
-    function.
-
-    This option is not passed on to tranquilo; parallel function evaluations always
-    use the "joblib" batch evaluator. See :ref:`batch_evaluators` for details.
-
-    """
-
     n_cores: PositiveInt = 1
     """Number of cores used to evaluate the objective function in parallel.
 
@@ -899,18 +887,6 @@ class TranquiloLS(Algorithm):
     """
 
     # single advanced options
-    batch_evaluator: Literal[
-        "joblib",
-        "pathos",
-    ] = "joblib"
-    """Batch evaluator that is used to parallelize evaluations of the objective
-    function.
-
-    This option is not passed on to tranquilo; parallel function evaluations always
-    use the "joblib" batch evaluator. See :ref:`batch_evaluators` for details.
-
-    """
-
     n_cores: PositiveInt = 1
     """Number of cores used to evaluate the objective function in parallel.
 

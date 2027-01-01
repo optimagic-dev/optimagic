@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_array_almost_equal as aaae
+from numpy.testing import assert_array_equal
 
 from optimagic import first_derivative
 from optimagic.parameters.space_conversion import (
@@ -25,17 +26,14 @@ def _get_test_case_no_constraint():
     return constraints, fp, fp
 
 
-def _get_test_case_fixed(with_value):
+def _get_test_case_fixed():
     fp = InternalParams(
         values=np.arange(5),
         lower_bounds=np.full(5, -np.inf),
         upper_bounds=np.full(5, np.inf),
         names=list("abcde"),
     )
-    if with_value:
-        constraints = [{"index": [0, 2, 4], "type": "fixed", "value": [0, 2, 4]}]
-    else:
-        constraints = [{"index": [0, 2, 4], "type": "fixed"}]
+    constraints = [{"index": [0, 2, 4], "type": "fixed"}]
 
     internal = InternalParams(
         values=np.array([1, 3]),
@@ -162,7 +160,7 @@ def _get_test_case_uncorrelated_covariance():
 
     constraints = [
         {"type": "covariance", "index": [0, 1, 2, 3, 4, 5]},
-        {"type": "fixed", "index": [1, 3, 4], "value": 0},
+        {"type": "fixed", "index": [1, 3, 4]},
     ]
 
     return constraints, fp, internal
@@ -221,7 +219,7 @@ def _get_test_case_normalized_covariance():
 
     constraints = [
         {"type": "covariance", "index": np.arange(6)},
-        {"type": "fixed", "index": [0], "value": 4},
+        {"type": "fixed", "index": [0]},
     ]
 
     return constraints, fp, internal
@@ -249,8 +247,7 @@ def _get_test_case_sdcorr():
 
 TEST_CASES = {
     "no_constraints": _get_test_case_no_constraint(),
-    "fixed_at_start": _get_test_case_fixed(with_value=False),
-    "fixed_at_value": _get_test_case_fixed(with_value=True),
+    "fixed": _get_test_case_fixed(),
     "one_increasing": _get_test_case_increasing(as_one=True),
     "overlapping_increasing": _get_test_case_increasing(as_one=False),
     "one_decreasing": _get_test_case_decreasing(as_one=True),
@@ -310,3 +307,131 @@ def test_multiply_from_left_and_right(seed):
 
     aaae(calc_from_left, expected)
     aaae(calc_from_right, expected)
+
+
+# ======================================================================================
+# Derivatives with respect to fixed parameters must not influence the internal
+# derivative.
+# ======================================================================================
+
+# name: (constraints, external values, positions of fixed params)
+FIXED_PARAMS_CASES = {
+    "fixed": (
+        [{"index": [0, 2], "type": "fixed"}],
+        np.array([1.0, 2.0, 3.0, 4.0]),
+        [0, 2],
+    ),
+    "fixed_and_increasing": (
+        [{"index": [0], "type": "fixed"}, {"index": [1, 2, 3], "type": "increasing"}],
+        np.array([5.0, 1.0, 2.0, 3.0]),
+        [0],
+    ),
+    "fixed_and_probability": (
+        [
+            {"index": [4], "type": "fixed"},
+            {"index": [0, 1, 2, 3], "type": "probability"},
+        ],
+        np.array([0.1, 0.2, 0.2, 0.5, 10.0]),
+        [4],
+    ),
+    "fixed_and_equality": (
+        [{"index": [1], "type": "fixed"}, {"index": [1, 2], "type": "equality"}],
+        np.array([0.0, 1.5, 1.5, 3.0]),
+        [1, 2],
+    ),
+    "fixed_inside_probability": (
+        [
+            {"index": [0], "type": "fixed"},
+            {"index": [0, 1, 2, 3], "type": "probability"},
+        ],
+        np.array([0.1, 0.2, 0.2, 0.5]),
+        [0],
+    ),
+    "fixed_inside_covariance": (
+        [
+            {"index": [0], "type": "fixed"},
+            {"index": [0, 1, 2, 3, 4, 5], "type": "covariance"},
+        ],
+        np.array([1.0, 0.1, 2.0, 0.2, 0.3, 3.0]),
+        [0],
+    ),
+    "fixed_inside_sdcorr": (
+        [
+            {"index": [0], "type": "fixed"},
+            {"index": [0, 1, 2, 3, 4, 5], "type": "sdcorr"},
+        ],
+        np.array([1.0, 2.0, 3.0, 0.1, 0.2, 0.3]),
+        [0],
+    ),
+    "equal_to_fixed_inside_covariance": (
+        [
+            {"index": [0], "type": "fixed"},
+            {"index": [0, 1, 2], "type": "covariance"},
+            {"index": [0, 3], "type": "equality"},
+        ],
+        np.array([1.0, 0.1, 2.0, 1.0]),
+        [0, 3],
+    ),
+}
+
+
+def _get_converter_and_internal_values(constraints, values):
+    params = InternalParams(
+        values=values,
+        lower_bounds=np.full(len(values), -np.inf),
+        upper_bounds=np.full(len(values), np.inf),
+        names=[str(i) for i in range(len(values))],
+    )
+    converter, internal = get_space_converter(
+        internal_params=params, internal_constraints=constraints
+    )
+    return converter, internal.values
+
+
+@pytest.mark.parametrize("invalid", [np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize("n_rows", [None, 2, 8], ids=["gradient", "wide", "tall"])
+@pytest.mark.parametrize(
+    "constraints, values, fixed",
+    list(FIXED_PARAMS_CASES.values()),
+    ids=list(FIXED_PARAMS_CASES),
+)
+def test_derivative_to_internal_ignores_fixed_params(
+    constraints, values, fixed, n_rows, invalid
+):
+    converter, internal_values = _get_converter_and_internal_values(constraints, values)
+
+    shape = (len(values),) if n_rows is None else (n_rows, len(values))
+    valid_derivative = get_rng(0).uniform(size=shape)
+    invalid_derivative = valid_derivative.copy()
+    invalid_derivative[..., fixed] = invalid
+    passed_derivative = invalid_derivative.copy()
+
+    expected = converter.derivative_to_internal(valid_derivative, internal_values)
+    got = converter.derivative_to_internal(passed_derivative, internal_values)
+
+    assert np.isfinite(got).all()
+    aaae(got, expected)
+    # the derivative that was passed in is not modified
+    assert_array_equal(passed_derivative, invalid_derivative)
+
+
+@pytest.mark.parametrize("invalid", [np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize("n_rows", [None, 2, 8], ids=["gradient", "wide", "tall"])
+@pytest.mark.parametrize(
+    "constraints, values, fixed",
+    list(FIXED_PARAMS_CASES.values()),
+    ids=list(FIXED_PARAMS_CASES),
+)
+def test_derivative_to_internal_keeps_invalid_values_of_other_params(
+    constraints, values, fixed, n_rows, invalid
+):
+    converter, internal_values = _get_converter_and_internal_values(constraints, values)
+
+    shape = (len(values),) if n_rows is None else (n_rows, len(values))
+    for position in set(range(len(values))) - set(fixed):
+        derivative = get_rng(0).uniform(size=shape)
+        derivative[..., position] = invalid
+
+        got = converter.derivative_to_internal(derivative, internal_values)
+
+        assert not np.isfinite(got).all()

@@ -493,10 +493,11 @@ if the library provides them. Everything else the library reports goes into `inf
 
 ### Changing an existing wrapper
 
-Every change that users can notice needs a deprecation cycle. Old code keeps working for
-one minor release and emits a `FutureWarning` that says what to use instead and in which
-version the old behavior is removed. Changes are made in place; we do not add a second
-wrapper for the same algorithm under a new name.
+Every change that users can notice needs a deprecation cycle. Old code keeps working
+until the next minor release at least and emits a `FutureWarning` that says what to use
+instead and in which version the old behavior is removed. The contributor guide
+describes the {ref}`deprecation policy <contributing-deprecations>`. Changes are made in
+place; we do not add a second wrapper for the same algorithm under a new name.
 
 **Renamed, moved or converted options** are declared next to the algorithm and passed to
 the `mark.deprecated_options` decorator, which is placed above `mark.minimizer`:

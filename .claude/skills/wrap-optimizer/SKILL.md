@@ -42,11 +42,9 @@ fill, directly or with a counter in the wrapper.
 
 **Existing:** also list every defect of the current wrapper: options that are never
 passed, passed under a wrong key, typed so that they cannot be used, results read
-from the wrong field. Check whether `replace_and_warn_about_deprecated_algo_options`
-in `src/optimagic/deprecations.py` renames an option of this wrapper before it
-arrives. Search the open issues for the wrapper, its algorithms and the library (for
-example `gh issue list --state open --search "<library>"`, then once per algorithm
-name), and add every problem they report to the list of defects.
+from the wrong field. Search the open issues for the wrapper, its algorithms and the
+library (for example `gh issue list --state open --search "<library>"`, then once per
+algorithm name), and add every problem they report to the list of defects.
 
 Done when every argument of the library's entry point, every key of its option
 dictionaries and every attribute of its configuration objects has a row, for each
