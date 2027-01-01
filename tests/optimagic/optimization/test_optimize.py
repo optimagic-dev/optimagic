@@ -26,7 +26,7 @@ def test_minimize_uses_custom_batch_evaluator():
     used = []
 
     def spy_batch_evaluator(
-        func, arguments, *, n_cores=1, error_handling="continue", unpack_symbol=None
+        func, arguments, n_cores=1, error_handling="continue", unpack_symbol=None
     ):
         used.append(len(arguments))
         return joblib_batch_evaluator(
@@ -53,7 +53,7 @@ def test_maximize_uses_custom_batch_evaluator():
     used = []
 
     def spy_batch_evaluator(
-        func, arguments, *, n_cores=1, error_handling="continue", unpack_symbol=None
+        func, arguments, n_cores=1, error_handling="continue", unpack_symbol=None
     ):
         used.append(len(arguments))
         return joblib_batch_evaluator(
@@ -82,7 +82,7 @@ def test_minimize_rejects_unknown_batch_evaluator():
             fun=mark.least_squares(lambda x: x),
             params=np.array([1.0, 2.0]),
             algorithm="tranquilo_ls",
-            batch_evaluator="does_not_exist",
+            batch_evaluator="does_not_exist",  # ty: ignore[invalid-argument-type]
         )
 
 
