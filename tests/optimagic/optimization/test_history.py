@@ -462,6 +462,35 @@ def test_get_total_timings_custom_cost_model(history: History):
     assert_array_equal(got, exp)
 
 
+def test_get_total_timings_with_second_derivatives(params):
+    history = History(
+        direction=Direction.MINIMIZE,
+        params=[params] * 3,
+        fun=[1, None, None],
+        start_time=[0, 1, 3],
+        stop_time=[1, 3, 6],
+        batches=[0, 1, 2],
+        task=[EvalTask.FUN, EvalTask.HESS, EvalTask.HESSP],
+    )
+    got = history._get_total_timings(cost_model=om.timing.evaluation_time)
+    assert_array_equal(got, np.array([1, 2, 3]))
+
+    got = history._get_total_timings(cost_model=om.timing.fun_evaluations)
+    assert_array_equal(got, np.array([1, 0, 0]))
+
+    cost_model = om.timing.CostModel(
+        fun=1,
+        jac=1,
+        fun_and_jac=1,
+        label="test",
+        aggregate_batch_time=sum,
+        hess=5,
+        hessp=0.5,
+    )
+    got = history._get_total_timings(cost_model=cost_model)
+    assert_array_equal(got, np.array([1, 5, 0.5]))
+
+
 def test_get_total_timings_fun_evaluations(history: History):
     got = history._get_total_timings(cost_model=om.timing.fun_evaluations)
     exp = np.array([1, 1, 0, 0, 1, 1])

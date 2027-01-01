@@ -139,6 +139,40 @@ def covariance_from_internal_jacobian(internal_values, constr):
     return deriv
 
 
+def covariance_from_internal_weighted_hessian(internal_values, constr, weights):
+    r"""Weighted sum of the second derivatives of ``covariance_from_internal``.
+
+    Let :math:`X` denote the lower-triangular Cholesky factor that is stored in the
+    internal values and let :math:`W` denote the lower-triangular matrix that contains
+    the weights. The weighted sum of the external values is
+
+    .. math::
+        \sum_{i \geq j} W_{ij} (X X^\top)_{ij}
+        = \sum_{i \geq j} W_{ij} \sum_m X_{im} X_{jm} \,.
+
+    It is quadratic in :math:`X`, with the constant second derivative
+
+    .. math::
+        \frac{\partial^2}{\partial X_{im} \partial X_{jl}}
+        = (W + W^\top)_{ij} \, 1\{m = l\} \,.
+
+    Args:
+        internal_values (np.ndarray): Cholesky factors stored in an "internal"
+            format. Has shape (n,).
+        weights (np.ndarray): Weights of the external values. Has shape (n,).
+
+    Returns:
+        np.ndarray: The weighted sum of second derivatives. Has shape (n, n).
+
+    """
+    weight_matrix = chol_params_to_lower_triangular_matrix(weights)
+    symmetric_weights = weight_matrix + weight_matrix.T
+
+    rows, cols = np.tril_indices(len(weight_matrix))
+    is_same_col = cols[:, np.newaxis] == cols
+    return symmetric_weights[np.ix_(rows, rows)] * is_same_col
+
+
 def sdcorr_to_internal(external_values, constr):
     """Convert sdcorr to cov and do a cholesky reparametrization."""
     cov = sdcorr_params_to_matrix(external_values)
@@ -271,6 +305,87 @@ def sdcorr_from_internal_jacobian(internal_values, constr):
     return deriv
 
 
+def sdcorr_from_internal_weighted_hessian(internal_values, constr, weights):
+    r"""Weighted sum of the second derivatives of ``sdcorr_from_internal``.
+
+    Let :math:`x_i` denote the i-th row of the Cholesky factor :math:`X` that is stored
+    in the internal values, :math:`n_i = ||x_i||` its norm and :math:`u_i = x_i / n_i`.
+    The external values are the standard deviations :math:`n_i` and the correlations
+    :math:`c_{ij} = u_i^\top u_j`. Their second derivatives are
+
+    .. math::
+        \frac{\partial^2 n_i}{\partial x_i \partial x_i^\top}
+        &= \frac{1}{n_i} (I - u_i u_i^\top) \\
+        \frac{\partial^2 c_{ij}}{\partial x_i \partial x_i^\top}
+        &= \frac{1}{n_i^2}
+        (3 c_{ij} u_i u_i^\top - u_i u_j^\top - u_j u_i^\top - c_{ij} I) \\
+        \frac{\partial^2 c_{ij}}{\partial x_i \partial x_j^\top}
+        &= \frac{1}{n_i n_j}
+        (I - u_i u_i^\top - u_j u_j^\top + c_{ij} u_i u_j^\top)
+
+    and all other second derivatives are zero. The entries of :math:`X` above the
+    diagonal are not free. They are dropped at the end.
+
+    Args:
+        internal_values (np.ndarray): Cholesky factors stored in an "internal"
+            format. Has shape (n,).
+        weights (np.ndarray): Weights of the external values, i.e. of the standard
+            deviations followed by the correlations. Has shape (n,).
+
+    Returns:
+        np.ndarray: The weighted sum of second derivatives. Has shape (n, n).
+
+    """
+    chol = chol_params_to_lower_triangular_matrix(internal_values)
+    dim = len(chol)
+    identity = np.eye(dim)
+
+    norms = np.linalg.norm(chol, axis=1)
+    unit_rows = chol / norms[:, np.newaxis]
+    corr = unit_rows @ unit_rows.T
+
+    sd_weights = weights[:dim]
+    corr_weights = np.zeros((dim, dim))
+    corr_weights[np.tril_indices(dim, k=-1)] = weights[dim:]
+    corr_weights = corr_weights + corr_weights.T
+
+    # outer[i, j] is the outer product of the unit rows i and j
+    outer = np.einsum("ik,jl->ijkl", unit_rows, unit_rows)
+    own_outer = np.einsum("iikl->ikl", outer)
+
+    # Second derivatives with respect to two different rows. The entries with i = j are
+    # zero because the diagonal of corr_weights is zero.
+    across_rows = (
+        identity
+        - own_outer[:, np.newaxis]
+        - own_outer[np.newaxis, :]
+        + corr[:, :, np.newaxis, np.newaxis] * outer
+    )
+    scaled_weights = corr_weights / np.outer(norms, norms)
+    hessian = scaled_weights[:, :, np.newaxis, np.newaxis] * across_rows
+
+    # Second derivatives with respect to the same row
+    weighted_outer = np.einsum("ij,ijkl->ikl", corr_weights, outer)
+    weighted_corr = (corr_weights * corr).sum(axis=1)[:, np.newaxis, np.newaxis]
+    from_corrs = (
+        3 * weighted_corr * own_outer
+        - weighted_outer
+        - weighted_outer.transpose(0, 2, 1)
+        - weighted_corr * identity
+    )
+    from_sds = sd_weights[:, np.newaxis, np.newaxis] * (identity - own_outer)
+    norms_3d = norms[:, np.newaxis, np.newaxis]
+    positions = np.arange(dim)
+    hessian[positions, positions] = from_sds / norms_3d + from_corrs / norms_3d**2
+
+    # hessian[i, j, k, l] belongs to the entries (i, k) and (j, l) of the Cholesky
+    # factor. Select the entries on and below the diagonal.
+    rows, cols = np.tril_indices(dim)
+    return hessian[
+        rows[:, np.newaxis], rows[np.newaxis], cols[:, np.newaxis], cols[np.newaxis]
+    ]
+
+
 def probability_to_internal(external_values, constr):
     """Reparametrize probability constrained parameters to internal."""
     return external_values / external_values[-1]
@@ -357,6 +472,36 @@ def probability_from_internal_jacobian(internal_values, constr):
     return deriv
 
 
+def probability_from_internal_weighted_hessian(internal_values, constr, weights):
+    r"""Weighted sum of the second derivatives of ``probability_from_internal``.
+
+    Let :math:`x := \text{internal}`, :math:`\sigma := x^\top 1`,
+    :math:`S := \text{sum\_target}` and let :math:`w` denote the weights. The weighted
+    sum of the external values is :math:`S w^\top x / \sigma`, with the second
+    derivative
+
+    .. math::
+        S \left(
+            \frac{2 w^\top x}{\sigma^3} 1 1^\top
+            - \frac{1}{\sigma^2} (w 1^\top + 1 w^\top)
+        \right) \,.
+
+    Args:
+        internal_values (np.ndarray): Internal (positive) values. Has shape (n,).
+        weights (np.ndarray): Weights of the external values. Has shape (n,).
+
+    Returns:
+        np.ndarray: The weighted sum of second derivatives. Has shape (n, n).
+
+    """
+    sum_target = 1.0 if constr is None else constr.get("sum_target", 1.0)
+    sigma = internal_values.sum()
+
+    constant_part = 2 * (weights @ internal_values) / sigma**3
+    weight_part = np.add.outer(weights, weights) / sigma**2
+    return sum_target * (constant_part - weight_part)
+
+
 def linear_to_internal(external_values, constr):
     """Reparametrize linear constraint to internal."""
     return constr["to_internal"] @ external_values
@@ -373,6 +518,23 @@ def linear_from_internal(internal_values, constr):
 
 def linear_from_internal_jacobian(internal_values, constr):
     return constr["from_internal"]
+
+
+def linear_from_internal_weighted_hessian(internal_values, constr, weights):
+    """Weighted sum of the second derivatives of ``linear_from_internal``.
+
+    The second derivatives of a linear function are zero.
+
+    Args:
+        internal_values (np.ndarray): Internal values. Has shape (n,).
+        weights (np.ndarray): Weights of the external values. Has shape (n,).
+
+    Returns:
+        np.ndarray: Array of zeros with shape (n, n).
+
+    """
+    n_params = len(internal_values)
+    return np.zeros((n_params, n_params))
 
 
 def _elimination_matrix(dim):

@@ -22,7 +22,7 @@ from optimagic.optimization.fun_value import (
 )
 from optimagic.optimization.history import History, HistoryEntry
 from optimagic.parameters.bounds import Bounds
-from optimagic.parameters.conversion import Converter
+from optimagic.parameters.conversion import Converter, HessianConverter
 from optimagic.typing import (
     AggregationLevel,
     BatchEvaluator,
@@ -39,6 +39,37 @@ class InternalBounds(Bounds):
     upper: NDArray[np.float64] | None
     soft_lower: None = None
     soft_upper: None = None
+
+
+@dataclass(frozen=True)
+class _GradientEvaluation:
+    """Gradient at an internal parameter vector.
+
+    Either the external or the internal gradient is available. If both are None, the
+    evaluation of the gradient failed.
+
+    """
+
+    x: NDArray[np.float64]
+    external_gradient: PyTree | None = None
+    internal_gradient: NDArray[np.float64] | None = None
+
+    @property
+    def failed(self) -> bool:
+        return self.external_gradient is None and self.internal_gradient is None
+
+
+@dataclass(frozen=True)
+class _HessianConverterEvaluation:
+    """HessianConverter at an internal parameter vector.
+
+    The converter is None if it needs the gradient and the evaluation of the gradient
+    failed.
+
+    """
+
+    x: NDArray[np.float64]
+    converter: HessianConverter | None
 
 
 class InternalOptimizationProblem:
@@ -62,7 +93,10 @@ class InternalOptimizationProblem:
         nonlinear_constraints: list[dict[str, Any]] | None,
         logger: LogStore[Any, Any] | None,
         callback: Callable[[PyTree], None] | None,
-        # TODO: add hess and hessp
+        hess: Callable[[PyTree], PyTree] | None = None,
+        hessp: Callable[[PyTree, PyTree], PyTree] | None = None,
+        error_penalty_hess: Callable[[NDArray[np.float64]], NDArray[np.float64]]
+        | None = None,
     ):
         self._fun = fun
         self._jac = jac
@@ -80,6 +114,11 @@ class InternalOptimizationProblem:
         self._nonlinear_constraints = nonlinear_constraints
         self._logger = logger
         self._callback = callback
+        self._hess = hess
+        self._hessp = hessp
+        self._error_penalty_hess = error_penalty_hess
+        self._last_gradient: _GradientEvaluation | None = None
+        self._last_hessian_converter: _HessianConverterEvaluation | None = None
         self._step_id: int | None = None
 
     # ==================================================================================
@@ -130,6 +169,48 @@ class InternalOptimizationProblem:
         self._history.add_entry(hist_entry)
         self._maybe_call_callback(hist_entry.params)
         return fun_and_jac_value
+
+    def hess(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Evaluate the second derivative of the scalar objective function at x.
+
+        There is no fallback to numerical derivatives. This method can only be used if
+        the user provided `hess`. Use `has_hess` to check this. It is guaranteed to be
+        the case if the algorithm was marked with `needs_hess=True` and
+        `supports_hessp=False`.
+
+        Args:
+            x: The parameter vector at which to evaluate the second derivative.
+
+        Returns:
+            The second derivative at x (the Hessian). This is a 2d array with shape
+                (n_params, n_params).
+
+        """
+        hess_value, hist_entry = self._evaluate_hess(x)
+        self._history.add_entry(hist_entry)
+        return hess_value
+
+    def hessp(
+        self, x: NDArray[np.float64], p: NDArray[np.float64]
+    ) -> NDArray[np.float64]:
+        """Evaluate the product of the second derivative at x with the vector p.
+
+        There is no fallback to `hess` or numerical derivatives. This method can only be
+        used if the user provided `hessp`. Use `has_hessp` to check this.
+
+        Args:
+            x: The parameter vector at which to evaluate the second derivative.
+            p: The vector with which the second derivative is multiplied. Has the same
+                length as x.
+
+        Returns:
+            The product of the Hessian at x with p. This is a 1d array with the same
+                length as x.
+
+        """
+        hessp_value, hist_entry = self._evaluate_hessp(x, p)
+        self._history.add_entry(hist_entry)
+        return hessp_value
 
     def batch_fun(
         self,
@@ -292,6 +373,16 @@ class InternalOptimizationProblem:
     # ==================================================================================
 
     @property
+    def has_hess(self) -> bool:
+        """Whether the user provided `hess`, such that `.hess` can be used."""
+        return self._hess is not None
+
+    @property
+    def has_hessp(self) -> bool:
+        """Whether the user provided `hessp`, such that `.hessp` can be used."""
+        return self._hessp is not None
+
+    @property
     def bounds(self) -> InternalBounds:
         """Bounds of the optimization problem."""
         return self._bounds
@@ -317,6 +408,8 @@ class InternalOptimizationProblem:
           internal parameters to a pytree of external parameters.
         - ``derivative_to_internal``: Callable that converts the derivative
           from the external parameter space to the internal space.
+        - ``get_hessian_converter``: Callable that returns an object that converts
+          second derivatives at a given internal parameter vector.
         - ``has_transforming_constraints``: Boolean that is True if the conversion
           involves constraints that are handled by reparametrization.
 
@@ -461,6 +554,102 @@ class InternalOptimizationProblem:
 
         return (fun_value, jac_value), hist_entry
 
+    def _evaluate_hess(
+        self, x: NDArray[np.float64]
+    ) -> tuple[NDArray[np.float64], HistoryEntry]:
+        hess_value, hist_entry, log_entry = self._pure_evaluate_hess(
+            x, hessian_converter=self._get_hessian_converter(x)
+        )
+
+        if self._logger:
+            self._logger.iteration_store.insert(log_entry)
+
+        return hess_value, hist_entry
+
+    def _evaluate_hessp(
+        self, x: NDArray[np.float64], p: NDArray[np.float64]
+    ) -> tuple[NDArray[np.float64], HistoryEntry]:
+        hessp_value, hist_entry, log_entry = self._pure_evaluate_hessp(
+            x, p, hessian_converter=self._get_hessian_converter(x)
+        )
+
+        if self._logger:
+            self._logger.iteration_store.insert(log_entry)
+
+        return hessp_value, hist_entry
+
+    # ==================================================================================
+    # Conversion of second derivatives. With nonlinear reparametrizations, this requires
+    # the gradient at the same parameters. Optimizers typically evaluate the gradient
+    # before the second derivative and evaluate many Hessian-vector products at the same
+    # parameters. Therefore, we store the last gradient and the last converter.
+    # ==================================================================================
+
+    def _get_hessian_converter(self, x: NDArray[np.float64]) -> HessianConverter | None:
+        """Get the converter for second derivatives at x.
+
+        Args:
+            x: Internal parameter vector of shape (n_params,).
+
+        Returns:
+            The converter or None if it needs the gradient and the evaluation of the
+                gradient failed.
+
+        """
+        last = self._last_hessian_converter
+        if last is not None and np.array_equal(last.x, x):
+            return last.converter
+
+        converter: HessianConverter | None
+        if self._converter.needs_gradient_for_hessian:
+            gradient = self._get_gradient_evaluation(x)
+            if gradient.failed:
+                converter = None
+            else:
+                converter = self._converter.get_hessian_converter(
+                    x,
+                    external_gradient=gradient.external_gradient,
+                    internal_gradient=gradient.internal_gradient,
+                )
+        else:
+            converter = self._converter.get_hessian_converter(x)
+
+        self._last_hessian_converter = _HessianConverterEvaluation(x.copy(), converter)
+        return converter
+
+    def _get_gradient_evaluation(self, x: NDArray[np.float64]) -> _GradientEvaluation:
+        """Get the last evaluation of the gradient or evaluate the gradient at x."""
+        last = self._last_gradient
+        if last is None or not np.array_equal(last.x, x):
+            # This stores the evaluation in self._last_gradient.
+            self.jac(x)
+            last = cast(_GradientEvaluation, self._last_gradient)
+        return last
+
+    def _store_gradient_for_hess(
+        self,
+        x: NDArray[np.float64],
+        external_gradient: PyTree | None = None,
+        internal_gradient: NDArray[np.float64] | None = None,
+    ) -> None:
+        """Store a gradient if it can be needed to convert second derivatives.
+
+        Args:
+            x: Internal parameter vector of shape (n_params,).
+            external_gradient: Output of a user provided derivative function at x.
+            internal_gradient: Gradient with respect to the internal parameters. Has
+                shape (n_params,). For maximization problems, this is the gradient
+                before the sign flip.
+
+        """
+        has_second_derivative = self.has_hess or self.has_hessp
+        if has_second_derivative and self._converter.needs_gradient_for_hessian:
+            self._last_gradient = _GradientEvaluation(
+                x=x.copy(),
+                external_gradient=external_gradient,
+                internal_gradient=internal_gradient,
+            )
+
     # ==================================================================================
     # Atomic evaluations of user provided functions or numerical derivatives
     # ==================================================================================
@@ -560,6 +749,10 @@ class InternalOptimizationProblem:
                 warnings.warn(msg)
                 _, jac_value = self._error_penalty_func(x)
 
+        self._store_gradient_for_hess(
+            x, external_gradient=None if traceback else jac_value
+        )
+
         out_jac = _process_jac_value(
             value=jac_value,  # ty:ignore[invalid-argument-type]
             direction=self._direction,
@@ -652,6 +845,10 @@ class InternalOptimizationProblem:
             value=fun_value,  # ty:ignore[invalid-argument-type]
             solver_type=self._solver_type,
             direction=self._direction,
+        )
+
+        self._store_gradient_for_hess(
+            x, internal_gradient=None if traceback else jac_value
         )
 
         if self._direction == Direction.MAXIMIZE:
@@ -779,6 +976,10 @@ class InternalOptimizationProblem:
             value=fun_value, solver_type=self._solver_type, direction=self._direction
         )
 
+        self._store_gradient_for_hess(
+            x, external_gradient=None if traceback else jac_value
+        )
+
         if traceback:
             out_jac = jac_value
         else:
@@ -812,6 +1013,149 @@ class InternalOptimizationProblem:
         )
 
         return (algo_fun_value, out_jac), hist_entry, log_entry
+
+    def _pure_evaluate_hess(
+        self, x: NDArray[np.float64], hessian_converter: HessianConverter | None
+    ) -> tuple[NDArray[np.float64], HistoryEntry, IterationState]:
+        """Evaluate hess and handle exceptions.
+
+        If any exception occurs during the evaluation of hess and error handling is set
+        to CONTINUE, or if hessian_converter is None because the evaluation of the
+        gradient failed, the Hessian is replaced by the Hessian of the error penalty.
+
+        """
+        if self._hess is None:
+            raise ValueError("The hess function is not defined.")
+        hess = self._hess
+
+        return self._pure_evaluate_second_derivative(
+            x=x,
+            evaluate=lambda params, converter: converter.hessian_to_internal(
+                hess(params)
+            ),
+            evaluate_penalty=lambda penalty_hess: penalty_hess,
+            hessian_converter=hessian_converter,
+            task=EvalTask.HESS,
+        )
+
+    def _pure_evaluate_hessp(
+        self,
+        x: NDArray[np.float64],
+        p: NDArray[np.float64],
+        hessian_converter: HessianConverter | None,
+    ) -> tuple[NDArray[np.float64], HistoryEntry, IterationState]:
+        """Evaluate hessp and handle exceptions. See _pure_evaluate_hess for details."""
+        if self._hessp is None:
+            raise ValueError("The hessp function is not defined.")
+        hessp = self._hessp
+
+        return self._pure_evaluate_second_derivative(
+            x=x,
+            evaluate=lambda params, converter: converter.hessian_product_to_internal(
+                hessp(params, converter.direction_from_internal(p)), p
+            ),
+            evaluate_penalty=lambda penalty_hess: penalty_hess @ p,
+            hessian_converter=hessian_converter,
+            task=EvalTask.HESSP,
+        )
+
+    def _pure_evaluate_second_derivative(
+        self,
+        x: NDArray[np.float64],
+        evaluate: Callable[[PyTree, HessianConverter], NDArray[np.float64]],
+        evaluate_penalty: Callable[[NDArray[np.float64]], NDArray[np.float64]],
+        hessian_converter: HessianConverter | None,
+        task: Literal[EvalTask.HESS, EvalTask.HESSP],
+    ) -> tuple[NDArray[np.float64], HistoryEntry, IterationState]:
+        """Evaluate hess or hessp and handle exceptions.
+
+        Args:
+            x: Internal parameter vector of shape (n_params,).
+            evaluate: Evaluates the user provided function at external parameters and
+                converts the result to the internal parameter space.
+            evaluate_penalty: Calculates the replacement for the result from the Hessian
+                of the error penalty.
+            hessian_converter: The converter for second derivatives at x. None if it is
+                not available because the evaluation of the gradient failed.
+            task: Whether hess or hessp is evaluated.
+
+        Returns:
+            The internal value, including a sign flip for maximization, the history
+                entry and the log entry.
+
+        """
+        name = task.value
+        start_time = time.perf_counter()
+        traceback: None | str = None
+        params = self._converter.params_from_internal(x)
+
+        if hessian_converter is None:
+            traceback = (
+                f"{name} was not evaluated because the evaluation of the gradient at "
+                "the same parameters failed."
+            )
+        else:
+            try:
+                out = evaluate(params, hessian_converter)
+            except (KeyboardInterrupt, SystemExit):
+                raise
+            except Exception as e:
+                if self._error_handling in (
+                    ErrorHandling.RAISE,
+                    ErrorHandling.RAISE_STRICT,
+                ):
+                    msg = (
+                        f"An error occurred when evaluating {name} during optimization."
+                    )
+                    raise UserFunctionRuntimeError(msg) from e
+                else:
+                    traceback = get_traceback()
+                    msg = (
+                        f"The following exception was caught when evaluating {name} "
+                        f"during optimization. The {name} value was replaced by a "
+                        "penalty value to continue with the optimization.:\n\n"
+                        f"{traceback}"
+                    )
+                    warnings.warn(msg)
+
+        if traceback:
+            if self._error_penalty_hess is None:
+                raise ValueError("The error_penalty_hess function is not defined.")
+            out = evaluate_penalty(self._error_penalty_hess(x))
+
+        if self._direction == Direction.MAXIMIZE:
+            out = -out
+
+        if not np.all(np.isfinite(out)):
+            msg = (
+                "The optimization failed because the second derivative provided via "
+                f"{name} contains infinite or NaN values.\nPlease validate the "
+                f"function.\nParameters at evaluation point: {params}\nInternal "
+                f"{name} values: {out}"
+            )
+            raise UserFunctionRuntimeError(msg)
+
+        stop_time = time.perf_counter()
+
+        hist_entry = HistoryEntry(
+            params=params,
+            fun=None,
+            start_time=start_time,
+            stop_time=stop_time,
+            task=task,
+        )
+
+        log_entry = IterationState(
+            params=params,
+            timestamp=start_time,
+            scalar_fun=None,
+            valid=not bool(traceback),
+            raw_fun=None,
+            step=self._step_id,
+            exceptions=traceback,
+        )
+
+        return out, hist_entry, log_entry
 
 
 def _assert_finite_jac(
@@ -940,6 +1284,12 @@ class SphereExampleInternalOptimizationProblem(InternalOptimizationProblem):
             params_from_internal=lambda x: x,
             derivative_to_internal=lambda x, x0: x,
             has_transforming_constraints=False,
+            get_hessian_converter=lambda x: HessianConverter(
+                hessian_flatten=lambda hess: hess,
+                hessian_product_flatten=lambda hessp: hessp,
+                params_unflatten=lambda p: p,
+            ),
+            needs_gradient_for_hessian=False,
         )
 
         direction = Direction.MINIMIZE
@@ -984,6 +1334,8 @@ class SphereExampleInternalOptimizationProblem(InternalOptimizationProblem):
             nonlinear_constraints=nonlinear_constraints,
             logger=logger,
             callback=None,
+            hess=lambda x: 2 * np.eye(len(x)),
+            hessp=lambda x, p: 2 * p,
         )
 
 
@@ -1054,6 +1406,15 @@ class SphereExampleInternalOptimizationProblemWithConverter(
             AggregationLevel.LEAST_SQUARES: ls_sphere_jac,
         }
 
+        def sphere_hessian(params: PyTree) -> PyTree:
+            return {
+                outer: {inner: 2.0 if inner == outer else 0.0 for inner in params}
+                for outer in params
+            }
+
+        def sphere_hessian_product(params: PyTree, direction: PyTree) -> PyTree:
+            return {name: 2 * direction[name] for name in params}
+
         fun = _fun_dict[solver_type]
         jac = _jac_dict[solver_type]
         fun_and_jac = lambda x: (fun(x), jac(x))
@@ -1076,6 +1437,14 @@ class SphereExampleInternalOptimizationProblemWithConverter(
             params_from_internal=params_unflatten,
             derivative_to_internal=derivative_flatten,
             has_transforming_constraints=False,
+            get_hessian_converter=lambda x: HessianConverter(
+                hessian_flatten=lambda hess: np.array(
+                    [list(row.values()) for row in hess.values()], dtype=np.float64
+                ),
+                hessian_product_flatten=params_flatten,
+                params_unflatten=params_unflatten,
+            ),
+            needs_gradient_for_hessian=False,
         )
 
         direction = Direction.MINIMIZE
@@ -1123,4 +1492,6 @@ class SphereExampleInternalOptimizationProblemWithConverter(
             nonlinear_constraints=nonlinear_constraints,
             logger=logger,
             callback=None,
+            hess=sphere_hessian,
+            hessp=sphere_hessian_product,
         )

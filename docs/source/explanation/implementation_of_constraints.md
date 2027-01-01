@@ -108,6 +108,29 @@ The constraints that can be implemented via reparametrizations are available for
 optimizers. More general constraints are only available with optimizers that can deal
 natively with them. This includes all optimizers from the `nlopt` and `ipopt` libraries.
 
+## Derivatives
+
+If you provide derivatives of $f$, optimagic uses the chain rule to calculate the
+derivatives of $\tilde{f} = f \circ g$. With $J$ denoting the Jacobian of $g$, the
+gradient is
+
+$$
+\nabla \tilde{f}(\tilde{x}) = J(\tilde{x})^T \, \nabla f(g(\tilde{x}))
+$$
+
+and the Hessian is
+
+$$
+\nabla^2 \tilde{f}(\tilde{x}) =
+J(\tilde{x})^T \, \nabla^2 f(g(\tilde{x})) \, J(\tilde{x})
++ \sum_k \frac{\partial f}{\partial x_k}(g(\tilde{x})) \, \nabla^2 g_k(\tilde{x}).
+$$
+
+The second term of the Hessian is zero if $g$ is linear. This is the case for fixed
+parameters, equality, increasing, decreasing and linear constraints. For probability,
+covariance and sdcorr constraints, the second term depends on the gradient of $f$. If
+you provide a Hessian but no gradient, optimagic calculates it numerically.
+
 ## The non-trivial reparametrizations
 
 Fixed parameters, equality, and pairwise equality constraints can be implemented

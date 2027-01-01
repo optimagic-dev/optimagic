@@ -120,6 +120,16 @@ In that case, call `om.mark.minimizer` with `disable_history=True`. In that case
 either do your own history collection and add that history to `InternalOptimizeResult`
 or the user has to rely on logging.
 
+## Algorithms that use second derivatives
+
+Algorithms that use `InternalOptimizationProblem.hess` or
+`InternalOptimizationProblem.hessp` need to set `needs_hess=True` in
+`om.mark.minimizer`. There is no fallback to numerical second derivatives. If the
+algorithm can use products of the Hessian with a vector instead of the full Hessian,
+also set `supports_hessp=True`. Users then have to provide `hess`, `hessp` or both. Use
+`InternalOptimizationProblem.has_hess` and `InternalOptimizationProblem.has_hessp` to
+find out what is available.
+
 ## Nonlinear constraints
 
 (to be written)

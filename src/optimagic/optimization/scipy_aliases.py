@@ -16,13 +16,13 @@ def map_method_to_algorithm(method):
         "COBYLA": "scipy_cobyla",
         "SLSQP": "scipy_slsqp",
         "trust-constr": "scipy_trust_constr",
-    }
-
-    not_implemented = {
         "dogleg": "scipy_dogleg",
         "trust-ncg": "scipy_trust_ncg",
         "trust-exact": "scipy_trust_exact",
         "trust-krylov": "scipy_trust_krylov",
+    }
+
+    not_implemented = {
         "COBYQA": "scipy_cobyqa",
     }
 

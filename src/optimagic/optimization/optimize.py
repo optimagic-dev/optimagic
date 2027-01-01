@@ -35,7 +35,10 @@ from optimagic.optimization.create_optimization_problem import (
     OptimizationProblem,
     create_optimization_problem,
 )
-from optimagic.optimization.error_penalty import get_error_penalty_function
+from optimagic.optimization.error_penalty import (
+    get_error_penalty_function,
+    get_error_penalty_hessian_function,
+)
 from optimagic.optimization.fun_value import FunctionValue, SpecificFunctionValue
 from optimagic.optimization.internal_optimization_problem import (
     InternalBounds,
@@ -83,6 +86,7 @@ ConstraintsType = Constraint | dict[str, Any] | Sequence[Constraint | dict[str, 
 JacType = Callable[..., PyTree]
 FunAndJacType = Callable[..., tuple[float | PyTree | FunctionValue, PyTree]]
 HessType = Callable[..., PyTree]
+HesspType = Callable[..., PyTree]
 CallbackType = Callable[[PyTree], None]
 
 CriterionType = Callable[..., float | dict[str, Any]]
@@ -114,6 +118,10 @@ def maximize(
     | Sequence[FunAndJacType]
     | None = None,
     fun_and_jac_kwargs: dict[str, Any] | None = None,
+    hess: HessType | None = None,
+    hess_kwargs: dict[str, Any] | None = None,
+    hessp: HesspType | None = None,
+    hessp_kwargs: dict[str, Any] | None = None,
     numdiff_options: NumdiffOptions | NumdiffOptionsDict | None = None,
     # TODO: add typed-dict support?
     logging: bool | str | Path | LogOptions | dict[str, Any] | None = None,
@@ -127,9 +135,6 @@ def maximize(
     x0: PyTree | None = None,
     method: str | None = None,
     args: tuple[Any] | None = None,
-    # scipy arguments that are not yet supported
-    hess: HessType | None = None,
-    hessp: HessType | None = None,
     callback: CallbackType | None = None,
     # scipy arguments that will never be supported
     options: dict[str, Any] | None = None,
@@ -195,6 +200,22 @@ def maximize(
             that matches the aggregation level of the algorithm is used and `fun` must
             also be provided. For details and examples see :ref:`how-to-jac`.
         fun_and_jac_kwargs: Additional keyword arguments for `fun_and_jac`.
+        hess: The second derivative (Hessian) of the scalar objective value. It maps
+            params and hess_kwargs to a pytree with the structure that `jax.hessian`
+            returns. If params is a flat numpy array, this is a two-dimensional array.
+            For least-squares and likelihood problems, `hess` is the second derivative
+            of the sum of squared residuals or of the sum of likelihood contributions.
+            `hess` is only used by algorithms that need second derivatives. Those
+            algorithms raise an error if it is not provided. For details and examples
+            see :ref:`how-to-hess`.
+        hess_kwargs: Additional keyword arguments for `hess`.
+        hessp: A function that returns the product of the second derivative with a
+            direction. It is called as `hessp(params, p, **hessp_kwargs)` where the
+            direction `p` has the same structure as params. The result also has the same
+            structure as params. Some algorithms for problems with many parameters can
+            use `hessp` instead of `hess`. If both are provided, those algorithms use
+            `hessp`.
+        hessp_kwargs: Additional keyword arguments for `hessp`.
         numdiff_options: Options for numerical differentiation. Can be a dictionary
             or an instance of :class:`optimagic.NumdiffOptions`.
         logging: If None, no logging is used. If a str or pathlib.Path is provided,
@@ -234,8 +255,6 @@ def maximize(
         method: Alternative to algorithm for scipy compatibility. With `method` you can
             select scipy optimizers via their original scipy name.
         args: Alternative to fun_kwargs for scipy compatibility.
-        hess: Not yet supported.
-        hessp: Not yet supported.
         callback: Experimental; its behavior might change in upcoming releases.
             Optional callable called after each objective evaluation with
             signature ``callback(xk)``, where ``xk`` holds the current parameters (a
@@ -273,6 +292,10 @@ def maximize(
         jac_kwargs=jac_kwargs,
         fun_and_jac=fun_and_jac,
         fun_and_jac_kwargs=fun_and_jac_kwargs,
+        hess=hess,
+        hess_kwargs=hess_kwargs,
+        hessp=hessp,
+        hessp_kwargs=hessp_kwargs,
         numdiff_options=numdiff_options,
         logging=logging,
         log_options=log_options,
@@ -286,9 +309,6 @@ def maximize(
         x0=x0,
         method=method,
         args=args,
-        # scipy arguments that are not yet supported
-        hess=hess,
-        hessp=hessp,
         callback=callback,
         # scipy arguments that will never be supported
         options=options,
@@ -326,6 +346,10 @@ def minimize(
     | Sequence[FunAndJacType]
     | None = None,
     fun_and_jac_kwargs: dict[str, Any] | None = None,
+    hess: HessType | None = None,
+    hess_kwargs: dict[str, Any] | None = None,
+    hessp: HesspType | None = None,
+    hessp_kwargs: dict[str, Any] | None = None,
     numdiff_options: NumdiffOptions | NumdiffOptionsDict | None = None,
     # TODO: add typed-dict support?
     logging: bool | str | Path | LogOptions | dict[str, Any] | None = None,
@@ -339,9 +363,6 @@ def minimize(
     x0: PyTree | None = None,
     method: str | None = None,
     args: tuple[Any] | None = None,
-    # scipy arguments that are not yet supported
-    hess: HessType | None = None,
-    hessp: HessType | None = None,
     callback: CallbackType | None = None,
     # scipy arguments that will never be supported
     options: dict[str, Any] | None = None,
@@ -407,6 +428,22 @@ def minimize(
             that matches the aggregation level of the algorithm is used and `fun` must
             also be provided. For details and examples see :ref:`how-to-jac`.
         fun_and_jac_kwargs: Additional keyword arguments for `fun_and_jac`.
+        hess: The second derivative (Hessian) of the scalar objective value. It maps
+            params and hess_kwargs to a pytree with the structure that `jax.hessian`
+            returns. If params is a flat numpy array, this is a two-dimensional array.
+            For least-squares and likelihood problems, `hess` is the second derivative
+            of the sum of squared residuals or of the sum of likelihood contributions.
+            `hess` is only used by algorithms that need second derivatives. Those
+            algorithms raise an error if it is not provided. For details and examples
+            see :ref:`how-to-hess`.
+        hess_kwargs: Additional keyword arguments for `hess`.
+        hessp: A function that returns the product of the second derivative with a
+            direction. It is called as `hessp(params, p, **hessp_kwargs)` where the
+            direction `p` has the same structure as params. The result also has the same
+            structure as params. Some algorithms for problems with many parameters can
+            use `hessp` instead of `hess`. If both are provided, those algorithms use
+            `hessp`.
+        hessp_kwargs: Additional keyword arguments for `hessp`.
         numdiff_options: Options for numerical differentiation. Can be a dictionary
             or an instance of :class:`optimagic.NumdiffOptions`.
         logging: If None, no logging is used. If a str or pathlib.Path is provided,
@@ -446,8 +483,6 @@ def minimize(
         method: Alternative to algorithm for scipy compatibility. With `method` you can
             select scipy optimizers via their original scipy name.
         args: Alternative to fun_kwargs for scipy compatibility.
-        hess: Not yet supported.
-        hessp: Not yet supported.
         callback: Experimental; its behavior might change in upcoming releases.
             Optional callable called after each objective evaluation with
             signature ``callback(xk)``, where ``xk`` holds the current parameters (a
@@ -485,6 +520,10 @@ def minimize(
         jac_kwargs=jac_kwargs,
         fun_and_jac=fun_and_jac,
         fun_and_jac_kwargs=fun_and_jac_kwargs,
+        hess=hess,
+        hess_kwargs=hess_kwargs,
+        hessp=hessp,
+        hessp_kwargs=hessp_kwargs,
         numdiff_options=numdiff_options,
         logging=logging,
         error_handling=error_handling,
@@ -497,9 +536,6 @@ def minimize(
         x0=x0,
         method=method,
         args=args,
-        # scipy arguments that are not yet supported
-        hess=hess,
-        hessp=hessp,
         callback=callback,
         # scipy arguments that will never be supported
         options=options,
@@ -598,6 +634,14 @@ def _optimize(problem: OptimizationProblem) -> OptimizeResult:
     _check_derivatives_are_finite_at_start(
         derivative_evals, converter=converter, x=internal_params.values
     )
+    _check_second_derivatives_at_start(
+        hess=problem.hess,
+        hessp=problem.hessp,
+        params=problem.params,
+        derivative_eval=used_deriv,
+        converter=converter,
+        x=internal_params.values,
+    )
 
     # ==================================================================================
     # initialize the log database
@@ -662,6 +706,13 @@ def _optimize(problem: OptimizationProblem) -> OptimizeResult:
         direction=problem.direction,
     )
 
+    error_penalty_hess = get_error_penalty_hessian_function(
+        start_x=internal_params.values,
+        start_criterion=first_crit_eval,
+        error_penalty=problem.error_penalty,
+        direction=problem.direction,
+    )
+
     # process nonlinear constraints; converting to dicts is a temporary seam during
     # the constraints refactoring, as the processing is still dict-based
     internal_nonlinear_constraints = process_nonlinear_constraints(
@@ -707,6 +758,9 @@ def _optimize(problem: OptimizationProblem) -> OptimizeResult:
         nonlinear_constraints=internal_nonlinear_constraints,
         logger=logger,
         callback=problem.callback,
+        hess=problem.hess,
+        hessp=problem.hessp,
+        error_penalty_hess=error_penalty_hess,
     )
 
     # ==================================================================================
@@ -848,6 +902,85 @@ def _check_derivatives_are_finite_at_start(
                 "start params. Check the derivative function or choose start params "
                 f"at which it is finite.{details}\n\n{name} returned the following "
                 f"derivative:\n\n{_format_abbreviated(derivative_eval)}"
+            )
+            raise InvalidFunctionError(msg)
+
+
+def _check_second_derivatives_at_start(
+    hess: Callable[[PyTree], PyTree] | None,
+    hessp: Callable[[PyTree, PyTree], PyTree] | None,
+    params: PyTree,
+    derivative_eval: PyTree | None,
+    converter: Converter,
+    x: NDArray[np.float64],
+) -> None:
+    """Raise an error if hess or hessp are not valid at the start params.
+
+    They are valid if they can be evaluated, their output has the correct structure and
+    the second derivative with respect to the internal parameters is finite. hessp is
+    evaluated in the direction in which all internal parameters change by one.
+
+    Args:
+        hess: The user provided Hessian or None.
+        hessp: The user provided product of the Hessian with a direction or None.
+        params: The user provided start parameters.
+        derivative_eval: Gradient at the start params or None if the user did not
+            provide a derivative.
+        converter: Converter between external and internal parameters.
+        x: Internal start parameters. Has shape (n_internal,).
+
+    """
+    if hess is None and hessp is None:
+        return
+
+    # Without a closed form gradient, the checks ignore the term of the chain rule that
+    # depends on the gradient. This saves the calculation of a numerical gradient.
+    hessian_converter = converter.get_hessian_converter(
+        x,
+        external_gradient=derivative_eval,
+        internal_gradient=np.zeros_like(x) if derivative_eval is None else None,
+    )
+    direction = np.ones_like(x)
+
+    evaluations: dict[str, tuple[PyTree, NDArray[np.float64]]] = {}
+    name = "hess"
+    try:
+        if hess is not None:
+            hess_eval = hess(params)
+            evaluations["hess"] = (
+                hess_eval,
+                hessian_converter.hessian_to_internal(hess_eval),
+            )
+        name = "hessp"
+        if hessp is not None:
+            hessp_eval = hessp(
+                params, hessian_converter.direction_from_internal(direction)
+            )
+            evaluations["hessp"] = (
+                hessp_eval,
+                hessian_converter.hessian_product_to_internal(hessp_eval, direction),
+            )
+    except (KeyboardInterrupt, SystemExit, InvalidFunctionError):
+        raise
+    except Exception as e:
+        msg = f"Error while evaluating {name} at start params."
+        raise InvalidFunctionError(msg) from e
+
+    for name, (external, internal) in evaluations.items():
+        if not np.all(np.isfinite(internal)):
+            details = _describe_non_finite_entries(
+                external,
+                label="of the second derivative",
+                reason_if_all_finite=(
+                    "the second derivative is not finite after the constraints and the "
+                    "scaling are applied"
+                ),
+            )
+            msg = (
+                f"The second derivative provided via {name} is not finite (inf or nan) "
+                f"at the start params. Check {name} or choose start params at which it "
+                f"is finite.{details}\n\n{name} returned the following second "
+                f"derivative:\n\n{_format_abbreviated(external)}"
             )
             raise InvalidFunctionError(msg)
 

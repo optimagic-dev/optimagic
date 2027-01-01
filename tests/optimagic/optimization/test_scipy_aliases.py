@@ -98,26 +98,30 @@ def test_method_and_algorithm_do_not_work_together_in_maximize():
         )
 
 
-def test_exception_for_hess():
-    msg = "The hess argument is not yet supported"
-    with pytest.raises(NotImplementedError, match=msg):
-        om.minimize(
-            fun=lambda x: x @ x,
-            x0=np.arange(3),
-            algorithm="scipy_lbfgsb",
-            hess=lambda x: np.eye(len(x)),
-        )
+@pytest.mark.parametrize(
+    "method", ["dogleg", "trust-ncg", "trust-exact", "trust-krylov"]
+)
+def test_methods_with_hess(method):
+    res = om.minimize(
+        fun=lambda x: x @ x,
+        x0=np.arange(3),
+        method=method,
+        jac=lambda x: 2 * x,
+        hess=lambda x: 2 * np.eye(len(x)),
+    )
+    aaae(res.params, np.zeros(3))
 
 
-def test_exception_for_hessp():
-    msg = "The hessp argument is not yet supported"
-    with pytest.raises(NotImplementedError, match=msg):
-        om.minimize(
-            fun=lambda x: x @ x,
-            x0=np.arange(3),
-            algorithm="scipy_lbfgsb",
-            hessp=lambda x, p: np.eye(len(x)) @ p,
-        )
+@pytest.mark.parametrize("method", ["trust-ncg", "trust-krylov"])
+def test_methods_with_hessp(method):
+    res = om.minimize(
+        fun=lambda x: x @ x,
+        x0=np.arange(3),
+        method=method,
+        jac=lambda x: 2 * x,
+        hessp=lambda x, p: 2 * p,
+    )
+    aaae(res.params, np.zeros(3))
 
 
 def test_exception_for_options():

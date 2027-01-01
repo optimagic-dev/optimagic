@@ -10,6 +10,7 @@ from optimagic.optimization.error_penalty import (
     _penalty_residuals,
     _scalar_penalty,
     get_error_penalty_function,
+    get_error_penalty_hessian_function,
 )
 from optimagic.optimization.fun_value import (
     LeastSquaresFunctionValue,
@@ -63,6 +64,23 @@ def test_penalty_derivatives(func, solver_type):
     )
 
     aaae(calculated, expected.derivative)
+
+
+@pytest.mark.parametrize("direction", [Direction.MINIMIZE, Direction.MAXIMIZE])
+@pytest.mark.parametrize("error_penalty", [None, {"slope": 0.3}])
+def test_penalty_hessian(direction, error_penalty):
+    rng = get_rng(seed=5)
+    x = rng.uniform(size=5)
+    kwargs = {
+        "start_x": rng.uniform(size=5),
+        "start_criterion": ScalarFunctionValue(3),
+        "error_penalty": error_penalty,
+        "direction": direction,
+    }
+    penalty = get_error_penalty_function(solver_type=AggregationLevel.SCALAR, **kwargs)
+    expected = first_derivative(lambda x: penalty(x)[1], x).derivative
+
+    aaae(get_error_penalty_hessian_function(**kwargs)(x), expected)
 
 
 @pytest.mark.parametrize("seed", range(10))

@@ -142,3 +142,34 @@ def test_sdcorr_to_internal_jacobian(dim, seed):  # noqa: ARG001
     deriv = kt.sdcorr_to_internal_jacobian(external, None)
 
     aaae(deriv, numerical_deriv.derivative, decimal=3)
+
+
+WEIGHTED_HESSIAN_CASES = [
+    ("covariance", None),
+    ("sdcorr", None),
+    ("probability", None),
+    ("probability", {"sum_target": 0.3}),
+    ("linear", {"from_internal": np.arange(36).reshape(6, 6)}),
+]
+
+
+@pytest.mark.parametrize("seed", range(3))
+@pytest.mark.parametrize("transformation, constr", WEIGHTED_HESSIAN_CASES)
+def test_from_internal_weighted_hessian(transformation, constr, seed):
+    n_params = 6
+    weights = get_rng(seed + 10).normal(size=n_params)
+    if transformation in ("covariance", "sdcorr"):
+        internal = get_internal_cholesky(dim=3, seed=seed)
+    else:
+        internal = get_internal_probability(dim=n_params, seed=seed)
+
+    jacobian = getattr(kt, f"{transformation}_from_internal_jacobian")
+    weighted_hessian = getattr(kt, f"{transformation}_from_internal_weighted_hessian")
+
+    expected = first_derivative(
+        lambda x: weights @ jacobian(x, constr), internal
+    ).derivative
+    got = weighted_hessian(internal, constr, weights)
+
+    aaae(got, expected, decimal=5)
+    aaae(got, got.T, decimal=12)

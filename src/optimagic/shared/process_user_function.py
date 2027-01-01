@@ -13,7 +13,23 @@ from optimagic.typing import AggregationLevel
 from optimagic.utilities import propose_alternatives
 
 
-def partial_func_of_params(func, kwargs, name="your function", skip_checks=False):
+def partial_func_of_params(
+    func, kwargs, name="your function", skip_checks=False, free_args=("params",)
+):
+    """Partial keyword arguments into a user provided function.
+
+    Args:
+        func (callable): The user provided function.
+        kwargs (dict): The keyword arguments.
+        name (str): Name of the function for error messages.
+        skip_checks (bool): Whether checks of the signature are skipped.
+        free_args (tuple): Descriptions of the arguments that must remain after
+            applying the keyword arguments.
+
+    Returns:
+        callable: Function that only depends on the free arguments.
+
+    """
     # fast path
     if skip_checks and kwargs in (None, {}):
         return func
@@ -41,18 +57,33 @@ def partial_func_of_params(func, kwargs, name="your function", skip_checks=False
         unpartialled_args = get_unpartialled_arguments(out)
         no_default_args = get_arguments_without_default(out)
 
-        no_free_argument_left = len(unpartialled_args) < 1
+        n_free = len(free_args)
+        n_free_str = "one" if n_free == 1 else str(n_free)
+        plural = "" if n_free == 1 else "s"
+        free_args_str = " and ".join(f"the {arg}" for arg in free_args)
 
-        if no_free_argument_left and kept:
+        # A function with *args takes any number of positional arguments
+        takes_any_number_of_args = any(
+            param.kind == inspect.Parameter.VAR_POSITIONAL
+            for param in inspect.signature(out).parameters.values()
+        )
+        too_few_free_arguments_left = (
+            len(unpartialled_args) < n_free and not takes_any_number_of_args
+        )
+
+        if too_few_free_arguments_left and kept:
             raise InvalidKwargsError(
                 f"Too many keyword arguments for {name}. After applying all keyword "
-                "arguments there must be at least one free argument (the params) left."
+                f"arguments there must be at least {n_free_str} free argument{plural} "
+                f"({free_args_str}) left."
             )
-        elif no_free_argument_left:
-            raise InvalidFunctionError(f"{name} must have at least one free argument.")
+        elif too_few_free_arguments_left:
+            raise InvalidFunctionError(
+                f"{name} must have at least {n_free_str} free argument{plural}."
+            )
 
         required_args = unpartialled_args.intersection(no_default_args)
-        too_many_required_arguments = len(required_args) > 1
+        too_many_required_arguments = len(required_args) > n_free
 
         # Try to discover if we have a jax calculated jacobian that has a weird
         # signature that would not pass this test:
@@ -61,7 +92,8 @@ def partial_func_of_params(func, kwargs, name="your function", skip_checks=False
         if too_many_required_arguments and not skip_because_of_jax:
             raise InvalidKwargsError(
                 f"Too few keyword arguments for {name}. After applying all keyword "
-                "arguments at most one required argument (the params) should remain. "
+                f"arguments at most {n_free_str} required argument{plural} "
+                f"({free_args_str}) should remain. "
                 "in your case the following required arguments remain: "
                 f"{required_args}."
             )

@@ -74,6 +74,7 @@ def minimizer(
     supports_nonlinear_constraints: bool,
     disable_history: bool = False,
     experimental: bool = False,
+    supports_hessp: bool = False,
 ) -> Callable[[AlgorithmSubclass], AlgorithmSubclass]:
     """Mark an algorithm as a optimagic minimizer and add AlgoInfo.
 
@@ -93,8 +94,11 @@ def minimizer(
         needs_jac: Whether the algorithm needs some kind of first derivative. This needs
             to be True if the algorithm uses `jac` or `fun_and_jac`.
         needs_hess: Whether the algorithm needs some kind of second derivative. This
-            is not yet implemented and will be False for all currently wrapped
-            algorithms.
+            needs to be True if the algorithm uses `hess` or `hessp`. There is no
+            fallback to numerical second derivatives, i.e. users have to provide `hess`
+            (or `hessp`, see supports_hessp) to use the algorithm. Second derivatives
+            are only available for the scalar objective value, so solver_type has to be
+            AggregationLevel.SCALAR.
         needs_bounds: Whether the algorithm needs bounds to run. This is different from
             supports_bounds in that algorithms that support bounds can run without
             requiring them.
@@ -114,6 +118,9 @@ def minimizer(
             `nonlinear_constraints` as an argument.
         disable_history: Whether the algorithm should disable history collection.
         experimental: Whether the algorithm is experimental and should skip tests.
+        supports_hessp: Whether products of the Hessian with a vector are sufficient
+            for an algorithm with needs_hess=True. If True, users have to provide `hess`
+            or `hessp`. If False, they have to provide `hess`.
 
     """
 
@@ -137,6 +144,7 @@ def minimizer(
             supports_nonlinear_constraints=supports_nonlinear_constraints,
             disable_history=disable_history,
             experimental=experimental,
+            supports_hessp=supports_hessp,
         )
         out = validated_dataclass(
             config=DEFAULT_PYDANTIC_CONFIG, make_error=make_error

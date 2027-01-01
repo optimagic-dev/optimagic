@@ -107,6 +107,8 @@ class EvalTask(Enum):
     FUN = "fun"
     JAC = "jac"
     FUN_AND_JAC = "fun_and_jac"
+    HESS = "hess"
+    HESSP = "hessp"
     EXPLORATION = "exploration"
 
 

@@ -9,6 +9,8 @@ class CostModel:
     fun_and_jac: float | None
     label: str
     aggregate_batch_time: Callable[[Iterable[float]], float]
+    hess: float | None = 0
+    hessp: float | None = 0
 
     def __post_init__(self) -> None:
         if not callable(self.aggregate_batch_time):
@@ -24,6 +26,8 @@ evaluation_time = CostModel(
     fun_and_jac=None,
     label="Function time (seconds)",
     aggregate_batch_time=sum,
+    hess=None,
+    hessp=None,
 )
 
 fun_evaluations = CostModel(

@@ -99,6 +99,7 @@ from optimagic.optimizers.scipy_optimizers import (
     ScipyConjugateGradient,
     ScipyDifferentialEvolution,
     ScipyDirect,
+    ScipyDogleg,
     ScipyDualAnnealing,
     ScipyLBFGSB,
     ScipyLSDogbox,
@@ -111,6 +112,9 @@ from optimagic.optimizers.scipy_optimizers import (
     ScipySLSQP,
     ScipyTruncatedNewton,
     ScipyTrustConstr,
+    ScipyTrustExact,
+    ScipyTrustKrylov,
+    ScipyTrustNCG,
 )
 from optimagic.optimizers.tao_optimizers import TAOPounders
 from optimagic.optimizers.tranquilo import Tranquilo, TranquiloLS
@@ -1022,11 +1026,15 @@ class GradientBasedLocalScalarAlgorithms(AlgoSelection):
     nlopt_var: Type[NloptVAR] = NloptVAR
     scipy_bfgs: Type[ScipyBFGS] = ScipyBFGS
     scipy_conjugate_gradient: Type[ScipyConjugateGradient] = ScipyConjugateGradient
+    scipy_dogleg: Type[ScipyDogleg] = ScipyDogleg
     scipy_lbfgsb: Type[ScipyLBFGSB] = ScipyLBFGSB
     scipy_newton_cg: Type[ScipyNewtonCG] = ScipyNewtonCG
     scipy_slsqp: Type[ScipySLSQP] = ScipySLSQP
     scipy_truncated_newton: Type[ScipyTruncatedNewton] = ScipyTruncatedNewton
     scipy_trust_constr: Type[ScipyTrustConstr] = ScipyTrustConstr
+    scipy_trust_exact: Type[ScipyTrustExact] = ScipyTrustExact
+    scipy_trust_krylov: Type[ScipyTrustKrylov] = ScipyTrustKrylov
+    scipy_trust_ncg: Type[ScipyTrustNCG] = ScipyTrustNCG
 
     @property
     def Bounded(self) -> BoundedGradientBasedLocalScalarAlgorithms:
@@ -2277,6 +2285,7 @@ class GradientBasedLocalAlgorithms(AlgoSelection):
     nlopt_var: Type[NloptVAR] = NloptVAR
     scipy_bfgs: Type[ScipyBFGS] = ScipyBFGS
     scipy_conjugate_gradient: Type[ScipyConjugateGradient] = ScipyConjugateGradient
+    scipy_dogleg: Type[ScipyDogleg] = ScipyDogleg
     scipy_lbfgsb: Type[ScipyLBFGSB] = ScipyLBFGSB
     scipy_ls_dogbox: Type[ScipyLSDogbox] = ScipyLSDogbox
     scipy_ls_lm: Type[ScipyLSLM] = ScipyLSLM
@@ -2285,6 +2294,9 @@ class GradientBasedLocalAlgorithms(AlgoSelection):
     scipy_slsqp: Type[ScipySLSQP] = ScipySLSQP
     scipy_truncated_newton: Type[ScipyTruncatedNewton] = ScipyTruncatedNewton
     scipy_trust_constr: Type[ScipyTrustConstr] = ScipyTrustConstr
+    scipy_trust_exact: Type[ScipyTrustExact] = ScipyTrustExact
+    scipy_trust_krylov: Type[ScipyTrustKrylov] = ScipyTrustKrylov
+    scipy_trust_ncg: Type[ScipyTrustNCG] = ScipyTrustNCG
 
     @property
     def Bounded(self) -> BoundedGradientBasedLocalAlgorithms:
@@ -2388,6 +2400,7 @@ class GradientBasedScalarAlgorithms(AlgoSelection):
     scipy_bfgs: Type[ScipyBFGS] = ScipyBFGS
     scipy_basinhopping: Type[ScipyBasinhopping] = ScipyBasinhopping
     scipy_conjugate_gradient: Type[ScipyConjugateGradient] = ScipyConjugateGradient
+    scipy_dogleg: Type[ScipyDogleg] = ScipyDogleg
     scipy_dual_annealing: Type[ScipyDualAnnealing] = ScipyDualAnnealing
     scipy_lbfgsb: Type[ScipyLBFGSB] = ScipyLBFGSB
     scipy_newton_cg: Type[ScipyNewtonCG] = ScipyNewtonCG
@@ -2395,6 +2408,9 @@ class GradientBasedScalarAlgorithms(AlgoSelection):
     scipy_slsqp: Type[ScipySLSQP] = ScipySLSQP
     scipy_truncated_newton: Type[ScipyTruncatedNewton] = ScipyTruncatedNewton
     scipy_trust_constr: Type[ScipyTrustConstr] = ScipyTrustConstr
+    scipy_trust_exact: Type[ScipyTrustExact] = ScipyTrustExact
+    scipy_trust_krylov: Type[ScipyTrustKrylov] = ScipyTrustKrylov
+    scipy_trust_ncg: Type[ScipyTrustNCG] = ScipyTrustNCG
 
     @property
     def Bounded(self) -> BoundedGradientBasedScalarAlgorithms:
@@ -3193,6 +3209,7 @@ class LocalScalarAlgorithms(AlgoSelection):
     scipy_bfgs: Type[ScipyBFGS] = ScipyBFGS
     scipy_cobyla: Type[ScipyCOBYLA] = ScipyCOBYLA
     scipy_conjugate_gradient: Type[ScipyConjugateGradient] = ScipyConjugateGradient
+    scipy_dogleg: Type[ScipyDogleg] = ScipyDogleg
     scipy_lbfgsb: Type[ScipyLBFGSB] = ScipyLBFGSB
     scipy_neldermead: Type[ScipyNelderMead] = ScipyNelderMead
     scipy_newton_cg: Type[ScipyNewtonCG] = ScipyNewtonCG
@@ -3200,6 +3217,9 @@ class LocalScalarAlgorithms(AlgoSelection):
     scipy_slsqp: Type[ScipySLSQP] = ScipySLSQP
     scipy_truncated_newton: Type[ScipyTruncatedNewton] = ScipyTruncatedNewton
     scipy_trust_constr: Type[ScipyTrustConstr] = ScipyTrustConstr
+    scipy_trust_exact: Type[ScipyTrustExact] = ScipyTrustExact
+    scipy_trust_krylov: Type[ScipyTrustKrylov] = ScipyTrustKrylov
+    scipy_trust_ncg: Type[ScipyTrustNCG] = ScipyTrustNCG
     tranquilo: Type[Tranquilo] = Tranquilo
 
     @property
@@ -3648,6 +3668,7 @@ class GradientBasedAlgorithms(AlgoSelection):
     scipy_bfgs: Type[ScipyBFGS] = ScipyBFGS
     scipy_basinhopping: Type[ScipyBasinhopping] = ScipyBasinhopping
     scipy_conjugate_gradient: Type[ScipyConjugateGradient] = ScipyConjugateGradient
+    scipy_dogleg: Type[ScipyDogleg] = ScipyDogleg
     scipy_dual_annealing: Type[ScipyDualAnnealing] = ScipyDualAnnealing
     scipy_lbfgsb: Type[ScipyLBFGSB] = ScipyLBFGSB
     scipy_ls_dogbox: Type[ScipyLSDogbox] = ScipyLSDogbox
@@ -3658,6 +3679,9 @@ class GradientBasedAlgorithms(AlgoSelection):
     scipy_slsqp: Type[ScipySLSQP] = ScipySLSQP
     scipy_truncated_newton: Type[ScipyTruncatedNewton] = ScipyTruncatedNewton
     scipy_trust_constr: Type[ScipyTrustConstr] = ScipyTrustConstr
+    scipy_trust_exact: Type[ScipyTrustExact] = ScipyTrustExact
+    scipy_trust_krylov: Type[ScipyTrustKrylov] = ScipyTrustKrylov
+    scipy_trust_ncg: Type[ScipyTrustNCG] = ScipyTrustNCG
 
     @property
     def Bounded(self) -> BoundedGradientBasedAlgorithms:
@@ -3907,6 +3931,7 @@ class LocalAlgorithms(AlgoSelection):
     scipy_bfgs: Type[ScipyBFGS] = ScipyBFGS
     scipy_cobyla: Type[ScipyCOBYLA] = ScipyCOBYLA
     scipy_conjugate_gradient: Type[ScipyConjugateGradient] = ScipyConjugateGradient
+    scipy_dogleg: Type[ScipyDogleg] = ScipyDogleg
     scipy_lbfgsb: Type[ScipyLBFGSB] = ScipyLBFGSB
     scipy_ls_dogbox: Type[ScipyLSDogbox] = ScipyLSDogbox
     scipy_ls_lm: Type[ScipyLSLM] = ScipyLSLM
@@ -3917,6 +3942,9 @@ class LocalAlgorithms(AlgoSelection):
     scipy_slsqp: Type[ScipySLSQP] = ScipySLSQP
     scipy_truncated_newton: Type[ScipyTruncatedNewton] = ScipyTruncatedNewton
     scipy_trust_constr: Type[ScipyTrustConstr] = ScipyTrustConstr
+    scipy_trust_exact: Type[ScipyTrustExact] = ScipyTrustExact
+    scipy_trust_krylov: Type[ScipyTrustKrylov] = ScipyTrustKrylov
+    scipy_trust_ncg: Type[ScipyTrustNCG] = ScipyTrustNCG
     tao_pounders: Type[TAOPounders] = TAOPounders
     tranquilo: Type[Tranquilo] = Tranquilo
     tranquilo_ls: Type[TranquiloLS] = TranquiloLS
@@ -4204,6 +4232,7 @@ class ScalarAlgorithms(AlgoSelection):
         ScipyDifferentialEvolution
     )
     scipy_direct: Type[ScipyDirect] = ScipyDirect
+    scipy_dogleg: Type[ScipyDogleg] = ScipyDogleg
     scipy_dual_annealing: Type[ScipyDualAnnealing] = ScipyDualAnnealing
     scipy_lbfgsb: Type[ScipyLBFGSB] = ScipyLBFGSB
     scipy_neldermead: Type[ScipyNelderMead] = ScipyNelderMead
@@ -4213,6 +4242,9 @@ class ScalarAlgorithms(AlgoSelection):
     scipy_slsqp: Type[ScipySLSQP] = ScipySLSQP
     scipy_truncated_newton: Type[ScipyTruncatedNewton] = ScipyTruncatedNewton
     scipy_trust_constr: Type[ScipyTrustConstr] = ScipyTrustConstr
+    scipy_trust_exact: Type[ScipyTrustExact] = ScipyTrustExact
+    scipy_trust_krylov: Type[ScipyTrustKrylov] = ScipyTrustKrylov
+    scipy_trust_ncg: Type[ScipyTrustNCG] = ScipyTrustNCG
     tranquilo: Type[Tranquilo] = Tranquilo
 
     @property
@@ -4428,6 +4460,7 @@ class Algorithms(AlgoSelection):
         ScipyDifferentialEvolution
     )
     scipy_direct: Type[ScipyDirect] = ScipyDirect
+    scipy_dogleg: Type[ScipyDogleg] = ScipyDogleg
     scipy_dual_annealing: Type[ScipyDualAnnealing] = ScipyDualAnnealing
     scipy_lbfgsb: Type[ScipyLBFGSB] = ScipyLBFGSB
     scipy_ls_dogbox: Type[ScipyLSDogbox] = ScipyLSDogbox
@@ -4440,6 +4473,9 @@ class Algorithms(AlgoSelection):
     scipy_slsqp: Type[ScipySLSQP] = ScipySLSQP
     scipy_truncated_newton: Type[ScipyTruncatedNewton] = ScipyTruncatedNewton
     scipy_trust_constr: Type[ScipyTrustConstr] = ScipyTrustConstr
+    scipy_trust_exact: Type[ScipyTrustExact] = ScipyTrustExact
+    scipy_trust_krylov: Type[ScipyTrustKrylov] = ScipyTrustKrylov
+    scipy_trust_ncg: Type[ScipyTrustNCG] = ScipyTrustNCG
     tao_pounders: Type[TAOPounders] = TAOPounders
     tranquilo: Type[Tranquilo] = Tranquilo
     tranquilo_ls: Type[TranquiloLS] = TranquiloLS

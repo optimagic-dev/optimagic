@@ -49,6 +49,7 @@ class AlgoInfo:
     supports_nonlinear_constraints: bool
     disable_history: bool = False
     experimental: bool = False
+    supports_hessp: bool = False
 
 
 @validated_dataclass(

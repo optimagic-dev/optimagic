@@ -113,13 +113,27 @@ def get_space_converter(
         post_replace_jac=_post_replace_jac,
     )
 
+    _linearize = partial(
+        linearize_params_from_internal,
+        fixed_values=constr_info["internal_fixed_values"],
+        pre_replacements=constr_info["pre_replacements"],
+        transformations=transformations,
+        pre_replace_jac=_pre_replace_jac,
+        post_replace_jac=_post_replace_jac,
+        is_identity=not internal_constraints,
+    )
+
     _has_transforming_constraints = bool(transformations)
 
     converter = SpaceConverter(
         params_to_internal=_params_to_internal,
         params_from_internal=_params_from_internal,
         derivative_to_internal=_derivative_to_internal,
+        linearize=_linearize,
         has_transforming_constraints=_has_transforming_constraints,
+        has_nonlinear_transformations=any(
+            constr["type"] != "linear" for constr in transformations
+        ),
     )
 
     free_mask = constr_info["internal_free"]
@@ -156,7 +170,73 @@ class SpaceConverter:
     params_to_internal: Callable
     params_from_internal: Callable
     derivative_to_internal: Callable
+    linearize: Callable
     has_transforming_constraints: bool
+    has_nonlinear_transformations: bool
+
+
+@dataclass(frozen=True)
+class SpaceLinearization:
+    r"""Derivatives of the reparametrization at one internal parameter vector.
+
+    Denote by :math:`c` the criterion function and by :math:`g` the reparametrization
+    that maps internal parameters :math:`x` to external parameters :math:`g(x)`. The
+    second derivative of :math:`f := c \circ g` is
+
+    .. math::
+        \nabla^2 f(x) = J^\top \, \nabla^2 c(g(x)) \, J
+            + \sum_k \frac{\partial c}{\partial g_k}(g(x)) \, \nabla^2 g_k(x) \,,
+
+    where :math:`J` is the Jacobian of :math:`g` at :math:`x`. The second term is
+    called curvature. It is zero if :math:`g` is linear.
+
+    """
+
+    jacobian: np.ndarray | None = None
+    """Jacobian of the reparametrization with shape (n_external, n_internal). None if
+    the reparametrization is the identity."""
+
+    curvature: np.ndarray | None = None
+    """Second derivatives of the reparametrization, weighted with the gradient of the
+    criterion function. Has shape (n_internal, n_internal). None if the
+    reparametrization is linear."""
+
+    def hessian_to_internal(self, external_hessian: np.ndarray) -> np.ndarray:
+        """Convert an external Hessian of shape (n_external, n_external)."""
+        out = external_hessian
+        if self.jacobian is not None:
+            out = self.jacobian.T @ out @ self.jacobian
+        if self.curvature is not None:
+            out = out + self.curvature
+        return out
+
+    def direction_from_internal(self, internal_direction: np.ndarray) -> np.ndarray:
+        """Convert a direction of shape (n_internal,) to shape (n_external,)."""
+        if self.jacobian is None:
+            return internal_direction
+        return self.jacobian @ internal_direction
+
+    def hessian_product_to_internal(
+        self, external_product: np.ndarray, internal_direction: np.ndarray
+    ) -> np.ndarray:
+        """Convert the product of the external Hessian with a direction.
+
+        Args:
+            external_product: Product of the external Hessian with the external
+                version of internal_direction. Has shape (n_external,).
+            internal_direction: Has shape (n_internal,).
+
+        Returns:
+            The product of the internal Hessian with internal_direction. Has shape
+                (n_internal,).
+
+        """
+        out = external_product
+        if self.jacobian is not None:
+            out = self.jacobian.T @ out
+        if self.curvature is not None:
+            out = out + self.curvature @ internal_direction
+        return out
 
 
 def reparametrize_to_internal(
@@ -335,6 +415,88 @@ def convert_external_derivative_to_internal(
     if deriv.shape[0] == 1:
         deriv = deriv.flatten()
     return deriv
+
+
+def linearize_params_from_internal(
+    internal_values,
+    external_gradient,
+    fixed_values,
+    pre_replacements,
+    transformations,
+    pre_replace_jac,
+    post_replace_jac,
+    is_identity,
+    internal_gradient=None,
+):
+    r"""Calculate what is needed to convert second derivatives at one point.
+
+    The gradient of the criterion function is only needed for nonlinear
+    transformations. It can be provided with respect to the external or internal
+    parameters. The external gradient is preferred.
+
+    The external gradient cannot always be recovered from the internal one, because
+    there can be fewer internal than external parameters. However, any vector
+    :math:`\lambda` that solves :math:`J^\top \lambda = \nabla f(x)` leads to the same
+    curvature term: Two solutions only differ by a vector that is orthogonal to the set
+    of external parameters that satisfy the constraints. This set is flat for all
+    constraints that are implemented via reparametrizations. For example, the entries
+    of a probability constraint always have the same sum. Thus, the external parameters
+    have no curvature in this direction.
+
+    Args:
+        internal_values (np.ndarray): 1d numpy array with internal parameters.
+        external_gradient (np.ndarray | None): Gradient of the criterion function with
+            respect to the external parameters. Has shape (n_external,).
+        fixed_values (np.ndarray): See :func:`pre_replace`.
+        pre_replacements (np.ndarray): See :func:`pre_replace`.
+        transformations (list): Processed transforming constraints.
+        pre_replace_jac (np.ndarray): 2d Array with the jacobian of pre_replace.
+        post_replace_jac (np.ndarray): 2d Array with the jacobian of post_replace.
+        is_identity (bool): Whether there are no constraints, such that internal and
+            external parameters are the same.
+        internal_gradient (np.ndarray | None): Gradient of the criterion function with
+            respect to the internal parameters. Has shape (n_internal,). Only used if
+            external_gradient is None.
+
+    Returns:
+        SpaceLinearization: The Jacobian and the curvature of the reparametrization.
+
+    """
+    if is_identity:
+        return SpaceLinearization()
+
+    pre_replaced = pre_replace(internal_values, fixed_values, pre_replacements)
+    transform_jac = transformation_jacobian(transformations, pre_replaced)
+    jacobian = post_replace_jac @ transform_jac @ pre_replace_jac
+
+    nonlinear = [constr for constr in transformations if constr["type"] != "linear"]
+    if not nonlinear:
+        return SpaceLinearization(jacobian=jacobian)
+
+    if external_gradient is None:
+        if internal_gradient is None:
+            raise ValueError(
+                "The conversion of second derivatives needs a gradient if there are "
+                "nonlinear transformations."
+            )
+        external_gradient = np.linalg.lstsq(jacobian.T, internal_gradient)[0]
+
+    # derivative with respect to the parameters before the post-replacements
+    transformed_gradient = external_gradient @ post_replace_jac
+
+    dim = len(pre_replaced)
+    curvature = np.zeros((dim, dim))
+    for constr in nonlinear:
+        index = constr["index"]
+        func = getattr(kt, f"{constr['type']}_from_internal_weighted_hessian")
+        curvature[np.ix_(index, index)] = func(
+            pre_replaced[index], constr, transformed_gradient[index]
+        )
+
+    return SpaceLinearization(
+        jacobian=jacobian,
+        curvature=pre_replace_jac.T @ curvature @ pre_replace_jac,
+    )
 
 
 def _multiply_from_left(mat_list):

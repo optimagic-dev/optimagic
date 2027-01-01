@@ -7,6 +7,7 @@ from optimagic import first_derivative
 from optimagic.parameters.conversion import InternalParams
 from optimagic.parameters.scale_conversion import get_scale_converter
 from optimagic.parameters.scaling import ScalingOptions
+from optimagic.utilities import get_rng
 
 TEST_CASES = {
     "start_values": InternalParams(
@@ -63,6 +64,12 @@ def test_get_scale_converter_active(method, expected):
 
     aaae(calculated_jacobian, numerical_jacobian)
 
+    jacobian = calculated_jacobian
+    hessian = get_rng(0).uniform(size=(6, 6))
+    aaae(converter.hessian_to_internal(hessian), jacobian.T @ hessian @ jacobian)
+    direction = np.arange(6.0)
+    aaae(converter.direction_from_internal(direction), jacobian @ direction)
+
 
 def test_scale_conversion_fast_path():
     params = InternalParams(
@@ -84,3 +91,5 @@ def test_scale_conversion_fast_path():
     aae(converter.params_to_internal(params.values), params.values)
     aae(converter.params_from_internal(params.values), params.values)
     aae(converter.derivative_to_internal(np.ones(3)), np.ones(3))
+    aae(converter.hessian_to_internal(np.ones((3, 3))), np.ones((3, 3)))
+    aae(converter.direction_from_internal(np.ones(3)), np.ones(3))

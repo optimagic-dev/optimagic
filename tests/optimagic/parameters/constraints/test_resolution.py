@@ -40,6 +40,8 @@ def tree_params_converter(tree_params):
         ),
         params_unflatten=lambda x: tree_unflatten(treedef, x.tolist()),
         derivative_flatten=None,  # ty:ignore[invalid-argument-type]
+        hessian_flatten=None,  # ty:ignore[invalid-argument-type]
+        hessian_product_flatten=None,  # ty:ignore[invalid-argument-type]
     )
     return converter
 
@@ -47,6 +49,8 @@ def tree_params_converter(tree_params):
 @pytest.fixture()
 def np_params_converter():
     converter = TreeConverter(
+        lambda x: x,
+        lambda x: x,
         lambda x: x,
         lambda x: x,
         lambda x: x,

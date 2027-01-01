@@ -44,6 +44,24 @@ class ScaleConverter:
             derivative = derivative / self.factor
         return derivative
 
+    def direction_from_internal(
+        self, direction: NDArray[np.float64]
+    ) -> NDArray[np.float64]:
+        """Scale a direction, i.e. a difference between two parameter vectors.
+
+        In contrast to a parameter vector, a direction does not depend on the offset.
+
+        """
+        if self.factor is not None:
+            direction = direction * self.factor
+        return direction
+
+    def hessian_to_internal(self, hessian: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Scale a Hessian from external scale to internal one."""
+        if self.factor is not None:
+            hessian = hessian * np.outer(self.factor, self.factor)
+        return hessian
+
 
 def get_scale_converter(
     internal_params: InternalParams,

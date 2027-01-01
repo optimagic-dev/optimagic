@@ -1,11 +1,19 @@
 import numpy as np
 import pandas as pd
 import pytest
+from numpy.testing import assert_array_almost_equal as aaae
 from numpy.testing import assert_array_equal as aae
 
+from optimagic import second_derivative
+from optimagic.exceptions import InvalidFunctionError
 from optimagic.parameters.bounds import Bounds
-from optimagic.parameters.tree_conversion import get_tree_converter
-from optimagic.typing import AggregationLevel
+from optimagic.parameters.tree_conversion import (
+    get_hessian_flatten,
+    get_hessian_product_flatten,
+    get_tree_converter,
+)
+from optimagic.pytree import tree_leaves
+from optimagic.typing import AggregationLevel, PyTreeNamespace
 
 
 @pytest.fixture()
@@ -93,3 +101,67 @@ def test_tree_conversion_fast_path(solver_type):
     aae(converter.params_flatten(np.arange(3)), np.arange(3))
     aae(converter.params_unflatten(np.arange(3)), np.arange(3))
     aae(converter.derivative_flatten(derivative_eval), derivative_eval)
+
+
+HESSIAN_PARAMS = {
+    "numpy": np.array([1.0, 2.0, 3.0]),
+    "numpy_length_one": np.array([1.0]),
+    "numpy_2d": np.arange(4.0).reshape(2, 2),
+    "scalar": 1.5,
+    "series": pd.Series([1.0, 2.0], index=["a", "b"]),
+    "dataframe": pd.DataFrame({"value": [3.0, 4.0]}, index=["c", "d"]),
+    "dict": {"a": 1.0, "b": np.array([2.0, 3.0]), "c": {"d": np.ones((2, 2))}},
+    "mixed": ([0.5, pd.DataFrame({"value": [3.0, 4.0]}, index=["c", "d"])], 6.0),
+}
+
+
+def _flatten(tree):
+    return np.array(tree_leaves(tree, namespace=PyTreeNamespace.VALUE), dtype=float)
+
+
+@pytest.mark.parametrize("params", HESSIAN_PARAMS.values(), ids=HESSIAN_PARAMS)
+def test_hessian_flatten(params):
+    n_params = len(_flatten(params))
+    matrix = np.arange(n_params**2, dtype=float).reshape(n_params, n_params)
+    matrix = matrix + matrix.T
+    hessian_flatten = get_hessian_flatten(params, n_params=n_params)
+
+    # block pytree
+    block_tree = second_derivative(
+        lambda p: 0.5 * _flatten(p) @ matrix @ _flatten(p), params
+    ).derivative
+    aaae(hessian_flatten(block_tree), matrix, decimal=2)
+
+    # matrix in the order of the flattened parameters
+    aae(hessian_flatten(matrix), matrix)
+
+
+@pytest.mark.parametrize(
+    "params, invalid",
+    [
+        (np.arange(3), np.ones(3)),
+        (np.arange(3), np.ones((2, 2))),
+        (np.arange(3), None),
+        ({"a": 1, "b": np.arange(2)}, {"a": 1, "b": np.arange(2)}),
+        ({"a": 1, "b": np.arange(2)}, np.ones((2, 2))),
+    ],
+)
+def test_hessian_flatten_with_invalid_structure(params, invalid):
+    hessian_flatten = get_hessian_flatten(params, n_params=3)
+    with pytest.raises(InvalidFunctionError, match="hess and params cannot be aligned"):
+        hessian_flatten(invalid)
+
+
+@pytest.mark.parametrize("params", HESSIAN_PARAMS.values(), ids=HESSIAN_PARAMS)
+def test_hessian_product_flatten(params):
+    flat = _flatten(params)
+    hessian_product_flatten = get_hessian_product_flatten(n_params=len(flat))
+    aae(hessian_product_flatten(params), flat)
+    aae(hessian_product_flatten(flat), flat)
+
+
+@pytest.mark.parametrize("invalid", [np.ones(2), np.ones((3, 3)), None, ["a", 1, 2]])
+def test_hessian_product_flatten_with_invalid_structure(invalid):
+    hessian_product_flatten = get_hessian_product_flatten(n_params=3)
+    with pytest.raises(InvalidFunctionError, match="hessp and params cannot be"):
+        hessian_product_flatten(invalid)

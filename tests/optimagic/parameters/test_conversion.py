@@ -34,6 +34,16 @@ def test_get_converter_fast_path():
         2 * np.arange(3),
     )
 
+    assert not converter.needs_gradient_for_hessian
+    hessian_converter = converter.get_hessian_converter(np.arange(3))
+    hessian = np.arange(9).reshape(3, 3)
+    aaae(hessian_converter.hessian_to_internal(hessian), hessian)
+    aaae(hessian_converter.direction_from_internal(np.arange(3)), np.arange(3))
+    aaae(
+        hessian_converter.hessian_product_to_internal(np.ones(3), np.arange(3)),
+        np.ones(3),
+    )
+
 
 @pytest.mark.parametrize("container", [list, tuple, np.array])
 def test_get_converter_fast_path_with_sequence_bounds(container):
