@@ -66,15 +66,18 @@ def test_invalid_values_for_likelihood_optimizers(value):
 REMOVED_DICT_OUTPUTS = [
     (ScalarFunctionValue, {"value": 1.0}, "\\['value'\\]"),
     (ScalarFunctionValue, {"contributions": np.ones(2)}, "\\['contributions'\\]"),
+    (LeastSquaresFunctionValue, {"value": 1.0}, "\\['value'\\]"),
+    (LeastSquaresFunctionValue, {"value": 1.0, "b": 2.0}, "\\['value'\\]"),
     (
         LeastSquaresFunctionValue,
         {"value": 2.0, "root_contributions": np.ones(2)},
-        "\\['root_contributions'\\]",
+        "\\['root_contributions', 'value'\\]",
     ),
+    (LikelihoodFunctionValue, {"value": 1.0}, "\\['value'\\]"),
     (
         LikelihoodFunctionValue,
         {"value": 2.0, "contributions": np.ones(2)},
-        "\\['contributions'\\]",
+        "\\['contributions', 'value'\\]",
     ),
     (
         LikelihoodFunctionValue,
@@ -93,8 +96,8 @@ def test_dict_with_entries_removed_in_0_6_0_raises(cls, value, entries):
 @pytest.mark.parametrize(
     "cls, expected", [(LeastSquaresFunctionValue, 5.0), (LikelihoodFunctionValue, 3.0)]
 )
-def test_dict_with_entry_value_is_a_valid_pytree(cls, expected):
-    got = cls({"value": 1.0, "b": 2.0}).internal_value(AggregationLevel.SCALAR)
+def test_dict_without_entries_removed_in_0_6_0_is_a_valid_pytree(cls, expected):
+    got = cls({"a": 1.0, "b": 2.0}).internal_value(AggregationLevel.SCALAR)
     assert got == expected
 
 

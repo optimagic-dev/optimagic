@@ -32,7 +32,10 @@ pytree handling and uses **pydantic** to validate algorithm options.
   supported version of pydantic is now 2.10 ({ghuser}`janosg`).
 - {gh}`743` Removes all code that was deprecated for removal in version `0.6.0`. The
   removed functionality is listed under breaking changes below. The contributor guide
-  now describes the deprecation policy ({ghuser}`janosg`).
+  now describes the deprecation policy. For future deprecations of algorithm options,
+  the `mark.deprecated_options` decorator keeps old option names working with a
+  `FutureWarning`, and related options can be bundled in validated option groups
+  ({ghuser}`janosg`).
 - {gh}`742` Ignores infinite or NaN entries of user provided derivatives if they belong
   to fixed parameters. Before, they made the optimization fail. This also holds for
   derivatives of nonlinear constraints and for the `jacobian` in `estimate_ml` and
@@ -86,14 +89,15 @@ Everything that was deprecated in version `0.5.0` (or later) is removed:
   `convergence_xtol_rel` and `error_handling` instead.
 - The old names of convergence and stopping criteria in `algo_options` (e.g.
   `convergence_relative_criterion_tolerance` or `stopping_max_iterations`) are not
-  translated to the new names anymore.
+  translated to the new names anymore. Like any option an algorithm does not have, they
+  are ignored with a warning.
 - Objective functions that return a dictionary with the special keys "value",
   "contributions" and "root_contributions" and dictionaries of derivative functions. Use
   the `mark.least_squares` and `mark.likelihood` decorators and `FunctionValue` objects
-  instead. A dictionary with the entry "contributions" or "root_contributions", or a
-  dictionary returned by a scalar function, raises an `InvalidFunctionError` that
-  explains the new interface. Other dictionaries returned by functions that are marked
-  with `mark.least_squares` or `mark.likelihood` are treated as pytrees.
+  instead. A dictionary with one of the three entries raises an `InvalidFunctionError`
+  that explains the new interface. Other dictionaries returned by functions that are
+  marked with `mark.least_squares` or `mark.likelihood` are treated as pytrees. The
+  three names can therefore not be used for top-level entries of such a dictionary.
 - Constraints that are specified as dictionaries, including the selection of parameters
   via `loc`, `locs`, `query` and `queries`. Use the `Constraint` objects instead.
 - Richardson extrapolation and the arguments `base_steps`, `step_ratio`, `n_steps`,
@@ -102,6 +106,9 @@ Everything that was deprecated in version `0.5.0` (or later) is removed:
 - Dictionary style access to `NumdiffResult`, `MultistartInfo` and `History` as well as
   the attributes `NumdiffResult.func_evals`, `NumdiffResult.derivative_candidates`
   and `History.criterion`.
+- The attributes `time` and `runtime` of `History`. Use `start_time` instead. The
+  removed attributes were `start_time` minus its first entry. Since version `0.5.2`,
+  they warned that they would be deprecated.
 - The attributes `criterion`, `start_criterion`, `n_criterion_evaluations` and
   `n_derivative_evaluations` of `OptimizeResult`. Use `fun`, `start_fun`, `n_fun_evals`
   and `n_jac_evals` instead.
@@ -113,12 +120,6 @@ Everything that was deprecated in version `0.5.0` (or later) is removed:
 - The copies of optimagic functions in the `estimagic` namespace (e.g.
   `estimagic.minimize`) and the modules `estimagic.utilities` and
   `estimagic.batch_evaluators`. Import them from `optimagic` instead.
-
-### Deprecations
-
-- The attributes `time` and `runtime` of `History` are deprecated and will be removed
-  in version `0.7.0`. Use `start_time` instead. Since version `0.5.2`, they warned that
-  they would be deprecated, but without naming a version.
 
 
 ## 0.5.4

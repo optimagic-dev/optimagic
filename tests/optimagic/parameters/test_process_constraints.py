@@ -192,7 +192,7 @@ def test_process_constraints_folds_zero_fix_on_probability():
     params_vec = np.array([0.0, 0.3, 0.0, 0.3, 0.4])
     constraints = [
         {"type": "probability", "index": [0, 1, 2, 3, 4]},
-        {"type": "fixed", "index": [0, 2], "value": np.array([0.0, 0.0])},
+        {"type": "fixed", "index": [0, 2]},
     ]
 
     transformations, constr_info = process_constraints(
@@ -223,7 +223,7 @@ def test_process_constraints_folds_non_zero_fix_on_probability():
     params_vec = np.array([0.2, 0.2, 0.3, 0.3])
     constraints = [
         {"type": "probability", "index": [0, 1, 2, 3]},
-        {"type": "fixed", "index": [0], "value": np.array([0.2])},
+        {"type": "fixed", "index": [0]},
     ]
 
     transformations, constr_info = process_constraints(

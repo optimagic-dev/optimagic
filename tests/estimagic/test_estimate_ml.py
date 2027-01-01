@@ -506,7 +506,8 @@ def test_estimate_ml_raises_for_dict_output_with_contributions(optimize_options)
         contributions = -((params - 1) ** 2)
         return {"contributions": contributions, "value": contributions.sum()}
 
-    with pytest.raises(InvalidFunctionError, match="entries \\['contributions'\\]"):
+    msg = "entries \\['contributions', 'value'\\]"
+    with pytest.raises(InvalidFunctionError, match=msg):
         estimate_ml(
             loglike=loglike,
             params=np.ones(3),

@@ -32,7 +32,7 @@ class ScalarFunctionValue(SpecificFunctionValue):
     info: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
-        _fail_if_dict_with_removed_entries(self.value, _REMOVED_ENTRIES)
+        _fail_if_dict_with_removed_entries(self.value)
         if not isscalar(self.value):
             raise InvalidFunctionError(
                 f"Scalar objective values need to be scalars, not: {type(self.value)}. "
@@ -59,7 +59,7 @@ class LeastSquaresFunctionValue(SpecificFunctionValue):
     info: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
-        _fail_if_dict_with_removed_entries(self.value, _REMOVED_CONTRIBUTION_ENTRIES)
+        _fail_if_dict_with_removed_entries(self.value)
         if isscalar(self.value):
             raise InvalidFunctionError(
                 "Least squares objective values cannot be scalars. Your value has "
@@ -91,7 +91,7 @@ class LikelihoodFunctionValue(SpecificFunctionValue):
     info: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
-        _fail_if_dict_with_removed_entries(self.value, _REMOVED_CONTRIBUTION_ENTRIES)
+        _fail_if_dict_with_removed_entries(self.value)
         if isscalar(self.value):
             raise InvalidFunctionError(
                 "Likelihood objective values cannot be scalars. Your value has scalar "
@@ -119,27 +119,23 @@ class LikelihoodFunctionValue(SpecificFunctionValue):
         return val
 
 
-_REMOVED_CONTRIBUTION_ENTRIES = frozenset({"contributions", "root_contributions"})
-"""Dictionary entries that were special in objective function outputs before 0.6.0
-and are meaningless in a pytree of residuals or likelihood contributions."""
-
-_REMOVED_ENTRIES = _REMOVED_CONTRIBUTION_ENTRIES | {"value"}
-"""All dictionary entries that were special in objective function outputs before
-0.6.0."""
+_REMOVED_ENTRIES = frozenset({"value", "contributions", "root_contributions"})
+"""Dictionary entries that were special in objective function outputs before 0.6.0."""
 
 
-def _fail_if_dict_with_removed_entries(value: Any, entries: frozenset[str]) -> None:
+def _fail_if_dict_with_removed_entries(value: Any) -> None:
     """Raise an error if value is a dictionary with special entries from before 0.6.0.
 
     Before version 0.6.0, objective functions could return a dictionary with the
     special entries "value", "contributions" and "root_contributions". For functions
     marked as least-squares or likelihood functions, such a dictionary would now be
     read as a pytree of residuals or likelihood contributions and silently lead to
-    wrong results.
+    wrong results. Therefore, none of the three names can be used for a top-level
+    entry of a dictionary of residuals or likelihood contributions.
 
     """
-    if isinstance(value, dict) and not entries.isdisjoint(value):
-        found = sorted(entries.intersection(value))
+    if isinstance(value, dict) and not _REMOVED_ENTRIES.isdisjoint(value):
+        found = sorted(_REMOVED_ENTRIES.intersection(value))
         msg = (
             f"The objective function returned a dictionary with the entries {found}. "
             "Since optimagic 0.6.0, the special entries 'value', 'contributions' and "

@@ -6,7 +6,6 @@ import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 
-from optimagic import deprecations
 from optimagic.pytree import (
     leaf_names,
     tree_leaves,
@@ -354,27 +353,6 @@ class History:
     @property
     def task(self) -> list[EvalTask]:
         return self._task
-
-    # Deprecated attributes
-    # ----------------------------------------------------------------------------------
-
-    @property
-    def time(self) -> list[float]:
-        """Start time of each evaluation, measured from the first start time.
-
-        Deprecated. Use ``start_time`` instead.
-
-        """
-        return deprecations.get_history_time(self._start_time, attribute="time")
-
-    @property
-    def runtime(self) -> list[float]:
-        """Start time of each evaluation, measured from the first start time.
-
-        Deprecated. Use ``start_time`` instead.
-
-        """
-        return deprecations.get_history_time(self._start_time, attribute="runtime")
 
 
 # ======================================================================================

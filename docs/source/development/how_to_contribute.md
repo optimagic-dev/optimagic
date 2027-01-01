@@ -199,8 +199,8 @@ code in `__main__`, so most users would never see it. The message says what is
 deprecated, what to use instead, and in which version the old behavior will be removed,
 for example:
 
-> The attribute `time` of History is deprecated and will be removed in optimagic version
-> 0.7.0. Use the `start_time` attribute instead.
+> The attribute `old_name` of OptimizeResult is deprecated and will be removed in
+> optimagic version 0.7.0. Use the `new_name` attribute instead.
 
 Set `stacklevel` in `warnings.warn` such that the warning points to the line of the
 user's code that uses the deprecated behavior.
@@ -208,20 +208,21 @@ user's code that uses the deprecated behavior.
 **Where deprecated code lives.** Deprecated code is kept apart from the rest of the code
 base, so that removing it later only means deleting it:
 
-- Deprecated options of algorithms, for example renamed options, options that move into
-  an option group, or options whose default changes, are declared next to the algorithm
-  class and passed to the `mark.deprecated_options` decorator. The guide on adding
-  optimizers describes how.
+- Deprecated options of algorithms are declared next to the algorithm class. Options
+  that are renamed, that move into an option group or whose value has to be converted
+  are passed to the `mark.deprecated_options` decorator. A default that is about to
+  change is announced with `resolve_changed_default`. The guide on adding optimizers
+  {ref}`describes both <wrapper-standards-deprecations>`.
 
 - Everything else is in `src/optimagic/deprecations.py`. Other modules only call
   functions from this module. Each function emits the warning and, if needed, converts
-  the old input into the new one. The deprecated attribute `History.time`, for example,
-  is a property with one line:
+  the old input into the new one. A renamed attribute, for example, stays as a property
+  with one line:
 
   ```python
   @property
-  def time(self) -> list[float]:
-      return deprecations.get_history_time(self._start_time, attribute="time")
+  def old_name(self) -> float:
+      return deprecations.get_old_name(self.new_name)
   ```
 
   A renamed public function is defined in `deprecations.py` with the
@@ -250,9 +251,9 @@ Add each deprecation to the section "Deprecations" of the release in the
 **Testing deprecated code.**
 
 - Tests of deprecated behavior are in `tests/optimagic/test_deprecations.py`, under the
-  same version headings as the code. Tests of deprecated algorithm options are in the
-  wrapper tests of the library, `tests/optimagic/optimizers/test_<library>_wrappers.py`,
-  because they need the marker of the library.
+  same version headings as the code. Tests of deprecated algorithm options are next to
+  the other tests of the algorithm in `tests/optimagic/optimizers/`, because they need
+  the marker of the library.
 - Each test checks the warning with `pytest.warns(FutureWarning, match=...)` and checks
   that the old way gives the same result as the new way.
 - All other tests and the documentation use only the new interface. Do not hide
