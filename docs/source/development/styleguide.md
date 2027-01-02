@@ -128,6 +128,71 @@ Your contribution should fulfill the criteria provided below.
   variables from a config file that replace magic numbers. Never use mutable global
   variables!
 
+### Don't inherit from a class to reuse its code
+
+A subclass should be a special case of its base class. Don't create a subclass only
+because another class already contains some of the code you need. Such a subclass
+depends on details of a class it has nothing to do with, and it inherits things that
+make no sense for it.
+
+As an example, take classes that determine how expensive a gradient is. The first class
+is for automatic differentiation:
+
+```python
+@dataclass(frozen=True)
+class AutodiffCost:
+    fun: float = 1.0
+    max_factor: int = 4
+
+    def gradient_cost(self, n_params):
+        return self.fun * min(self.max_factor, n_params)
+```
+
+**Avoid** building the class for numerical derivatives on top of it:
+
+```python
+class NumdiffCost(AutodiffCost):
+    def gradient_cost(self, n_params):
+        return self.fun * (n_params + 1)
+```
+
+Numerical derivatives are not a special case of automatic differentiation. Users can set
+`NumdiffCost(max_factor=2)`, but it has no effect. Whoever changes `AutodiffCost` also
+has to think about `NumdiffCost`.
+
+**Instead**, give both classes a common base class that only contains what is true for
+all of its subclasses:
+
+```python
+@dataclass(frozen=True)
+class Cost(ABC):
+    fun: float = 1.0
+
+    @abstractmethod
+    def gradient_cost(self, n_params): ...
+
+
+@dataclass(frozen=True)
+class AutodiffCost(Cost):
+    max_factor: int = 4
+
+    def gradient_cost(self, n_params):
+        return self.fun * min(self.max_factor, n_params)
+
+
+@dataclass(frozen=True)
+class NumdiffCost(Cost):
+    def gradient_cost(self, n_params):
+        return self.fun * (n_params + 1)
+```
+
+- **A base class is not one of the alternatives.** It describes what its subclasses have
+  in common. It can contain default methods if they are correct for most subclasses.
+- **To share code**, write a function that both classes call, or store an instance of
+  the other class in an attribute and call its methods.
+- **If you only need different values**, create an instance with other arguments instead
+  of a subclass.
+
 ## Styleguide for the documentation
 
 - General. : The documentation is rendered with
