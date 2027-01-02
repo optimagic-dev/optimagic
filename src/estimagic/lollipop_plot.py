@@ -89,7 +89,7 @@ def lollipop_plot(
         # bar plot
         if plot_bar:
             trace_2 = go.Bar(x=to_plot["values"], y=to_plot["__name__"], **bar_dict)
-        g_ind.append(trace_2)
+            g_ind.append(trace_2)
 
         g_list.append(g_ind)
         titles.append(indep_name)
