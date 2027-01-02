@@ -7,6 +7,7 @@ from numpy.testing import assert_array_almost_equal as aaae
 
 import optimagic as om
 from optimagic import mark
+from optimagic.batch_evaluators import joblib_batch_evaluator
 from optimagic.examples.criterion_functions import sos_scalar
 from optimagic.exceptions import (
     InvalidFunctionError,
@@ -18,6 +19,72 @@ from optimagic.optimization.optimize import (
     maximize,
     minimize,
 )
+
+
+def test_minimize_uses_custom_batch_evaluator():
+    """A custom batch_evaluator passed to minimize is the one optimagic calls."""
+    used = []
+
+    def spy_batch_evaluator(
+        func, arguments, n_cores=1, error_handling="continue", unpack_symbol=None
+    ):
+        used.append(len(arguments))
+        return joblib_batch_evaluator(
+            func,
+            arguments,
+            n_cores=n_cores,
+            error_handling=error_handling,
+            unpack_symbol=unpack_symbol,
+        )
+
+    minimize(
+        fun=mark.least_squares(lambda x: x),
+        params=np.array([1.0, 2.0, 3.0]),
+        algorithm="pounders",
+        batch_evaluator=spy_batch_evaluator,
+        algo_options={"stopping_maxiter": 1},
+    )
+
+    assert used
+
+
+@pytest.mark.tranquilo
+def test_maximize_uses_custom_batch_evaluator():
+    """Maximize threads a custom batch_evaluator through, same as minimize."""
+    used = []
+
+    def spy_batch_evaluator(
+        func, arguments, n_cores=1, error_handling="continue", unpack_symbol=None
+    ):
+        used.append(len(arguments))
+        return joblib_batch_evaluator(
+            func,
+            arguments,
+            n_cores=n_cores,
+            error_handling=error_handling,
+            unpack_symbol=unpack_symbol,
+        )
+
+    maximize(
+        fun=lambda x: -x @ x,
+        params=np.array([1.0, 2.0, 3.0]),
+        algorithm="tranquilo",
+        batch_evaluator=spy_batch_evaluator,
+        algo_options={"stopping_maxiter": 1},
+    )
+
+    assert used
+
+
+def test_minimize_rejects_unknown_batch_evaluator():
+    """An unknown batch_evaluator name raises a clear error."""
+    with pytest.raises(ValueError, match="Invalid batch evaluator"):
+        minimize(
+            fun=mark.least_squares(lambda x: x),
+            params=np.array([1.0, 2.0]),
+            algorithm="pounders",
+            batch_evaluator="does_not_exist",  # ty: ignore[invalid-argument-type]
+        )
 
 
 def test_sign_is_switched_back_after_maximization():
@@ -442,3 +509,29 @@ def test_start_derivative_of_unused_fun_and_jac_is_ignored():
             fun_and_jac=fun_and_jac, params=np.ones(2), algorithm="scipy_lbfgsb"
         )
     aaae(res.params, np.zeros(2))
+
+
+@pytest.mark.parametrize("direction", ["minimize", "maximize"])
+def test_marked_function_with_dict_output_removed_in_0_6_0_raises(direction):
+    @mark.likelihood
+    def fun(x):
+        return {"value": float(x @ x), "contributions": x**2}
+
+    with pytest.raises(InvalidFunctionError, match="0.6.0"):
+        getattr(om, direction)(fun, params=np.ones(2), algorithm="scipy_lbfgsb")
+
+
+@pytest.mark.parametrize("algorithm", ["scipy_ls_lm", "scipy_lbfgsb"])
+@pytest.mark.parametrize("with_root_contributions", [True, False])
+def test_least_squares_function_with_dict_output_removed_in_0_6_0_raises(
+    algorithm, with_root_contributions
+):
+    @mark.least_squares
+    def fun(x):
+        out = {"value": float(x @ x)}
+        if with_root_contributions:
+            out["root_contributions"] = x
+        return out
+
+    with pytest.raises(InvalidFunctionError, match="0.6.0"):
+        om.minimize(fun, params=np.ones(2), algorithm=algorithm)

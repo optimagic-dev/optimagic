@@ -8,6 +8,7 @@ import pytest
 from numpy.testing import assert_array_almost_equal as aaae
 from numpy.testing import assert_array_equal
 
+import optimagic as om
 from estimagic.estimate_msm import estimate_msm
 from optimagic.optimization.optimize_result import OptimizeResult
 from optimagic.optimizers import scipy_optimizers
@@ -103,7 +104,7 @@ def test_estimate_msm(simulate_moments, moments_cov, optimize_options):
 
 def test_check_and_process_optimize_options_with_invalid_entries():
     with pytest.raises(ValueError):
-        check_optimization_options({"criterion": lambda x: x}, "estimate_msm")
+        check_optimization_options({"fun": lambda x: x}, "estimate_msm")
 
 
 ls_test_cases = list(
@@ -160,6 +161,25 @@ def test_estimate_msm_with_jacobian():
 
     aaae(calculated.params, expected_params)
     aaae(calculated.cov(), cov_np)
+
+
+def test_estimate_msm_ignores_nan_in_jacobian_of_fixed_params():
+    def jacobian(x):
+        out = np.eye(len(x))
+        out[:, 0] = np.nan
+        return out
+
+    calculated = estimate_msm(
+        simulate_moments=_sim_np,
+        empirical_moments=np.zeros(3),
+        moments_cov=cov_np,
+        params=np.zeros(3),
+        optimize_options=False,
+        jacobian=jacobian,
+        constraints=om.FixedConstraint(selector=lambda x: x[0]),
+    )
+
+    aaae(calculated.se(), np.array([np.nan, np.sqrt(2), np.sqrt(3)]))
 
 
 def test_estimate_msm_with_algorithm_type():

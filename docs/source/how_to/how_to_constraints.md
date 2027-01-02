@@ -6,8 +6,6 @@
 
 optimagic distinguishes between bounds and constraints. Bounds are lower and upper
 bounds for parameters. In the literature, they are sometimes called box constraints.
-Bounds are specified as `lower_bounds` and `upper_bounds` argument to `maximize` and
-`minimize`.
 
 Examples with bounds can be found in [this tutorial].
 
@@ -432,8 +430,8 @@ full parameter vector and returns the subset of parameters that should be constr
     Where the product of all but the last parameters is equal to 1.
 
     If you have a function that calculates the derivative of your constraint, you can
-    add this under the key `"derivative"` to the constraint dictionary. Otherwise,
-    numerical derivatives are calculated for you if needed.
+    pass it as `derivative` to `om.NonlinearConstraint`. Otherwise, numerical
+    derivatives are calculated for you if needed.
 
 ```
 
