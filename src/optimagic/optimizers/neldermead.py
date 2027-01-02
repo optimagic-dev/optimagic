@@ -39,7 +39,7 @@ from optimagic.typing import BatchEvaluator, BatchEvaluatorLiteral
     supports_infinite_bounds=False,
     supports_linear_constraints=False,
     supports_nonlinear_constraints=False,
-    disable_history=True,
+    disable_history=False,
 )
 @dataclass(frozen=True)
 class NelderMeadParallel(Algorithm):
@@ -132,6 +132,9 @@ class NelderMeadParallel(Algorithm):
     def _solve_internal_problem(
         self, problem: InternalOptimizationProblem, x0: NDArray[np.float64]
     ) -> InternalOptimizeResult:
+        problem = problem.with_batch_evaluator(
+            process_batch_evaluator(self.batch_evaluator)
+        )
         raw = neldermead_parallel(
             criterion=cast(
                 Callable[[NDArray[np.float64]], float],
@@ -144,7 +147,7 @@ class NelderMeadParallel(Algorithm):
             stopping_maxiter=self.stopping_maxiter,
             convergence_ftol_abs=self.convergence_ftol_abs,
             convergence_xtol_abs=self.convergence_xtol_abs,
-            batch_evaluator=self.batch_evaluator,
+            batch_fun=problem.batch_fun,
         )
 
         res = InternalOptimizeResult(
@@ -169,6 +172,7 @@ def neldermead_parallel(
     convergence_ftol_abs=CONVERGENCE_SECOND_BEST_FTOL_ABS,
     convergence_xtol_abs=CONVERGENCE_SECOND_BEST_XTOL_ABS,
     batch_evaluator="joblib",
+    batch_fun=None,
 ):
     if x.ndim >= 1:
         x = x.ravel()  # check if the vector of initial values is one-dimensional
@@ -200,78 +204,14 @@ def neldermead_parallel(
     else:
         s = init_simplex_method(x)
 
-    batch_evaluator = process_batch_evaluator(batch_evaluator)
+    if batch_fun is None:
+        evaluator = process_batch_evaluator(batch_evaluator)
 
-    # calculate criterion values for the initial simplex
-    f_s = np.array(batch_evaluator(func=criterion, arguments=s, n_cores=n_cores))[
-        :, None
-    ]
+        def batch_fun(points, n_cores):
+            return evaluator(func=criterion, arguments=points, n_cores=n_cores)
 
-    # parallelized function
-    def func_parallel(args):
-        criterion, s_j, s_j_r, f_s_0, f_s_j, f_s_j_1, m = args  # read arguments
-
-        f_s_j_r = criterion(
-            s_j_r
-        )  # calculate value of the criterion at the reflection point
-
-        if f_s_j_r < f_s_0:  # if the reflection point is better than the best point
-            s_j_e = m + gamma * (s_j_r - m)  # calculate expansion point
-            f_s_j_e = criterion(
-                s_j_e
-            )  # calculate value of the criterion at the expansion point
-
-            if f_s_j_e < f_s_0:  # if the expansion point is better than the best point
-                return np.hstack(
-                    [s_j_e, f_s_j_e, 0]
-                )  # return the expansion point as a new point
-
-            else:  # if the expansion point is worse than the best point
-                return np.hstack(
-                    [s_j_r, f_s_j_r, 0]
-                )  # return the reflection point as a new point
-
-        elif (
-            f_s_j_r < f_s_j_1
-        ):  # if reflection point is better than the next worst point
-            return np.hstack(
-                [s_j_r, f_s_j_r, 0]
-            )  # return reflection point as a new point
-
-        else:  # if the reflection point is worse than the next worst point
-            if (
-                f_s_j_r < f_s_j
-            ):  # if value of the criterion at reflection point is better than
-                # value of the criterion at initial point
-                s_j_c = m + beta * (s_j_r - m)  # calculate outside contraction point
-            else:
-                s_j_c = m - beta * (s_j_r - m)  # calculate inside contraction point
-
-            f_s_j_c = criterion(
-                s_j_c
-            )  # calculate a value of the criterion at contraction point
-
-            if f_s_j_c < np.minimum(
-                f_s_j, f_s_j_r
-            ):  # if ta value of the criterion at contraction point is better
-                # than original and refrelction point
-
-                return np.hstack(
-                    [s_j_c, f_s_j_c, 0]
-                )  # return contraction point as as new point
-
-            else:
-                if f_s_j_r < f_s_j:
-                    return np.hstack(
-                        [s_j_r, f_s_j_r, 1]
-                    )  # return reflection point as a new point
-
-                else:  # if value of the criterion at contraction point is worse
-                    # than the value uf the criterion at the reflection
-                    # and the initial points
-                    return np.hstack(
-                        [s_j, f_s_j, 1]
-                    )  # return the old point as a new point
+    # Calculate criterion values for the initial simplex.
+    f_s = np.array(batch_fun(list(s), n_cores=n_cores))[:, None]
 
     optimal = False  # optmisation condition, if True stop the algorithem
     iterations = 0  # number of criterion evaluations
@@ -290,44 +230,69 @@ def neldermead_parallel(
         # calculate reflaction points
         s_j_r = m + alpha * (m - s[-p:, :])
 
-        # calculate new points of simplex
-        s[-p:, :], f_s[-p:, :], shrink_count = np.split(
-            np.vstack(
-                batch_evaluator(
-                    func=func_parallel,
-                    arguments=tuple(
-                        (
-                            criterion,
-                            s[j + 1 - p + i, :],
-                            s_j_r[i, :],
-                            f_s[0, :],
-                            f_s[j + 1 - p + i, :],
-                            f_s[j - p + i, :],
-                            m,
-                        )
-                        for i in range(p)
-                    ),  # ty:ignore[invalid-argument-type]
-                    n_cores=p,
-                )
-            ),
-            [-2, -1],
-            axis=1,
-        )
+        # Evaluate all reflection points in the parent problem's batch evaluator.
+        # Worker-local calls to problem.fun would lose their history entries.
+        f_reflected = batch_fun(list(s_j_r), n_cores=p)
+        new_points = s[-p:, :].copy()
+        new_values = f_s[-p:, 0].copy()
+        secondary_points = []
+        secondary_moves = []
+
+        for i, (reflected, f_reflection) in enumerate(
+            zip(s_j_r, f_reflected, strict=True)
+        ):
+            vertex = j + 1 - p + i
+            f_original = f_s[vertex, 0]
+            f_previous = f_s[vertex - 1, 0]
+            f_best = f_s[0, 0]
+
+            if f_reflection < f_best:
+                # An expansion can improve on the best value.
+                new_points[i] = reflected
+                new_values[i] = f_reflection
+                secondary_points.append(m + gamma * (reflected - m))
+                secondary_moves.append((i, True))
+            elif f_reflection < f_previous:
+                new_points[i] = reflected
+                new_values[i] = f_reflection
+            else:
+                # Try an outside or inside contraction, respectively.
+                if f_reflection < f_original:
+                    new_points[i] = reflected
+                    new_values[i] = f_reflection
+                    secondary_points.append(m + beta * (reflected - m))
+                else:
+                    secondary_points.append(m - beta * (reflected - m))
+                secondary_moves.append((i, False))
+
+        shrink_count = 0
+        if secondary_points:
+            secondary_values = batch_fun(secondary_points, n_cores=p)
+            for (i, is_expansion), point, value in zip(
+                secondary_moves, secondary_points, secondary_values, strict=True
+            ):
+                if is_expansion:
+                    threshold = f_s[0, 0]
+                else:
+                    threshold = min(f_s[j + 1 - p + i, 0], f_reflected[i])
+
+                if value < threshold:
+                    new_points[i] = point
+                    new_values[i] = value
+                elif not is_expansion:
+                    shrink_count += 1
+
+        s[-p:, :] = new_points
+        f_s[-p:, 0] = new_values
 
         # shrink simplex if there is no improvement in every process
-        if shrink_count.sum() == p:
+        if shrink_count == p:
             s = (
                 tau * s[0:1, :] + (1 - tau) * s
             )  # new simplex is a linear combination of the best point
             # and remaining points
             # evaluate function at new simplex
-            f_s = np.array(
-                batch_evaluator(
-                    func=criterion,
-                    arguments=s,
-                    n_cores=n_cores,
-                )
-            )[:, None]
+            f_s = np.array(batch_fun(list(s), n_cores=n_cores))[:, None]
 
         # termination criteria
         if (
