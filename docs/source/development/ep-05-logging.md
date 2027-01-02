@@ -1,6 +1,6 @@
 (eeplogging)=
 
-# EP-05: Logging
+# EP-05: Unified histories and logging
 
 ```{eval-rst}
 +------------+------------------------------------------------------------------+
@@ -18,18 +18,21 @@
 
 ## Abstract
 
-optimagic can save all evaluations of an optimization in a SQLite database. The code for
-this is complicated, writing is slow, and a log contains less information than the
-history of an `OptimizeResult`. This proposal replaces it:
+optimagic stores the evaluations of an optimization in two separate systems: a history
+in memory, which is part of every `OptimizeResult`, and an optional log in a SQLite
+database. Each has its own code, its own content and its own interface. This proposal
+turns them into one system:
 
-- **Loggers store the history.** There is always a logger. By default, it keeps all
-  evaluations in memory, which is what we call history collection today. A log file
-  contains the same entries, so everything that works with a result also works with a
-  log.
+- **Histories and logs become one.** Every optimization has a logger that stores its
+  evaluations. By default, it keeps them in memory, which is what we call history
+  collection today. With `logging="my_log.db"`, it also writes them to a file.
+  `res.history` reads from the logger in both cases, and everything that works with a
+  result also works with a log file.
 - **One simple file format.** Evaluations are appended to a file every 100 evaluations
   or every 10 seconds. There is no database and no dependency on `sqlalchemy` anymore.
 - **Two small abstract base classes**, one for reading and one for writing. They don't
-  know anything about databases, and a custom logger needs two methods.
+  know anything about databases, and a custom logger needs two methods. As a test, we
+  wrote loggers for [SQLite and MLflow](#ep05-generality) against them.
 - **Almost no time per evaluation.** Collecting a history takes 0.16 instead of 1.1
   microseconds, and writing a log adds about one microsecond instead of 94.
 - **An `OptimizeResult` is available at any time**: from the log of a running or
@@ -39,9 +42,10 @@ Some preliminary work is shared with [EP-04](#eepbenchmarking). A
 [separate plan](ep-05-plan/plan.md) divides the work into twelve pull requests. All
 [breaking changes](#ep05-compatibility) are made before version `0.6.0`.
 
-The records and the connection of loggers and histories come first. Log files, custom
-loggers, reading logs and results after errors follow. The design in which histories and
-logs stay separate is described under the [alternatives](#ep05-separate-storage).
+The records and the section in which [histories and logs become one](#ep05-loggers) come
+first. Log files, custom loggers, reading logs and results after errors follow. The
+design in which histories and logs stay separate is described under the
+[alternatives](#ep05-separate-storage).
 
 ## Background
 
@@ -59,15 +63,28 @@ is faster, needs no setup, and is used by all plots. A log on disk is only neede
   from a different process or computer,
 - or the history is too large for the memory.
 
+The history is not built on the log. Both are filled separately for each evaluation, so
+optimagic has two systems that store the same evaluations.
+
 [EP-02](#eeptyping) already proposed a simple `Logger` class with exchangeable
 implementations.
 
+(ep05-motivation)=
+
 ## Motivation
 
-**Current situation:** If `logging` is a path, optimagic creates a SQLite database with
-three tables: one for the problem, one for the steps of a multistart optimization and
-one for all evaluations. Each evaluation is written immediately by the process that did
-the evaluation. `SQLiteLogReader` reads the tables.
+**Current situation:** optimagic has two systems that store the evaluations of an
+optimization:
+
+|                            | **History**                      | **Log**                                    |
+| -------------------------- | -------------------------------- | ------------------------------------------ |
+| **Argument of `minimize`** | `collect_history`, on by default | `logging`, off by default                  |
+| **Stored in**              | six lists in a `History` object  | a SQLite database with three tables        |
+| **Read with**              | `res.history`                    | `SQLiteLogReader`, with methods of its own |
+
+The three tables are one for the problem, one for the steps of a multistart optimization
+and one for all evaluations. Each evaluation is written immediately by the process that
+did the evaluation.
 
 **Things we want to keep**
 
@@ -82,11 +99,10 @@ the evaluation. `SQLiteLogReader` reads the tables.
 
 **Problems**
 
-- **Too many abstractions:** About 1,500 lines contain generic key-value stores with and
-  without updates, table configurations, mixins, registries and one class per table.
-  They prepare for many databases, but there is only one.
-- **Slow:** Writing one evaluation takes about 0.1 milliseconds, more than evaluating
-  many functions.
+The main problem is that two systems store the same evaluations in different ways:
+
+- **Everything exists twice:** Each system has its own argument of `minimize`, its own
+  storage, its own classes and its own way to read the evaluations.
 - **Logs contain less than histories:** The type of an evaluation, the time at which it
   ended and the batch it belongs to are missing. Therefore, history plots need separate
   code for logs, and cost models from [EP-04](#eepbenchmarking) don't work for them.
@@ -94,6 +110,14 @@ the evaluation. `SQLiteLogReader` reads the tables.
   `FunctionValue(value, info=...)`, individual residuals and error messages are only
   stored in the log.
 - **No results from logs:** Users can read a history but not an `OptimizeResult`.
+
+The log has problems of its own:
+
+- **Too many abstractions:** About 1,500 lines contain generic key-value stores with and
+  without updates, table configurations, mixins, registries and one class per table.
+  They prepare for many databases, but there is only one.
+- **Slow:** Writing one evaluation takes about 0.1 milliseconds, more than evaluating
+  many functions.
 - **Function values of exactly zero get lost:** If a function and its derivative are
   separate but evaluated together, a value of `0.0` is saved as `None`. The reader skips
   these evaluations. If there are no others, it raises an error that the log is empty.
@@ -106,8 +130,7 @@ the evaluation. `SQLiteLogReader` reads the tables.
   [SQLite advises against them](https://www.sqlite.org/howtocorrupt.html), and the mode
   we use [does not work there at all](https://www.sqlite.org/wal.html).
 
-While preparing this proposal, we found three problems with histories that can be solved
-together with logging:
+The history has three problems that we found while preparing this proposal:
 
 - **Collecting a history became ten times slower.** In estimagic 0.4.0, it took 0.1
   microseconds per evaluation. Now it takes 1.1. Half of this is an entry for the log
@@ -121,6 +144,8 @@ together with logging:
 
 ## Design goals
 
+- **One system for histories and logs.** There is one format for evaluations and one
+  piece of code that collects them. Whatever works for a history works for a log.
 - **Simple code.** The logging code should be easy to read without knowledge about
   databases.
 - **As little time per evaluation as possible.** The reference is estimagic 0.4.0. It
@@ -130,8 +155,6 @@ together with logging:
   take only a few microseconds. The two numbers are proposals.
 - **Lose at most a few seconds of finished work** if Python crashes, no matter how slow
   the function is.
-- **One way to store and process evaluations.** Whatever works for a history works for a
-  log.
 
 **Not part of this proposal**
 
@@ -305,16 +328,13 @@ classes `HistoryEntry` and `IterationState`.
 
 ## Loggers store the history
 
+This section describes how histories and logs become one system.
+
 ### Current situation
 
-A history and a log store the same evaluations, but they are two separate features:
-
-- **Two arguments** of `minimize`: `collect_history` and `logging`.
-- **Two places:** six lists in a `History` object and a table in a database.
-- **Two ways to use them:** `res.history` and a reader with methods of its own. History
-  plots have separate code for each.
-
-A new option, for example whether residuals are stored, would be needed in both.
+A history and a log are [two separate systems](#ep05-motivation) with the same
+evaluations. History plots have separate code for each. A new option, for example
+whether residuals are stored, would be needed in both.
 
 ### Goals
 
@@ -643,6 +663,8 @@ class Logger(LogReader):
   optimization are kept in the worker, returned with its result, and written by the main
   process. `FileLogger` implements all methods, because records of long local
   optimizations have to be saved earlier.
+- **A step logger is sent to the worker and comes back with the result.** It can
+  therefore contain records, and it must be possible to pickle it.
 - **There are no registries.** `minimize` uses the logger it gets.
 
 Here is a custom logger that shows the progress. It contains a `MemoryLogger` that
@@ -662,6 +684,38 @@ class PrintLogger(om.Logger):
 
     def read_records(self):
         return self._memory.read_records()
+```
+
+(ep05-generality)=
+
+```{note}
+**How general is the interface?** To find out, we wrote loggers for two very different
+systems against it: SQLite, a database in one file, and [MLflow](https://mlflow.org/), a
+service for tracking experiments. Both work. Neither is part of this proposal.
+
+|                                 | **SQLite logger**                   | **MLflow logger**                       |
+| ------------------------------- | ----------------------------------- | --------------------------------------- |
+| **Lines of code**               | 39                                  | 87                                      |
+| **`write`**                     | one transaction per call            | one request with up to 1,000 numbers    |
+| **`read_records`**              | one query                           | from a `MemoryLogger` inside the logger |
+| **Step loggers for multistart** | a logger for the same file          | a logger for a run below the main run   |
+| **`close`**                     | closes the connection               | uploads all records as one file         |
+| **Time per evaluation**         | 31 microseconds, 9 in blocks of 100 | 15 milliseconds, 1.4 in blocks of 100   |
+
+- **SQLite fits directly.** Several processes can write to one file, so nothing has to
+  be merged after a local optimization. In a test, eight local optimizations in four
+  processes wrote 18,000 records, and all of them could be read.
+- **MLflow fits with one restriction.** It stores numbers, not records. Function values
+  and parameters are sent as numbers and can be watched in its plots. Parameters of any
+  type, `info` and error messages cannot be sent this way. The logger therefore keeps
+  the records in memory, like the example above, and uploads them as one file at the
+  end. Each step of a multistart optimization becomes its own run.
+- **The rules for writing make slow systems usable.** In blocks of 100, the MLflow
+  logger sends 2 requests per 100 evaluations instead of 100. It is still only useful
+  for functions that take much longer than a millisecond.
+
+The times are from a prototype on one laptop, with a local MLflow server and 12 numbers
+per evaluation.
 ```
 
 ## Reading logs

@@ -4,7 +4,7 @@ orphan: true
 
 (ep05-plan-overview)=
 
-# Plan for EP-05: Logging
+# Plan for EP-05: Unified histories and logging
 
 This plan divides [EP-05](#eeplogging) into pull requests. It is written for agents. The
 [rules for all pull requests](../ep-04-plan/plan.md) of EP-04 also apply here.
