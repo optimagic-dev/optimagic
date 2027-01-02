@@ -444,6 +444,8 @@ def test_estimate_ml_single_parameter(normal_inputs):
     cov = got.cov(method="hessian", return_type="array")
     assert cov.shape == (1, 1)
     assert np.allclose(cov, 1 / len(y))
+
+
 def test_estimate_ml_ignores_nan_in_jacobian_of_fixed_params(normal_inputs):
     y = normal_inputs["y"]
 
